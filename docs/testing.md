@@ -7,7 +7,7 @@
 | 종류 | 위치 | 무엇을 지키나 |
 |---|---|---|
 | 단위·기능 테스트 | `tests/test_*.py` | 편집 함수(전주·구간·전선·데이터셋), 경간 규칙, 선형, 역할, 연결, 파서, 미리보기 경로, 도면, 물량표, 오류 수집 |
-| 출력 회귀 | `tests/test_regression.py` + `tests/regression_cases/` | 합성 노선 4개의 BVE CSV 가 기준 출력과 같은지 (숫자 허용오차), 전선 기하 오차 한도 |
+| 출력 회귀 | `tests/test_regression.py` + `tests/regression_cases/` | 합성 노선 4개의 BVE CSV 가 기준 출력과 같은지 (숫자 허용오차), 전선 기하 오차 한도 (횡방향·종단, `tools/verify.py`) |
 | 실제 노선 회귀 | 저장소 밖 케이스 폴더 (`DECATSBVE_REGRESSION_CASES`) | 충남선·도시철도 복선 등 실제 노선 출력 |
 | 재계산 불변 | `tests/test_rebuild.py` | 자동 배치 직후 rebuild 해도 출력 동일, 여러 번 해도 동일 |
 | GUI 스모크 | `tools/gui_smoke.py <case.json>` | 실제 Tk 앱에서 편집 동작 후 테이블·배치도·전선·흐름방지가 서로 일치, 도면·물량표 저장 |

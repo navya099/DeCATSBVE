@@ -1,7 +1,9 @@
 """출력 회귀 비교: 기준 출력(expected/)을 기록하고, 현재 코드 출력과 비교
 
 케이스 폴더 구성:
-    <case>/case.json     tools.headless 설정 (+ 선택: "verify": {"main_max_cm": 0.1, "sub_max_cm": 0.1})
+    <case>/case.json     tools.headless 설정 (+ 선택: "verify": {"main_max_cm": 0.1, "sub_max_cm": 0.1,
+                                                         "main_max_v_cm": 3.0, "sub_max_v_cm": 3.0})
+                         *_max_cm: 횡방향, *_max_v_cm: 종단(높이) 오차 한도
     <case>/expected/     record 로 생성되는 기준 출력 (main/sub _pole.txt, _wire.txt, summary.json)
 
 사용 예:
@@ -130,12 +132,17 @@ def check(case_dir, tol=1e-6, keep_output=None):
             geo = verify.verify(tmp, cfg.get('alignment') or cfg['coord'], rail_info if sub_rail is not None else None,
                                 sub_rail)
             for track, r in geo.items():
-                limit = limits.get(f'{track}_max_cm')
-                if limit is not None and r['max_cm'] > limit:
-                    ok = False
-                    report.append(f'[{track}] 전선 기하 오차 최대 {r["max_cm"]:.2f}cm > 허용 {limit}cm, 최악: {r["worst"][:2]}')
-                else:
-                    report.append(f'[{track}] 전선 {r["wires"]}개 기하 오차 최대 {r["max_cm"]:.3f}cm')
+                for key, name, prefix in (('max_cm', '기하 오차(횡방향)', ''), ('max_v_cm', '종단 오차(높이)', 'v_')):
+                    value = r.get(f'{prefix}max_cm')
+                    if value is None:
+                        continue
+                    limit = limits.get(f'{track}_{key}')
+                    if limit is not None and value > limit:
+                        ok = False
+                        report.append(f'[{track}] 전선 {name} 최대 {value:.2f}cm > 허용 {limit}cm, '
+                                      f'최악: {r[f"{prefix}worst"][:2]}')
+                    else:
+                        report.append(f'[{track}] 전선 {r["wires"]}개 {name} 최대 {value:.3f}cm')
     finally:
         if keep_output is None:
             shutil.rmtree(tmp, ignore_errors=True)
