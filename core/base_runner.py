@@ -3,7 +3,7 @@ import os
 
 from core.alignment.alignment import BLOCK, Alignment
 from file_io.filemanager import load_structure_data
-from core.alignment.rail_alignment import parse_rail_info, build_rail_alignment, visible_ranges
+from core.alignment.rail_alignment import RailAlignment, parse_rail_info, build_rail_alignment, visible_ranges
 
 class BaseRunner:
     def __init__(self):
@@ -199,9 +199,11 @@ class BaseRunner:
             "main": self.curvelist,
             "sub": self.curvelist
         }
+        # 상선: rail_info 실제 레일이면 상선 자체 구배 (본선과 다른 구배로 오르내리는 구간), 오프셋이면 본선과 같음
+        sub_alignment = self.offset_line_with_25
         self.pitchlist_by_track = {
             "main": self.pitchlist,
-            "sub": self.pitchlist
+            "sub": sub_alignment.pitchlist if isinstance(sub_alignment, RailAlignment) else self.pitchlist
         }
         self.alignment_by_track = {
             "main": self.polyline_with_sta,

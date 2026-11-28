@@ -18,18 +18,52 @@ from utils.comom_util import get_block_index
 
 
 
+def rail_pitches(points, base, block=BLOCK):
+    """상선 블록 구배 = BVE 가 레일 위 오브젝트를 기울이는 각도 (비율)
+
+    BVE(openBVE ApplyRouteData)는 레일 j(≥1) 위 오브젝트를 본선 구배 프레임에서 다시
+    updown = atan(Δy / 블록길이) 만큼 기울인다. Δy 는 블록 시작→끝의 레일 상대 높이(.rail y) 변화.
+    그래서 상선이 본선과 다른 구배로 오르내리면 상선 전선의 상하각은 본선 구배가 아니라 이 각도를 빼야 한다.
+    상대 높이가 일정한 블록(평행 구간·오프셋 방식)은 본선 구배를 그대로 쓴다 (출력 동일).
+    """
+    pitches = dict(getattr(base, 'pitches', None) or {})
+    main_z = {float(sta): z for sta, _, _, z in base}
+    rel = {float(sta): z - main_z[float(sta)] for sta, _, _, z in points if float(sta) in main_z}
+    for sta, p in list(pitches.items()):
+        a, b = rel.get(float(sta)), rel.get(float(sta) + block)
+        if a is None or b is None:
+            continue
+        dy = b - a
+        if abs(dy) < 1e-9:
+            continue
+        pitches[sta] = math.tan(math.atan(p) + math.atan(dy / block))
+    return pitches
+
+
 class RailAlignment(Alignment):
     """상선 선형 (Alignment) + 레일이 그려지는 블록 정보.
 
-    곡선·구배는 본선과 같은 측점 값을 쓴다 (상선은 본선과 측점을 공유).
+    곡선은 본선과 같은 측점 값을 쓴다 (상선은 본선과 측점을 공유).
+    구배는 본선 구배 + 상선 상대 높이 변화 (rail_pitches).
     visible_blocks 가 None 이면 전 구간 표시로 간주한다.
     """
 
     def __init__(self, points, visible_blocks=None, rail_key=None, base=None):
-        super().__init__(points, getattr(base, 'curves', None), getattr(base, 'pitches', None),
-                         block=getattr(base, 'block', BLOCK), source=getattr(base, 'source', None))
+        block = getattr(base, 'block', BLOCK)
+        pitches = rail_pitches(points, base, block) if base is not None else None
+        super().__init__(points, getattr(base, 'curves', None), pitches,
+                         block=block, source=getattr(base, 'source', None))
         self.visible_blocks = visible_blocks
         self.rail_key = rail_key
+        self.rail_pitch = True
+
+    def ensure_rail_pitches(self, base):
+        """구버전 .dat (본선 구배를 그대로 저장) → 상선 구배로 다시 계산. 이미 계산됐으면 그대로"""
+        if getattr(self, 'rail_pitch', False) or base is None:
+            return False
+        self.pitches = rail_pitches(list(self), base, self.block)
+        self.rail_pitch = True
+        return True
 
 
 def parse_rail_info(filepath, rail_key):

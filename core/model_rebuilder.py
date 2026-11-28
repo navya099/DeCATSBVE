@@ -72,6 +72,14 @@ def _normalize_alignments(runner):
             by_track[track] = convert(points)
     if getattr(runner, 'alignment', None) is None:
         runner.alignment = main
+    # 구버전 .dat: 상선 실제 레일 선형에 본선 구배가 저장됨 → 상선 구배로 (전선 상하각이 상선 기울기 기준이 되도록)
+    from core.alignment.rail_alignment import RailAlignment
+    for al in {id(a): a for a in [runner.offset_line_with_25, *(by_track or {}).values()]
+               if isinstance(a, RailAlignment)}.values():
+        if al.ensure_rail_pitches(main):
+            al.clear_cache()
+            if getattr(runner, 'pitchlist_by_track', None):
+                runner.pitchlist_by_track['sub'] = al.pitchlist
 
 
 def _repair_mast_offset(runner, pole):

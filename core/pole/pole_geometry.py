@@ -10,9 +10,14 @@ from core.alignment.define_funtion import iscurve, isslope
 
 
 def track_lists(runner, track):
-    """(곡선표, 구배표) — 트랙별 표가 있으면 그것, 없으면 본선 표 (구버전 runner)"""
+    """(곡선표, 구배표) — 트랙별 표가 있으면 그것, 없으면 본선 표 (구버전 runner).
+    상선이 rail_info 실제 레일이면 구배는 상선 선형 자체 구배 (rail_alignment.rail_pitches)"""
+    from core.alignment.rail_alignment import RailAlignment
     curves = (getattr(runner, 'curve_list_by_track', None) or {}).get(track)
     pitches = (getattr(runner, 'pitchlist_by_track', None) or {}).get(track)
+    al = (getattr(runner, 'alignment_by_track', None) or {}).get(track)
+    if isinstance(al, RailAlignment):
+        pitches = al.pitchlist
     return (runner.curvelist if curves is None else curves), (runner.pitchlist if pitches is None else pitches)
 
 
