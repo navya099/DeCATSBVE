@@ -26,8 +26,15 @@ python -m tools.headless --info-dir D:/route/info --structure D:/route/info/구�
 
 ## 2. 전선 기하 검증 — `tools/verify.py`
 
-출력된 전선을 BVE 배치 방식(시작점 + yaw + 경간)으로 다시 놓았을 때 다음 지지점에 닿는지 횡방향 오차를 계산합니다.
-상선은 `rail_info.txt` 의 실제 레일 좌표(BVE 계산값)를 기준으로 비교합니다.
+출력된 전선을 BVE 배치 방식(시작점 + yaw/pitch + 경간)으로 다시 놓았을 때 다음 지지점에 닿는지 계산합니다.
+
+- 횡방향 오차: 평면에서 전선 끝과 다음 지지점의 거리
+- 종단(높이) 오차: 블록 프레임 기울기(본선 구배, 상선은 + 레일 상대 높이 변화)에 전선 pitch 를 더해 뻗은 끝 높이와
+  다음 지지점 높이의 차. 선형 파일에 높이가 있을 때만 (`bve_alignment.txt`, `bve_coordinates.txt`)
+
+상선은 `rail_info.txt` 의 실제 레일 좌표·높이(BVE 계산값)를 기준으로 비교합니다.
+종단 오차는 곡선에서 오프셋이 큰 전선(AF·FPW·무효선)에 수 cm 남습니다. 상하각을 측점 경간으로 계산하기 때문입니다
+(실제 노선 최대 약 3.5cm). 상선 구배 오류 같은 문제는 수십 cm~m 로 나타납니다.
 
 ```bash
 python -m tools.verify out/double --coord D:/route/info/bve_coordinates.txt --rail-info D:/route/info/rail_info.txt --sub-rail 1
@@ -46,7 +53,8 @@ python -m tools.regression record D:/regression/충남선_250
 ```
 
 - `check`: 현재 코드 출력과 `expected/` 비교. 문자열은 정확히, 숫자는 허용오차(`--tol`, 기본 1e-6) 이내면 일치.
-  `case.json` 에 `"verify": {"main_max_cm": 0.1, "sub_max_cm": 0.1}` 가 있으면 기하 오차 한도도 검사합니다.
+  `case.json` 에 `"verify": {"main_max_cm": 0.1, "sub_max_cm": 0.1, "main_max_v_cm": 3.0, "sub_max_v_cm": 3.0}` 가 있으면
+  기하 오차 한도도 검사합니다 (`*_max_cm` 횡방향, `*_max_v_cm` 종단). 실제 노선 케이스에는 종단 한도 5cm 정도를 권장합니다.
 - `record`: 현재 출력으로 `expected/` 갱신. **출력이 바뀌는 게 의도한 변경일 때만** 실행하세요.
 
 ### pytest

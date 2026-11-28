@@ -29,7 +29,7 @@ BVE 블록 단위. 곡선·구배·구조물이 블록마다 정의되므로 코
   그래서 상선 전주의 `pitch`(전선 상하각에서 빼는 값)는 본선 구배가 아니라 `rail_alignment.rail_pitches` 로 계산한 상선 구배다.
 - 상대 높이가 일정한 블록(평행 구간·오프셋 방식)은 본선 구배 그대로 → 그런 노선은 출력 동일.
 - 한국쾌속철도 52500~53800·54700~55600 처럼 상선이 따로 오르내리는 구간에서 상선 전선 끝이 최대 약 2m 어긋났던 문제를 고침
-  (`tests/test_rail_pitch.py`). `tools/verify.py` 는 평면 오차만 본다.
+  (`tests/test_rail_pitch.py`). `tools/verify.py` 가 종단 오차도 검사한다 (회귀 한도 `*_max_v_cm`).
 
 ### 데이터 구조
 - 편집은 전주 데이터만, 파생 값은 `rebuild` 하나로 다시 만든다 ([architecture.md](architecture.md)).
@@ -53,6 +53,7 @@ BVE 블록 단위. 곡선·구배·구조물이 블록마다 정의되므로 코
 |---|---|---|
 | 무효전차선 경간표 인덱스 | 에어조인트·에어섹션 2·3호주 무효전차선이 무효조가선 인덱스 `get_inactive_mw_span` 을 씀 (`core/wire/section_wire_base.py`, "이전 코드 그대로") | 사용자 검토 중. 고치면 `get_inactive_cw_span` 으로, 출력이 바뀌므로 기준 출력 갱신 |
 | 장력장치 높이·길이 | `utils/comom_util.initialrize_tenstion_device` 기본값(길이 6.555, 높이 5.563936/6.04784), 에어섹션 짧은 장력 `SHORT_TENSION`(4, 5.638094/6.237956), 무효선 길이 차감 6·7 | 데이터셋으로 옮길 후보 (오브젝트 치수에 맞춘 값) |
+| 전선 상하각 경간 | 상하각을 측점 경간(`next_pos − pos`)으로 계산 (`core/wire/common_processor.py` 등). 곡선에서 오프셋이 큰 전선은 실제 평면 길이와 달라 종단 오차 수 cm (실제 노선 최대 약 3.5cm) | 평면 길이로 바꾸면 곡선·구배 구간 전선 출력이 바뀜. 필요성 검토 후 결정 |
 | 흐름방지선 높이 | 5.7 (`anticreeping_device_processor.py`) | 데이터셋으로 옮길 후보 |
 | 충남선 기준 출력 | 경간 상한 규칙 변경 뒤 | 사용자 PC 에서 `tools.regression record` 다시 |
 | 인덱스 라이브러리 | 350km/h 에어섹션 브래킷 994~999 | Google 시트 `freeobj` 에 추가 필요 |
