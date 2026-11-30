@@ -410,3 +410,39 @@ def test_verify_compares_rail_tracks_with_own_rail(cfg, tmp_path):
     assert {'rail3', 'rail4'} <= set(result)
     for track in ('sub', 'rail3', 'rail4'):
         assert result[track]['wires'] > 0 and result[track]['max_cm'] < 1.0, (track, result[track])
+
+
+def test_airjoint_moved_out_of_station(cfg):
+    """정거장 최우선: 범위와 겹치는 에어조인트는 적용할 때 정거장 밖(원래 위치에 가까운 쪽)으로 옮긴다"""
+    from core.section_edit import apply_add, find_sections, plan_add
+    runner = _run(cfg)
+    for track in ('main', 'sub'):
+        start = next(p.pos for p in runner.poledata[track] if p.pos >= 600)
+        apply_add(runner, plan_add(runner, track, start, 'airjoint_2span'), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    plan = plan_station(runner, 450, 950)
+    assert plan.ok and len(plan.moves) == 2 and not plan.problems
+    rng = apply_station(runner, plan, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert len(rng.moved) == 2
+    first, last = rng.positions[0], rng.positions[-1]
+    for track in ('main', 'sub'):
+        joints = [s for s in find_sections(runner, track) if s.kind and s.kind.id == 'airjoint_2span'
+                  and s.start_pos < 1500]
+        assert len(joints) == 1
+        assert all(not (first <= p.pos <= last) for p in joints[0].poles)        # 정거장 밖
+        assert joints[0].end_pos < first                                          # 600m 은 앞쪽이 더 가까움
+        assert not [p for p in runner.poledata[track] if p.support == 'beam' and (p.section or p.flowstop)]
+    assert not runner.wire_errors
+
+
+def test_flowstop_avoids_beam_poles():
+    from core.equipment.anticreepingdevice.anticreeping_device_processor import AnticreepingDeviceProcessor
+    from types import SimpleNamespace as P
+    poles = [P(support='mast') for _ in range(3)] + [P(support='beam') for _ in range(5)] + [P(support='mast')] * 4
+    mid = AnticreepingDeviceProcessor._middle_index(poles)          # 가운데(6)는 빔 → 가장 가까운 기둥 묶음 가운데
+    assert mid == 9
+    assert AnticreepingDeviceProcessor._middle_index([P(support='mast')] * 7) == 3          # 정거장 없으면 그대로
+    assert AnticreepingDeviceProcessor._middle_index([P(support='mast')] + [P(support='beam')] * 5) is None

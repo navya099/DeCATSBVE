@@ -80,6 +80,19 @@ def station_rails(runner, pos, max_gap, merge=True):
     return merge_same_track(rails)[0] if merge else rails
 
 
+def range_rails(runner, positions, max_gap):
+    """정거장 범위의 측점별 선로 {측점: {레일: x}} (합치지 않음).
+    정거장 선로 = 범위 안 어느 측점에서든 본선과 max_gap 이하로 이어진 선로. 측점마다 그 선로 중 레일이 그려지고
+    간격 2 × max_gap 이하로 이어진 것을 넣는다 — 갈라지는 선로가 한 측점에서만 기준을 살짝 넘어 지지점이 빠지는 것을
+    막는다 (빠지면 앞뒤 지지점이 이어져 긴 경간이 됨). 수 km 떨어진 다른 노선 레일은 어디서도 이어지지 않아 빠진다"""
+    visible = {pos: rails_at(runner, pos) for pos in positions}
+    tracks = set()
+    for rails in visible.values():
+        tracks.update(connected_rails(rails, max_gap))
+    return {pos: connected_rails({k: x for k, x in rails.items() if k in tracks}, 2 * max_gap)
+            for pos, rails in visible.items()}
+
+
 def beam_table(settings):
     """빔 계열에 맞는 길이 상한 표: truss = station.beam, pipe = 강관빔 하나 (상한 = pipe_beam 의 가장 긴 것)"""
     if settings.get('beam_family') == 'pipe':

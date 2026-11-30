@@ -137,6 +137,7 @@ class StationEditor(tk.Toplevel):
             lines.append(f'  {pos}m  레일 {rails}')
             if plan.mounts.get(pos):
                 lines.append(f'          브래킷 {plan.mounts[pos]}')
+        lines += [f'↔ 정거장 밖으로 옮김: {m}' for m in getattr(plan, 'moves', [])]
         lines += [f'⚠ {m}' for m in plan.problems]
         lines += [f'ℹ {m}' for m in plan.notes]
         self.preview_text.insert('1.0', '\n'.join(lines))
@@ -158,8 +159,14 @@ class StationEditor(tk.Toplevel):
         if not plan.ok:
             messagebox.showerror('정거장 추가', '\n'.join(plan.problems), parent=self)
             return
-        rng = apply_station(self.runner, plan, alignment_for)
-        self._commit(f'{rng.label} 추가: 빔 측점 {len(rng.positions)}개')
+        try:
+            rng = apply_station(self.runner, plan, alignment_for)
+        except ValueError as e:
+            rebuild(self.runner)
+            messagebox.showerror('정거장 추가', str(e), parent=self)
+            return
+        moved = f', 구간 이동 {len(rng.moved)}개' if rng.moved else ''
+        self._commit(f'{rng.label} 추가: 빔 측점 {len(rng.positions)}개{moved}')
 
     def apply_rules(self):
         selected = self.tree.selection()
@@ -213,11 +220,20 @@ class StationEditor(tk.Toplevel):
             messagebox.showerror('자동 판정', '적용할 수 없는 후보가 있습니다:\n' + '\n'.join(
                 f'{p.start:g}~{p.end:g}m: {p.problems[0]}' for p in bad[:10]), parent=self)
             return
+        added, moved, errors = 0, 0, []
         for plan in plans:
-            apply_station(self.runner, plan, alignment_for)
+            try:
+                rng = apply_station(self.runner, plan, alignment_for)
+            except ValueError as e:
+                errors.append(f'{plan.start:g}~{plan.end:g}m: {e}')
+                continue
+            added += 1
+            moved += len(rng.moved)
         self.candidates = []
         self.candidate_tree.delete(*self.candidate_tree.get_children())
-        self._commit(f'자동 판정 정거장 {len(plans)}개 추가')
+        self._commit(f'자동 판정 정거장 {added}개 추가' + (f', 구간 이동 {moved}개' if moved else ''))
+        if errors:
+            messagebox.showerror('자동 판정', '추가하지 못한 후보:\n' + '\n'.join(errors[:10]), parent=self)
 
     def remove(self):
         selected = self.tree.selection()

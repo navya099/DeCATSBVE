@@ -19,7 +19,7 @@ import uuid
 
 from core.station.bracket_rules import (FEEDER_MODES, PAIRING_RULES, SINGLE_RULES, assign_mounts,
                                        check_feeder_mode, check_rules, describe_mounts)
-from core.station.portal import compose_portal, rail_offset, station_rails
+from core.station.portal import compose_portal, merge_same_track, rail_offset, range_rails, station_rails
 from core.station.station_processor import set_hanger_for_beam
 from core.tracks import MAIN, SUB, parse_rail_track, rail_index, rail_track, sort_tracks
 
@@ -32,6 +32,7 @@ class StationRange:
     positions: list[float] = field(default_factory=list)    # 빔 측점
     saved_gauges: dict[str, float] = field(default_factory=dict)   # 본선·상선 전주 uid → 원래 건식게이지
     uid: str = field(default_factory=lambda: uuid.uuid4().hex)
+    moved: tuple = ()           # 적용할 때 정거장 밖으로 옮긴 구간 설명 (삭제해도 되돌리지 않음)
     # 브래킷 설치 규칙 (bracket_rules). 빈 값 = 데이터셋 기본값 (구버전 .dat 도 기본값)
     pairing: str = ''
     single: str = ''
@@ -59,8 +60,10 @@ class StationPlan:
     end: float
     positions: list[float] = field(default_factory=list)
     rails: dict[float, dict[int, float]] = field(default_factory=dict)   # 측점 → {레일: x} (합친 뒤)
+    all_rails: dict[float, dict[int, float]] = field(default_factory=dict)   # 측점 → {레일: x} (합치지 않음, 지지점용)
     problems: list[str] = field(default_factory=list)
     mounts: dict[float, str] = field(default_factory=dict)    # 측점 → 브래킷 지지점 설명 (미리보기)
+    moves: list[str] = field(default_factory=list)            # 적용할 때 정거장 밖으로 옮길 구간
     notes: list[str] = field(default_factory=list)            # 브래킷 규칙 알림 (적용은 가능)
     pairing: str = ''
     single: str = ''
@@ -122,13 +125,16 @@ def plan_station(runner, start, end, pairing='', single='', feeder=''):
                              '(단선은 선로 2개 이상, 복선은 상선을 빼고 2개 이상이어야 합니다).')
         return plan
     plan.positions = [pos for pos in candidates if qualified[0] <= pos <= qualified[-1]]
-    plan.rails = {pos: plan.rails[pos] for pos in plan.positions}
+    plan.all_rails = range_rails(runner, plan.positions, max_gap)      # 지지점용 (합치지 않음)
+    plan.rails = {pos: merge_same_track(rails)[0] for pos, rails in plan.all_rails.items()}
     first, last = plan.positions[0], plan.positions[-1]
-    for track in (MAIN, SUB):
-        for pole in runner.poledata.get(track, []):
-            if first <= pole.pos <= last and getattr(pole, 'section', None) is not None:
-                plan.problems.append(f'[{track}] {pole.post_number}({pole.pos}m) 은(는) {pole.section} 구간 전주입니다. '
-                                     '먼저 구간 편집기에서 구간을 삭제하세요.')
+    # 겹치는 에어조인트·에어섹션은 적용할 때 정거장 밖으로 옮긴다 (정거장 최우선, section_relocate)
+    from core.station.section_relocate import overlapping_sections
+    movable, broken = overlapping_sections(runner, (MAIN, SUB), first, last)
+    plan.moves = [f'[{inst.track}] {inst.kind.label} {inst.start_pos:g}m' for inst in movable]
+    for inst in broken:
+        plan.problems.append(f'[{inst.track}] {inst.start_pos:g}~{inst.end_pos:g}m 은(는) {inst.label} 입니다. '
+                             '먼저 구간 편집기에서 정리하세요.')
     settings = runner.dataprocessor.get_station_settings()
     rules = (pairing or settings['bracket_pairing'], single or settings['single_track_support'])
     for pos in plan.positions:
@@ -210,6 +216,15 @@ def apply_station(runner, plan, alignment_for):
                        feeder=plan.feeder)
     first, last = plan.positions[0], plan.positions[-1]
 
+    # 0) 겹치는 에어조인트·에어섹션을 정거장 밖으로 (정거장 최우선)
+    from core.station.section_relocate import relocate_sections
+    others = [(r.positions[0], r.positions[-1]) for r in station_ranges(runner) if r.positions]
+    moves = relocate_sections(runner, (MAIN, SUB), first, last, alignment_for, others)
+    rng.moved = tuple(m.describe() for m in moves)
+    failed = [m for m in moves if m.new_start is None]
+    if failed:
+        raise ValueError('정거장 밖으로 옮길 자리가 없는 구간이 있습니다:\n' + '\n'.join(m.describe() for m in failed))
+
     # 1) 본선·상선: 첫~마지막 빔 측점 사이 전주를 빔 지지로
     for track in (MAIN, SUB):
         for pole in runner.poledata.get(track, []):
@@ -222,10 +237,9 @@ def apply_station(runner, plan, alignment_for):
     # 2) 다른 선로: 레일이 그려지는 빔 측점마다 지지점
     main_poles = {p.pos: p for p in runner.poledata.get(MAIN, [])}
     sub_key = sub_rail(runner)
-    max_gap = settings['max_track_gap']
     for pos in plan.positions:
         # 같은 위치라 합친 선로도 지지점을 둔다 (단면은 대표 선로로 구성, 브래킷 지지점은 대표와 같음)
-        rails = {**station_rails(runner, pos, max_gap, merge=False), **plan.rails[pos]}
+        rails = plan.all_rails.get(pos) or plan.rails[pos]
         xs = list(rails.values())
         middle = (min(xs) + max(xs)) / 2
         for key, x in rails.items():

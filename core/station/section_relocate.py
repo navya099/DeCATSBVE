@@ -1,0 +1,100 @@
+"""정거장 범위와 겹치는 에어조인트·에어섹션을 정거장 밖으로 옮긴다 (코어, GUI 없이 동작)
+
+정거장이 최우선 (사용자 결정): 자동 배치는 1600m 마다 에어조인트를 두므로 정거장과 겹칠 수 있다.
+정거장을 적용할 때 범위 [first, last] 에 전주가 하나라도 걸친 구간은 지우고, 정거장 바로 앞(끝 전주가 first 앞)
+또는 바로 뒤(시작 전주가 last 뒤) 중 원래 시작 측점에 가까운 쪽에 같은 종류로 다시 단다.
+그 자리가 다른 구간·정거장과 겹치면 한 전주씩 더 바깥으로 (최대 MAX_SHIFT 전주). 에어조인트는 이웃 에어조인트와
+MIN_TENSION 이상 떨어진 자리를 먼저 고른다 (짧은 장력 구간 방지 — 둘 다 짧으면 더 긴 쪽).
+트랙(본선·상선)마다 따로 옮긴다. 순서가 깨진 불완전 구간은 옮기지 않는다 (정거장 적용 불가).
+"""
+from dataclasses import dataclass
+
+MAX_SHIFT = 20          # 정거장 앞뒤로 이 전주 수까지 자리를 찾음
+MIN_TENSION = 800.0     # 옮긴 에어조인트와 이웃 에어조인트 시작 측점 간격이 이보다 짧은 자리는 뒤로 미룸 (자동 1600m 의 절반)
+
+
+@dataclass
+class SectionMove:
+    track: str
+    kind_id: str
+    label: str
+    old_start: float
+    new_start: float | None        # None = 자리를 못 찾음 (지우지 않음)
+
+    def describe(self):
+        where = f'{self.new_start:g}m 로' if self.new_start is not None else '— 옮길 자리 없음'
+        return f'[{self.track}] {self.label} {self.old_start:g}m {where}'
+
+
+def overlapping_sections(runner, tracks, first, last):
+    """범위 [first, last] 에 전주가 걸친 구간 (흐름방지 제외). 반환: (옮길 구간, 불완전 구간)"""
+    from core.section_edit import find_sections
+    movable, broken = [], []
+    for track in tracks:
+        for inst in find_sections(runner, track):
+            if inst.kind is not None and inst.kind.category == 'flowstop':
+                continue
+            if not any(first <= p.pos <= last for p in inst.poles):
+                continue
+            (movable if inst.kind is not None else broken).append(inst)
+    return movable, broken
+
+
+def _blocked(runner, poles, ranges):
+    """새 자리 전주가 다른 정거장 범위(빔 지지 포함)에 걸치는지"""
+    return any(getattr(p, 'support', 'mast') == 'beam' or any(a <= p.pos <= b for a, b in ranges) for p in poles)
+
+
+def _find_slot(runner, inst, first, last, ranges):
+    """정거장 앞·뒤 자리 중 원래 시작 측점에 가까운 것 (구간 추가 계획이 문제없는 곳). 없으면 None"""
+    from core.section_edit import plan_add
+    poles = runner.poledata[inst.track]
+    n = inst.kind.n_poles
+    before_end = max((i for i, p in enumerate(poles) if p.pos < first), default=None)
+    after_start = min((i for i, p in enumerate(poles) if p.pos > last), default=None)
+    candidates = []
+    for shift in range(MAX_SHIFT + 1):
+        if before_end is not None and before_end - n + 1 - shift >= 0:
+            candidates.append(before_end - n + 1 - shift)
+        if after_start is not None and after_start + shift + n <= len(poles):
+            candidates.append(after_start + shift)
+    from core.section_edit import find_sections
+    neighbors = [s.start_pos for s in find_sections(runner, inst.track)
+                 if s.kind is not None and s.kind.category == inst.kind.category]
+
+    def order(i):
+        pos = poles[i].pos
+        gap = min((abs(pos - other) for other in neighbors), default=float('inf'))
+        short = gap < MIN_TENSION
+        return short, -gap if short else abs(pos - inst.start_pos)
+    candidates.sort(key=order)
+    for i in candidates:
+        group = poles[i:i + n]
+        if _blocked(runner, group, ranges):
+            continue
+        plan = plan_add(runner, inst.track, poles[i].pos, inst.kind.id)
+        if plan.ok:
+            return plan
+    return None
+
+
+def relocate_sections(runner, tracks, first, last, alignment_for, other_ranges=()):
+    """겹치는 구간을 정거장 밖으로 옮긴다. 반환: [SectionMove]. 호출 측에서 rebuild.
+    other_ranges: 새 자리로 쓰면 안 되는 다른 정거장 범위 [(시작, 끝)]"""
+    from core.section_edit import apply_add, remove
+    movable, _ = overlapping_sections(runner, tracks, first, last)
+    ranges = [(first, last), *other_ranges]
+    moves = []
+    for inst in movable:
+        kind = inst.kind
+        old = inst.start_pos
+        remove(runner, inst, alignment_for)
+        plan = _find_slot(runner, inst, first, last, ranges)
+        if plan is None:              # 자리가 없으면 원래대로 되돌림
+            from core.section_edit import plan_add
+            apply_add(runner, plan_add(runner, inst.track, old, kind.id), alignment_for)
+            moves.append(SectionMove(inst.track, kind.id, kind.label, old, None))
+            continue
+        apply_add(runner, plan, alignment_for)
+        moves.append(SectionMove(inst.track, kind.id, kind.label, old, plan.poles[0].pos))
+    return moves
