@@ -60,7 +60,7 @@ BVE `.freeobj(N)` 인덱스 ↔ 오브젝트 이름·경로 (`xref_module/index_
 
 | 출력 | 파일 | 코드 |
 |---|---|---|
-| BVE CSV | `전주.txt`, `전차선.txt` (복선: `상선전주.txt`, `상선전차선.txt`) — `측점,.freeobj 트랙;인덱스;x;y;yaw…` | `bve/bvecsv.py` |
+| BVE CSV | `전주.txt`, `전차선.txt` (복선: `상선전주.txt`, `상선전차선.txt`, 다선 선로: `선로N전주.txt`…) — `측점,.freeobj 레일;인덱스;x;y;yaw…`. 레일은 `core/tracks.rail_index` | `bve/bvecsv.py` |
 | 도면 | `평면도.dxf`, `종단면도_본선.dxf` (복선 `종단면도_상선.dxf`) — 'CSV 저장' + '도면 작성 (DXF)' | `core/drawing/` |
 | 물량표 | `물량표.csv` (엑셀용 UTF-8 BOM) — 유틸리티 '물량표 저장' | `core/quantities.py` |
 | 전주 미리보기·DXF | 선택 전주 단면(정면) — 배치도 '전주 미리보기'·'도면 저장' | `xref_module/preview/`, `xref_module/dxf_controller/` |

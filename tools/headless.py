@@ -40,6 +40,7 @@ import pandas as pd  # noqa: E402
 
 from bve.bvecsv import BVECSV  # noqa: E402
 from core.runner import AutoRunner  # noqa: E402
+from core.tracks import rail_index, track_keys  # noqa: E402
 from dataset.dataset_getter import DatasetGetter  # noqa: E402
 from dataset.dataset_manager import load_dataset  # noqa: E402
 from xref_module.index_libmgr import IndexLibrary  # noqa: E402
@@ -154,11 +155,9 @@ def write_outputs(runner, out_dir, log_text):
     os.makedirs(out_dir, exist_ok=True)
     summary = {'tracks': {}, 'errors': [l for l in log_text.splitlines() if ERROR_PATTERN.search(l)]}
     wires_dump = {}
-    for track, idx in (('main', 0), ('sub', 1)):
-        if track not in runner.poledata:
-            continue
+    for track in track_keys(runner):
         poles, wires = runner.poledata[track], runner.wire_data[track]
-        csv = BVECSV(poles, wires, track_index=idx)
+        csv = BVECSV(poles, wires, track_index=rail_index(runner, track))
         with contextlib.redirect_stdout(io.StringIO()):
             pole_lines, wire_lines = csv.create_pole_csv(), csv.create_wire_csv()
         with open(os.path.join(out_dir, f'{track}_pole.txt'), 'w', encoding='utf-8') as f:

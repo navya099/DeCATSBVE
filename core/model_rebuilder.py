@@ -13,10 +13,14 @@ from enums.section_type import FlowStop, SectionType
 
 
 def alignment_for(runner, track):
-    """트랙 선형 (main: 본선, sub: 상선)"""
+    """트랙 선형 (main: 본선, sub: 상선, railN: 다선 선로 — core/tracks.py)"""
     if runner.alignment_by_track and runner.alignment_by_track.get(track) is not None:
         return runner.alignment_by_track[track]
-    return runner.polyline_with_sta if track == 'main' else runner.offset_line_with_25
+    if track == 'main':
+        return runner.polyline_with_sta
+    if track == 'sub':
+        return runner.offset_line_with_25
+    raise ValueError(f'트랙 {track} 의 선형이 없습니다.')
 
 
 def normalize(runner):

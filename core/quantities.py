@@ -11,8 +11,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from enums.component_role import ComponentRole, iter_components
+from core.tracks import track_label
 
-TRACK_NAME = {'main': '본선', 'sub': '상선'}
 CATEGORY = {
     ComponentRole.MAST: '전주', ComponentRole.HANGER: '전주', ComponentRole.FOUNDATION: '전주',
     ComponentRole.BAND_BRACKET: '전주', ComponentRole.BAND_ARM: '전주', ComponentRole.BAND: '전주',
@@ -49,7 +49,7 @@ def bill_of_quantities(runner, include_wires=True):
                     continue    # 인덱스 없는 자리, BVE 빈 오브젝트(null)
                 role = getattr(obj, 'role', '') or ComponentRole.OTHER
                 counts[(str(role), str(getattr(obj, 'spec', '') or ''), _name(obj), obj.index)] += 1
-        track_name = TRACK_NAME.get(track, track)
+        track_name = track_label(track)
         for (role, spec, name, index), n in counts.items():
             category = CATEGORY.get(ComponentRole.parse(role), '설비')
             rows.append(QuantityRow(track_name, category, role, spec, name, index, n))

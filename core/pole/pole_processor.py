@@ -8,6 +8,7 @@ from core.pole.tunnel_section_processor import TunnelSectionProcessor
 from core.structure.define_structure import isbridge_tunnel
 from utils.comom_util import generate_postnumbers, find_post_number
 from core.alignment.alignment import as_alignment
+from core.tracks import MAIN, sort_tracks
 
 class PoleProcessor:
     def __init__(self):
@@ -58,16 +59,7 @@ class PoleProcessor:
                 else:
                     current_type = 'O' if i % 2 == 1 else 'I'
                     next_type = 'I' if current_type == 'O' else 'O'
-                if track_name == 'main':
-                    if poleside == -1:
-                        post_number = f'{post_number}D'
-                    else:
-                        post_number = f'{post_number}U'
-                else:
-                    if poleside == -1:
-                        post_number = f'{post_number}D'
-                    else:
-                        post_number = f'{post_number}U'
+                post_number = f'{post_number}D' if poleside == -1 else f'{post_number}U'
                 pos_coord_with_offset = alignment.offset_point(pos, gauge)
 
                 pole = PoleDATA(
@@ -114,32 +106,16 @@ class PoleProcessor:
                                 curve_list_by_track, pitchlist_by_track,
                                 dataprocessor, airjoint_list, polyline_with_sta,
                                 idxlib, track_mode="single", track_direction=None, tunnel_direction=None):
-        """단일/이중 트랙 모두 지원"""
+        """트랙마다 전주 생성. 단선은 본선만, 그 밖에는 positions_by_track 의 모든 트랙 (core/tracks.py 순서)"""
         results = {}
-        if track_mode == "single":
-            results["main"] = self._process_single_track(
-                positions_by_track["main"],
-                structure_list_by_track["main"],
-                curve_list_by_track["main"],
-                pitchlist_by_track["main"],
-                dataprocessor, airjoint_list, polyline_with_sta['main'], idxlib,
-                track_name="main", side=track_direction['main'], tunnel_direction=tunnel_direction['main']
-            )
-        else:  # double track
-            results["main"] = self._process_single_track(
-                positions_by_track["main"],
-                structure_list_by_track["main"],
-                curve_list_by_track["main"],
-                pitchlist_by_track["main"],
-                dataprocessor, airjoint_list, polyline_with_sta['main'], idxlib,
-                track_name="main", side=track_direction['main'], tunnel_direction=tunnel_direction['main']
-            )
-            results["sub"] = self._process_single_track(
-                positions_by_track["sub"],
-                structure_list_by_track["sub"],
-                curve_list_by_track["sub"],
-                pitchlist_by_track["sub"],
-                dataprocessor, airjoint_list, polyline_with_sta['sub'], idxlib,
-                track_name="sub", side=track_direction['sub'], tunnel_direction=tunnel_direction['sub']
+        tracks = [MAIN] if track_mode == "single" else sort_tracks(positions_by_track)
+        for track in tracks:
+            results[track] = self._process_single_track(
+                positions_by_track[track],
+                structure_list_by_track[track],
+                curve_list_by_track[track],
+                pitchlist_by_track[track],
+                dataprocessor, airjoint_list, polyline_with_sta[track], idxlib,
+                track_name=track, side=track_direction[track], tunnel_direction=tunnel_direction[track]
             )
         return results

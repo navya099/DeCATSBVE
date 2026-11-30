@@ -1,6 +1,7 @@
 from core.base_runner import BaseRunner
 from core.equipment.anticreepingdevice.anticreeping_device_processor import AnticreepingDeviceProcessor
 from core.pole.pole_processor import PoleProcessor
+from core.tracks import track_keys, track_label
 from core.wire.wire_processor import WireProcessor
 from enums.section_type import AIRJOINT_DOUBLE_POLE_SEQUENCE
 from utils.comom_util import distribute_pole_spacing_flexible, define_airjoint_section
@@ -37,12 +38,8 @@ class AutoRunner(BaseRunner):
         self.anticreeping_pr.process()
 
         # 최종 출력
-        main_count = len(self.poledata.get("main", []))
-        sub_count = len(self.poledata.get("sub", []))
-        if self.track_mode == "single":
-            self.log(f"전주 개수: 본선={main_count}개")
-        else:
-            self.log(f"전주 개수: 본선={main_count}개, 상선={sub_count}개")
+        self.log("전주 개수: " + ", ".join(f"{track_label(t)}={len(self.poledata.get(t, []))}개"
+                                         for t in track_keys(self)))
         self.log(f"마지막 전주 위치: {self.positions_by_track['main'][-1]}m (종점: {int(self.end_station)}m)")
         errors = self.processing_errors()
         if errors:

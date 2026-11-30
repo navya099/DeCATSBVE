@@ -2,8 +2,7 @@
 import os
 
 from core.drawing.settings import DrawingSettings
-
-TRACK_NAME = {'main': '본선', 'sub': '상선'}
+from core.tracks import track_label
 
 
 def export_drawings(runner, out_dir, settings: DrawingSettings | None = None):
@@ -20,7 +19,7 @@ def export_drawings(runner, out_dir, settings: DrawingSettings | None = None):
     for track, poles in runner.poledata.items():
         if not poles:
             continue
-        path = os.path.join(out_dir, f'종단면도_{TRACK_NAME.get(track, track)}.dxf')
+        path = os.path.join(out_dir, f'종단면도_{track_label(track)}.dxf')
         draw_profile(runner, track, settings).saveas(path)
         files.append(path)
     return files

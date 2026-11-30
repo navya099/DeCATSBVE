@@ -10,6 +10,7 @@ BVE 전용 전차선로 자동 배치·편집 프로그램의 개발 문서입�
 | [extending.md](extending.md) | 기능 확장 방법 (새 구간 종류, 새 부품·설비, 데이터셋 키, 새 출력, 새 편집 기능) |
 | [testing.md](testing.md) | 테스트 구성, 회귀 비교, GUI 스모크, 실제 노선 케이스, Windows 확인 목록 |
 | [decisions.md](decisions.md) | 설계 결정과 근거, 보류 중인 항목 |
+| [station_plan.md](station_plan.md) | 정거장구간 자동처리 계획 (진행 중) |
 
 도구 사용법(헤드리스 실행·기하 검증·회귀 비교)은 [`tools/README.md`](../tools/README.md),
 AI 작업 규칙 요약은 저장소 루트의 [`CLAUDE.md`](../CLAUDE.md).

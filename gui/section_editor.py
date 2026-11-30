@@ -9,8 +9,8 @@ from tkinter import ttk, messagebox
 from core import section_edit
 from core.model_rebuilder import alignment_for, rebuild
 from event.events import MODEL_CHANGED, POLE_SELECTED
+from core.tracks import track_label
 
-TRACK_TEXT = {'main': '본선', 'sub': '상선'}
 TRACK_CHOICES = {'본선': ['main'], '상선': ['sub'], '본선 + 상선': ['main', 'sub']}
 
 
@@ -149,7 +149,7 @@ class SectionEditor(tk.Toplevel):
             iid = f'sec{n}'
             self._instances[iid] = inst
             self.list_tree.insert("", "end", iid=iid, tags=('incomplete',) if inst.kind is None else (), values=(
-                TRACK_TEXT.get(inst.track, inst.track), inst.label, inst.start_pos, inst.end_pos,
+                track_label(inst.track), inst.label, inst.start_pos, inst.end_pos,
                 f'{inst.poles[0].post_number} ~ {inst.poles[-1].post_number}',
                 inst.kind.purpose if inst.kind else '구간 삭제 후 다시 추가하세요'))
         if selected and self.list_tree.exists(selected[0]):
@@ -180,15 +180,15 @@ class SectionEditor(tk.Toplevel):
             self.problem_var.set('')
             self.btn_add.state(['disabled'])
             return
-        self.start_var.set(f'시작 전주: {TRACK_TEXT.get(self.start[0], self.start[0])} {self.start[1]}m')
+        self.start_var.set(f'시작 전주: {track_label(self.start[0])} {self.start[1]}m')
         plans = self._plans()
         problems = []
         for plan in plans:
             for pole, current, new in plan.assignments:
                 self.preview.insert("", "end", tags=('conflict',) if current else (), values=(
-                    TRACK_TEXT.get(plan.track, plan.track), pole.post_number, pole.pos,
+                    track_label(plan.track), pole.post_number, pole.pos,
                     section_edit.section_tag_label(current), str(new)))
-            problems += [f'[{TRACK_TEXT.get(plan.track, plan.track)}] {m}' for m in plan.problems]
+            problems += [f'[{track_label(plan.track)}] {m}' for m in plan.problems]
         self.problem_var.set('\n'.join(problems))
         self.btn_add.state(['!disabled'] if plans and all(p.ok for p in plans) else ['disabled'])
 
@@ -211,7 +211,7 @@ class SectionEditor(tk.Toplevel):
         for plan in plans:
             section_edit.apply_add(self.runner, plan, alignment_for)
         kind = plans[0].kind
-        tracks = ', '.join(TRACK_TEXT.get(p.track, p.track) for p in plans)
+        tracks = ', '.join(track_label(p.track) for p in plans)
         self._commit(f'{kind.label} 추가: {tracks} {self.start[1]}m 부터')
 
     def remove_selected(self):
@@ -219,7 +219,7 @@ class SectionEditor(tk.Toplevel):
         if inst is None:
             return
         section_edit.remove(self.runner, inst, alignment_for)
-        self._commit(f'{inst.label} 삭제: {TRACK_TEXT.get(inst.track, inst.track)} {inst.start_pos}~{inst.end_pos}m')
+        self._commit(f'{inst.label} 삭제: {track_label(inst.track)} {inst.start_pos}~{inst.end_pos}m')
 
     def goto_selected(self):
         inst = self._selected_instance()
