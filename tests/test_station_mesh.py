@@ -1,0 +1,105 @@
+"""정거장 기둥·빔 메시 생성 (core/station/mesh.py) — python -m pytest tests"""
+import os
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from core.station import mesh  # noqa: E402
+from core.station.portal import compose_portal  # noqa: E402
+from core.station.station_data import StationBeam, StationColumn  # noqa: E402
+from dataset.dataset_getter import DatasetGetter  # noqa: E402
+from xref_module.temp_parser import CSVObjectParser  # noqa: E402
+
+SETTINGS = DatasetGetter({}).get_station_settings()
+
+
+def bounds(lines):
+    obj = CSVObjectParser([line + '\n' for line in lines]).parse()
+    pts = [v for m in obj.meshes for v in m.vertices]
+    return (min(p.x for p in pts), max(p.x for p in pts), min(p.y for p in pts), max(p.y for p in pts),
+            len(obj.meshes))
+
+
+@pytest.fixture
+def no_templates(tmp_path, monkeypatch):
+    monkeypatch.setattr(mesh, 'TEMPLATE_DIR', str(tmp_path / 'none'))
+
+
+def test_plate_width_fixed():
+    """원본 cal_ring_width 는 조건이 항상 거짓이라 대부분 None — 의도대로"""
+    assert mesh.plate_width(0.2674) == 0.65 and mesh.plate_width(0.3185) == 0.65
+    assert mesh.plate_width(0.4064) == 0.85 and mesh.plate_width(0.508) == 1.0
+
+
+def test_pipe_pole():
+    column = StationColumn(x=0.0, spec='P12', length=9.5)
+    result = mesh.column_mesh(column, SETTINGS)
+    x0, x1, y0, y1, n = bounds(result.lines)
+    assert n == 4                                                  # 기둥 옆면·윗면, 강판 옆면·윗면
+    assert y0 == pytest.approx(-0.381) and y1 == pytest.approx(9.5 - 0.381)
+    assert x1 == pytest.approx(0.65 / 2)                           # 강판이 가장 넓다
+    assert result.textures == ['Metal_Corrogated_Shiny.jpg'] and result.problems == []
+    assert SETTINGS['pipe_diameter']['P12'] == 0.3185
+    bad = mesh.column_mesh(StationColumn(x=0.0, spec='P99', length=9), SETTINGS)
+    assert bad.lines is None and 'P99' in bad.problems[0]
+
+
+def test_truss_beam_without_template(no_templates):
+    result = mesh.beam_mesh(StationBeam(start=0, end=1, type='트러스빔', length=11.4, x=-3.5))
+    x0, x1, y0, y1, n = bounds(result.lines)
+    assert (x0, x1, y0, y1, n) == (pytest.approx(-0.235), pytest.approx(11.635), 7.36, 7.96, 1)
+    assert sum(1 for line in result.lines if line.startswith('AddFace')) == 20
+    assert 'gausset_plate' in result.problems[0]
+
+
+def test_truss_beam_with_template(tmp_path, monkeypatch):
+    monkeypatch.setattr(mesh, 'TEMPLATE_DIR', str(tmp_path))
+    (tmp_path / 'gausset_plate.csv').write_text(
+        'CreateMeshBuilder,\nAddVertex, -0.3, 7.0, 0.1,\nAddVertex, 0.1, 8.0, -0.1,\nAddVertex, 0.1, 7.0, 0.1,\n'
+        'AddFace, 0, 1, 2,\n', encoding='utf-8')
+    result = mesh.truss_beam(10.0)
+    x0, x1, _, _, n = bounds(result.lines)
+    assert n == 3 and result.problems == []
+    assert x0 == pytest.approx(-0.3) and x1 == pytest.approx(10.3)   # 끝 거셋은 180° 돌려 x + 길이
+
+
+def test_truss_rahmen(no_templates, tmp_path, monkeypatch):
+    result = mesh.beam_mesh(StationBeam(start=0, end=1, type='트러스라멘빔', length=24.0, x=0.0))
+    x0, x1, y0, y1, n = bounds(result.lines)
+    assert (x0, x1, n) == (0, 24.0, 4) and (y0, y1) == (pytest.approx(7.315), pytest.approx(8.315))
+    monkeypatch.setattr(mesh, 'TEMPLATE_DIR', str(tmp_path))
+    for side in 'LR':
+        (tmp_path / f'truss_rahmen_gausset_plate_{side}.csv').write_text(
+            'CreateMeshBuilder,\nAddVertex, 0, 7.3, 0,\nAddVertex, 4.73, 8.3, 0,\nAddVertex, 0, 8.3, 0,\n'
+            if side == 'L' else
+            'CreateMeshBuilder,\nAddVertex, -4.73, 7.3, 0,\nAddVertex, 0, 8.3, 0,\nAddVertex, 0, 7.3, 0,\n',
+            encoding='utf-8')
+    knees = mesh.truss_rahmen_beam(24.0)
+    assert knees.problems == [] and bounds(knees.lines)[:2] == (0, 24.0)
+    body = [line for line in knees.lines if line.startswith('AddVertex')][3:19]
+    assert {float(line.split(',')[1]) for line in body} == {4.73, 24.0 - 4.73}
+
+
+def test_h_beam_and_steel_need_templates(no_templates):
+    for kind, spec in (('H형강주', 'H250x250'), ('조립철주', 'L75x300x400')):
+        result = mesh.column_mesh(StationColumn(x=0.0, kind=kind, spec=spec, length=9), SETTINGS)
+        assert result.lines is None and '템플릿' in result.problems[0]
+
+
+def test_write_station_files_meshes(tmp_path, no_templates):
+    from types import SimpleNamespace
+
+    from bve.station_csv import write_station_files
+    settings = dict(SETTINGS, mast=dict(SETTINGS['mast'], length=9.5))
+    portals = [compose_portal(0.0, {0: 0.0, 1: 4.4}, settings), compose_portal(50.0, {0: 0.0, 1: 4.4}, settings)]
+    runner = SimpleNamespace(station_portals=portals, idxlib=None,
+                             dataprocessor=SimpleNamespace(get_station_settings=lambda: settings))
+    info = write_station_files(runner, str(tmp_path))
+    folder = tmp_path / 'DeCATSBVE' / '정거장'
+    assert info['mesh_dir'] == str(folder) and info['new_objects'] == 2 and info['meshes'] == 2
+    assert sorted(os.listdir(folder)) == ['4각트러스빔.png', 'Metal_Corrogated_Shiny.jpg',
+                                          '강관주-P12-9.5m.csv', '트러스빔-11.4m.csv']
+    assert len(info['mesh_problems']) == 1                        # 같은 템플릿 없음은 한 줄
