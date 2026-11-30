@@ -148,8 +148,12 @@ def test_pipe_beam_family():
     assert beam_table(pipe) == [{'type': '강관빔', 'max_length': 34.0}]
     p = compose_portal(0.0, {k: k * 4.5 for k in range(5)}, pipe)          # 폭 18 + 7 = 25m 한 빔
     assert [(b.type, b.length) for b in p.beams] == [('강관빔', 25.0)]
+    assert [c.length for c in p.columns] == [10.0, 10.0]                   # 2단(P-12″): 기둥 9 → 10m
     wide = compose_portal(0.0, {k: k * 4.5 for k in range(8)}, pipe)       # 38.5m > 34 → 나눔
     assert all(b.type == '강관빔' and b.length <= 34 for b in wide.beams) and len(wide.beams) == 2
+    assert [c.length for c in wide.columns] == [9.0, 9.0, 9.0]             # 19.25m 1단 둘 → 그대로
+    assert mesh.pipe_beam_pole_length(pipe['pipe_beam'][-1], 9.0) == 10.5   # 2단 P-14″ (간격 1,070)
+    assert mesh.pipe_beam_pole_length(pipe['pipe_beam'][-1], 11.0) == 11.0  # 이미 충분히 길면 그대로
 
     one = mesh.beam_mesh(StationBeam(start=0, end=1, type='강관빔', length=12.0, x=0.0), pipe)
     x0, x1, y0, y1, n = bounds(one.lines)

@@ -331,12 +331,25 @@ def column_mesh(column, settings):
 
 
 # 강관빔 형상 (원도 KR DR E-03090-06): 아래 강관 밑면 높이, 2단 사재(2-L50×6) 패널·끝 거리·굵기, 강관 다각형 변 수
-PIPE_BEAM = {'bottom': 8.0, 'panel': 1.2, 'end': 0.85, 'web': 0.05, 'sides': 8}
+# pole_margin·pole_step: 2단을 받는 기둥은 머리가 위 강관 꼭대기보다 pole_margin 이상 높도록 pole_step 단위로 길게
+PIPE_BEAM = {'bottom': 8.0, 'panel': 1.2, 'end': 0.85, 'web': 0.05, 'sides': 8, 'pole_margin': 0.2, 'pole_step': 0.5}
 
 
 def pipe_beam_row(length, table):
     """빔 길이에 맞는 강관빔 종별 (pipe_beam 표에서 처음 들어가는 행). 없으면 None"""
     return next((row for row in table if length <= row['max_length'] + 1e-9), None)
+
+
+def pipe_beam_pole_length(row, length):
+    """강관빔 종별에 필요한 기둥 길이 (1단은 그대로, 2단은 위 강관이 기둥 머리 아래에 들어가도록 늘림)"""
+    if row is None or row['tiers'] != 2:
+        return length
+    p = PIPE_BEAM
+    upper_top = p['bottom'] + row['diameter'] + float(row['tier_spacing'])
+    need = upper_top + p['pole_margin'] + PIPE_BOTTOM          # 기둥 머리 = 길이 − PIPE_BOTTOM
+    if length >= need - 1e-9:
+        return length
+    return math.ceil(need / p['pole_step'] - 1e-9) * p['pole_step']
 
 
 def _pipe_x(lines, x0, x1, y, z, radius, sides, start):

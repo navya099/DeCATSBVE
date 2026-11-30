@@ -152,6 +152,11 @@ def compose_portal(pos, rails, settings, hanger=True, post_number=''):
         if beam_type is None:
             problems.append(f'{pos}m: 빔 길이 {length:.2f}m 에 맞는 빔 형식이 없습니다 (최대 {max_beam:g}m).')
             beam_type = table[-1]['type']
+        if beam_type == '강관빔':      # 2단 강관빔: 받는 기둥을 위 강관이 들어가게 길게 (docs/decisions.md)
+            from core.station.mesh import pipe_beam_pole_length, pipe_beam_row
+            row = pipe_beam_row(length, settings['pipe_beam'])
+            for k in (j, j + 1):
+                columns[k].length = pipe_beam_pole_length(row, columns[k].length)
         supported = [order[i][0] for i in range(bounds[j] + 1, bounds[j + 1] + 1)]
         beams.append(StationBeam(start=j, end=j + 1, type=beam_type, length=round(length, 3),
                                  x=cols[j], rails=supported))
