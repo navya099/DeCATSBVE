@@ -22,6 +22,8 @@
     tunnel_direction                 : 단선 터널 전주 위치 "L" | "R" (복선은 GUI 와 같이 반전 규칙)
     track_distance                   : 복선 선로중심간격 (rail_info 미사용 시 상선 오프셋)
     custom_json, custom_spandata     : 커스텀 데이터셋 (지정 시 커스텀 모드)
+    stations                         : 정거장 범위 [[시작, 끝], ...] (rail_info 필요). 실행 뒤 적용 →
+                                       station.txt(기둥·빔), station_objects.txt(새 인덱스 오브젝트 목록)
 """
 import argparse
 import contextlib
@@ -40,6 +42,7 @@ import pandas as pd  # noqa: E402
 
 from bve.bvecsv import BVECSV  # noqa: E402
 from core.runner import AutoRunner  # noqa: E402
+from bve.station_csv import write_station_files  # noqa: E402
 from core.tracks import rail_index, track_keys  # noqa: E402
 from dataset.dataset_getter import DatasetGetter  # noqa: E402
 from dataset.dataset_manager import load_dataset  # noqa: E402
@@ -55,6 +58,7 @@ DEFAULTS = {
     'airjoint_type': 'single',   # 'single' 단주 | 'double_pole' 복주
     'double_pole_spacing': None,  # 복주 쌍 전주 간격(m), None = 데이터셋 값
     'double_pole_feeder': None,   # 복주 급전선설비 'both' | 'front', None = 데이터셋 값
+    'stations': None,             # 정거장 범위 [[시작, 끝], ...]
 }
 PATH_KEYS = ('alignment', 'coord', 'curve', 'pitch', 'structure', 'rail_info', 'idxlib', 'custom_json',
              'custom_spandata')
@@ -147,7 +151,24 @@ def build_runner(cfg):
             r.rail_info_file_path = cfg['rail_info'] or os.path.join(info_dir, 'rail_info.txt')
     else:
         raise ValueError(f"mode 는 single 또는 double: {r.track_mode}")
+    if cfg['rail_info'] and not getattr(r, 'rail_info_file_path', None):
+        r.rail_info_file_path = cfg['rail_info']   # 정거장구간 다선 선로 (상선은 sub_rail 이 있을 때만 rail_info)
     return r
+
+
+def apply_stations(runner, ranges):
+    """정거장 범위 적용 (GUI 정거장 편집기와 같은 코어 함수) → rebuild. 반환: 적용하지 못한 범위의 문제 목록"""
+    from core.model_rebuilder import alignment_for, rebuild
+    from core.station.station_edit import apply_station, plan_station
+    problems = []
+    for start, end in ranges or []:
+        plan = plan_station(runner, start, end)
+        if not plan.ok:
+            problems += [f'정거장 {start}~{end}m: {m}' for m in plan.problems]
+            continue
+        apply_station(runner, plan, alignment_for)
+    rebuild(runner)
+    return problems
 
 
 def write_outputs(runner, out_dir, log_text):
@@ -192,7 +213,11 @@ def run(cfg, out_dir, quiet=True, drawings=None, bom=False):
     t = time.time()
     with contextlib.redirect_stdout(buf) if quiet else contextlib.nullcontext():
         runner.run()
+        station_problems = apply_stations(runner, cfg.get('stations')) if cfg.get('stations') else []
     summary = write_outputs(runner, out_dir, buf.getvalue())
+    if cfg.get('stations'):
+        summary['stations'] = write_station_files(runner, out_dir) or {}
+        summary['stations']['plan_problems'] = station_problems
     if drawings is not None:
         from core.drawing import export_drawings
         summary['drawings'] = export_drawings(runner, out_dir, drawings)

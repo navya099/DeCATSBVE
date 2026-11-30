@@ -800,6 +800,11 @@ class AutoPoleApp(tk.Tk):
                     write_to_file(os.path.join(main_path, wire_name), saver.create_wire_csv())
                     prefix = '' if track == 'main' else f'[{track_label(track)}] '
                     errors += [f'{prefix}{e}' for e in saver.errors]
+                # 정거장 단면(기둥·빔)과 새 인덱스 오브젝트 목록
+                from bve.station_csv import write_station_files
+                station = write_station_files(self.runner, main_path, ('정거장.txt', '정거장오브젝트.txt'))
+                if station:
+                    errors += [f'[정거장] {e}' for e in station['problems']]
                 self.runner.log("txt 저장 성공!")
                 if self.is_create_dxf.get():
                     self.save_drawings(main_path)

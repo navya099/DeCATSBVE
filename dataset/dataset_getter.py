@@ -196,6 +196,13 @@ class DatasetGetter:
             {'type': '트러스빔', 'max_length': 22.0, 'max_length_with_hanger': 18.0},
             {'type': '트러스라멘빔', 'max_length': 38.0},
         ],
+        # 빔에 다는 선로별 지지: 하수강 + 가동브래킷 (선로 중심 → 하수강 거리)
+        'bracket_gauge': 2.1,
+        'bracket': {'I': 1250, 'O': 1251},              # G2.1-I / G2.1-O (일반철도)
+        'hanger': 652,                                  # 하수강-1본용
+        # 길이별로 만드는 기둥·빔 오브젝트: 인덱스 시작 번호, BVE Object 폴더 기준 경로
+        'custom_index_start': 3000,
+        'custom_object_dir': 'DeCATSBVE\\정거장',
     }
     station_overrides = None   # {'gauge': .., 'mast': {...}, 'middle_pole_min_spacing': ..} 실행 설정 입력
 
@@ -211,7 +218,16 @@ class DatasetGetter:
                                                       data.get('middle_pole_min_spacing',
                                                                base['middle_pole_min_spacing']))),
             'beam': [dict(b) for b in (data.get('beam') or base['beam'])],
+            'bracket_gauge': float(over.get('bracket_gauge', data.get('bracket_gauge', base['bracket_gauge']))),
+            'bracket': {**base['bracket'], **(data.get('bracket') or {})},
+            'hanger': data.get('hanger', base['hanger']),
+            'custom_index_start': int(data.get('custom_index_start', base['custom_index_start'])),
+            'custom_object_dir': str(data.get('custom_object_dir', base['custom_object_dir'])),
         }
+        if value['bracket_gauge'] <= 0:
+            raise ValueError(f"station.bracket_gauge 는 0 보다 커야 합니다: {value['bracket_gauge']}")
+        if set(value['bracket']) != {'I', 'O'}:
+            raise ValueError("station.bracket 은 I, O 두 인덱스여야 합니다.")
         value['mast']['length'] = float(value['mast']['length'])
         if value['gauge'] <= 0:
             raise ValueError(f"station.gauge 는 0 보다 커야 합니다: {value['gauge']}")

@@ -82,6 +82,7 @@ class AutoPoleEditor(tk.Frame):
         tk.Button(self, text="전주 삭제", command=self.delete_pole).pack(side="left")
         tk.Button(self, text="파일에서 전주 추가", command=self.add_pole_with_file).pack(side="left")
         tk.Button(self, text="구간 편집 (에어조인트·에어섹션·흐름방지)", command=self.open_section_editor).pack(side="left")
+        tk.Button(self, text="정거장 편집", command=self.open_station_editor).pack(side="left")
 
     # ── 트랙 탭 ─────────────────────────────────────
     COLUMNS = ("전주번호", "측점", '경간', "건식게이지", "구조물", "구간",
@@ -96,8 +97,13 @@ class AutoPoleEditor(tk.Frame):
         return self.trees['sub']
 
     def _ensure_tabs(self):
-        """본선·상선 + 데이터에 있는 다선 선로 트랙마다 탭이 있게 (없는 것만 추가)"""
+        """본선·상선 + 데이터에 있는 다선 선로 트랙마다 탭 (없는 것은 추가, 없어진 다선 선로 탭은 제거)"""
         tracks = sort_tracks({'main', 'sub', *track_keys(self.runner)} if self.runner else {'main', 'sub'})
+        for track in [t for t in self._tab_tracks if t not in tracks]:   # 없어진 다선 선로 (정거장 삭제 등)
+            index = self._tab_tracks.index(track)
+            self.notebook.forget(index)
+            self.trees.pop(track).master.destroy()
+            self._tab_tracks.pop(index)
         for track in tracks:
             if track in self.trees:
                 continue
@@ -348,6 +354,11 @@ class AutoPoleEditor(tk.Frame):
     def open_equipment_editor(self):
         """선택한 전주로 전주 상세 편집기 열기 (이후 편집기 선택을 따라감)"""
         return PoleEditor(self.runner, self.events, selection=self.selected_pole)
+
+    def open_station_editor(self):
+        """정거장 편집기 (정거장 범위 추가·삭제)"""
+        from gui.station_editor import StationEditor
+        return StationEditor(self.runner, self.events)
 
     def open_section_editor(self):
         """구간 편집기 열기 (선택한 전주 = 추가할 구간의 시작 전주, 이후 편집기 선택을 따라감)"""

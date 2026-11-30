@@ -1,0 +1,225 @@
+"""정거장구간 편집 — 범위 지정(수동) → 빔 단면 → 선로별 지지점 (코어, GUI 없이 동작)
+
+규칙 (docs/station_plan.md, 사용자 결정)
+    - 빔을 세울 측점 후보 = 범위 안 본선 전주 측점 (일반구간과 같은 경간 규칙)
+    - 그 측점에서 레일이 그려지는 선로(같은 위치 레일은 합침)가 단선은 2개 이상, 복선은 상선을 빼고 2개 이상이면 빔 측점
+    - 첫 빔 측점 ~ 마지막 빔 측점 사이의 본선·상선 전주는 모두 빔 지지(support='beam')로 바꾼다
+      (기둥 대신 하수강 + 정거장 브래킷, core/station/station_processor.py)
+    - 본선·상선 외 선로는 트랙 'railN' 을 만들어 빔 측점마다 지지점을 둔다 → 전선은 트랙별 전선 처리가 만든다
+      (레일이 그려지는 측점에만 지지점 — 갈라지는 선로는 지지점이 시작·끝나는 단순 분기)
+    - 기둥·빔(StationPortal)은 지지점 위치에서 rebuild 마다 다시 구성한다 (station_portals)
+편집 뒤에는 호출 측이 rebuild(runner) → MODEL_CHANGED.
+"""
+from dataclasses import dataclass, field
+import uuid
+
+from core.station.portal import compose_portal, merge_same_track, rail_offset, rails_at
+from core.tracks import MAIN, SUB, parse_rail_track, rail_index, rail_track, sort_tracks
+
+
+@dataclass
+class StationRange:
+    """사용자가 지정한 정거장 범위 (수동). 적용 결과(빔 측점, 바꾼 전주의 원래 건식게이지)를 함께 기록"""
+    start: float
+    end: float
+    positions: list[float] = field(default_factory=list)    # 빔 측점
+    saved_gauges: dict[str, float] = field(default_factory=dict)   # 본선·상선 전주 uid → 원래 건식게이지
+    uid: str = field(default_factory=lambda: uuid.uuid4().hex)
+
+    @property
+    def label(self):
+        return f'정거장 {self.start:g}~{self.end:g}m'
+
+
+@dataclass
+class StationPlan:
+    start: float
+    end: float
+    positions: list[float] = field(default_factory=list)
+    rails: dict[float, dict[int, float]] = field(default_factory=dict)   # 측점 → {레일: x} (합친 뒤)
+    problems: list[str] = field(default_factory=list)
+
+    @property
+    def ok(self):
+        return bool(self.positions) and not self.problems
+
+
+def station_ranges(runner):
+    if getattr(runner, 'station_ranges', None) is None:
+        runner.station_ranges = []
+    return runner.station_ranges
+
+
+def sub_rail(runner):
+    """복선이면 상선의 BVE 레일 인덱스, 단선이면 None"""
+    if getattr(runner, 'track_mode', None) != 'double':
+        return None
+    return rail_index(runner, SUB)
+
+
+def track_of_rail(runner, key):
+    """BVE 레일 인덱스 → 트랙 키"""
+    if key == 0:
+        return MAIN
+    if key == sub_rail(runner):
+        return SUB
+    return rail_track(key)
+
+
+def plan_station(runner, start, end):
+    """범위 안에서 빔을 세울 측점과 측점별 선로. 적용 전 확인용 (runner 는 바꾸지 않음)"""
+    start, end = float(min(start, end)), float(max(start, end))
+    plan = StationPlan(start, end)
+    if not getattr(runner, 'rail_alignments', None):
+        plan.problems.append('rail_info 의 선로 정보가 없습니다 (info 폴더에 rail_info.txt 가 있어야 합니다).')
+        return plan
+    for other in station_ranges(runner):
+        if other.start <= end and start <= other.end:
+            plan.problems.append(f'{other.label} 과(와) 겹칩니다.')
+    candidates = [p.pos for p in runner.poledata.get(MAIN, []) if start <= p.pos <= end]
+    sub_key = sub_rail(runner)
+    qualified = []
+    for pos in candidates:
+        rails, _ = merge_same_track(rails_at(runner, pos))
+        plan.rails[pos] = rails
+        if len([k for k in rails if k != sub_key]) >= 2:
+            qualified.append(pos)
+    if not qualified:
+        plan.problems.append('범위 안에 빔을 세울 측점이 없습니다 '
+                             '(단선은 선로 2개 이상, 복선은 상선을 빼고 2개 이상이어야 합니다).')
+        return plan
+    plan.positions = [pos for pos in candidates if qualified[0] <= pos <= qualified[-1]]
+    plan.rails = {pos: plan.rails[pos] for pos in plan.positions}
+    first, last = plan.positions[0], plan.positions[-1]
+    for track in (MAIN, SUB):
+        for pole in runner.poledata.get(track, []):
+            if first <= pole.pos <= last and getattr(pole, 'section', None) is not None:
+                plan.problems.append(f'[{track}] {pole.post_number}({pole.pos}m) 은(는) {pole.section} 구간 전주입니다. '
+                                     '먼저 구간 편집기에서 구간을 삭제하세요.')
+    return plan
+
+
+def apply_station(runner, plan, alignment_for):
+    """계획대로 적용: 본선·상선 전주를 빔 지지로 바꾸고 다른 선로 트랙·지지점을 만든다. 반환: StationRange"""
+    from core.pole.manual_pole_processor import ManualPoleProcessor
+    from core.pole.pole_edit import regenerate
+    from core.pole.pole_geometry import place_on_alignment, track_lists
+    from core.pole.pole_updator import PoleUpdator
+
+    if not plan.ok:
+        raise ValueError('\n'.join(plan.problems) or '적용할 빔 측점이 없습니다.')
+    settings = runner.dataprocessor.get_station_settings()
+    gauge = settings['bracket_gauge']
+    rng = StationRange(plan.start, plan.end, positions=list(plan.positions))
+    first, last = plan.positions[0], plan.positions[-1]
+
+    # 1) 본선·상선: 첫~마지막 빔 측점 사이 전주를 빔 지지로
+    for track in (MAIN, SUB):
+        al = alignment_for(runner, track) if runner.poledata.get(track) else None
+        for pole in runner.poledata.get(track, []):
+            if not (first <= pole.pos <= last):
+                continue
+            rng.saved_gauges[pole.uid] = pole.gauge
+            pole.support = 'beam'
+            pole.gauge = gauge * (1 if pole.gauge > 0 else -1)
+            place_on_alignment(pole, al, *track_lists(runner, track))
+            regenerate(runner, pole, al)
+
+    # 2) 다른 선로: 레일이 그려지는 빔 측점마다 지지점
+    main_poles = {p.pos: p for p in runner.poledata.get(MAIN, [])}
+    sub_key = sub_rail(runner)
+    for pos in plan.positions:
+        rails = plan.rails[pos]
+        xs = list(rails.values())
+        middle = (min(xs) + max(xs)) / 2
+        for key, x in rails.items():
+            if key == 0 or key == sub_key:
+                continue
+            track = rail_track(key)
+            al = runner.rail_alignments[key]
+            runner.alignment_by_track[track] = al
+            poles = runner.poledata.setdefault(track, [])
+            if any(float(p.pos) == float(pos) for p in poles):
+                continue
+            side = -1 if x < middle else 1       # 하수강은 가까운 바깥 기둥 쪽
+            main_pole = main_poles.get(pos)
+            post_number = f'{main_pole.post_number}-{key}' if main_pole else f'{pos:g}-{key}'
+            pole = ManualPoleProcessor.create_pole(al, runner.dataprocessor, runner.idxlib, runner.curvelist,
+                                                   runner.pitchlist, runner.structure_list, pos, post_number,
+                                                   side * gauge, None, 'I', track, side)
+            pole.support = 'beam'
+            poles.append(pole)
+    for track in sort_tracks(runner.poledata):
+        if parse_rail_track(track) is None:
+            continue
+        poles = runner.poledata[track]
+        poles.sort(key=lambda p: p.pos)
+        al = alignment_for(runner, track)
+        for i, pole in enumerate(poles):          # 기본 타입 I/O 교대
+            pole.base_type = 'I' if i % 2 == 0 else 'O'
+            place_on_alignment(pole, al, *track_lists(runner, track))
+            regenerate(runner, pole, al)
+        PoleUpdator.update_all(poles, al)
+    station_ranges(runner).append(rng)
+    return rng
+
+
+def remove_station(runner, uid, alignment_for):
+    """정거장 범위 삭제: 본선·상선 전주를 원래 건식게이지의 기둥 지지로 되돌리고 그 범위의 다른 선로 지지점을 지운다"""
+    from core.pole.pole_edit import regenerate
+    from core.pole.pole_geometry import place_on_alignment, track_lists
+    from core.pole.pole_updator import PoleUpdator
+
+    ranges = station_ranges(runner)
+    rng = next((r for r in ranges if r.uid == uid), None)
+    if rng is None:
+        raise ValueError('정거장 범위를 찾을 수 없습니다.')
+    for track in (MAIN, SUB):
+        al = alignment_for(runner, track) if runner.poledata.get(track) else None
+        for pole in runner.poledata.get(track, []):
+            if pole.uid in rng.saved_gauges:
+                pole.support = 'mast'
+                pole.gauge = rng.saved_gauges[pole.uid]
+                place_on_alignment(pole, al, *track_lists(runner, track))
+                regenerate(runner, pole, al)
+    if rng.positions:
+        first, last = rng.positions[0], rng.positions[-1]
+        for track in list(runner.poledata):
+            if parse_rail_track(track) is None:
+                continue
+            runner.poledata[track] = [p for p in runner.poledata[track] if not (first <= p.pos <= last)]
+            if not runner.poledata[track]:
+                del runner.poledata[track]
+                (runner.alignment_by_track or {}).pop(track, None)
+                (runner.wire_data or {}).pop(track, None)
+            else:
+                PoleUpdator.update_all(runner.poledata[track], alignment_for(runner, track))
+    ranges.remove(rng)
+    return rng
+
+
+def build_portals(runner):
+    """빔 지지 전주 위치마다 정거장 단면(기둥·빔). rebuild 가 부른다 → runner.station_portals"""
+    from core.model_rebuilder import alignment_for
+    portals = []
+    ranges = station_ranges(runner)
+    if not ranges:
+        runner.station_portals = portals
+        return portals
+    settings = runner.dataprocessor.get_station_settings()
+    main = runner.polyline_with_sta
+    by_pos = {}
+    for track, poles in (runner.poledata or {}).items():
+        for pole in poles:
+            if getattr(pole, 'support', 'mast') == 'beam':
+                by_pos.setdefault(pole.pos, {})[track] = pole
+    for pos in sorted(by_pos):
+        rails = {}
+        for track in by_pos[pos]:
+            key = rail_index(runner, track)
+            rails[key] = 0.0 if track == MAIN else rail_offset(main, alignment_for(runner, track), pos)
+        main_pole = by_pos[pos].get(MAIN)
+        portal = compose_portal(pos, rails, settings, post_number=main_pole.post_number if main_pole else '')
+        portals.append(portal)
+    runner.station_portals = portals
+    return portals

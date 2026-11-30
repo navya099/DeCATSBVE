@@ -47,7 +47,7 @@ BVE `.freeobj(N)` 인덱스 ↔ 오브젝트 이름·경로 (`xref_module/index_
 | `wire.offset` / `system_height` | 전차선 높이(CW), AF·FPW 위치(x, y), 구조물별 가고 |
 | `airjoint` / `airsection` | `offset`(F형·AJ형/AS형 시점·중간·끝 x, y), `bracket_height` |
 | `airjoint.double_pole` | 복주 `spacing`(m), `feeder`(both/front). 실행 설정 입력이 우선 |
-| `station` | 정거장구간: `gauge`(3.5), `mast`(type·spec·length = 강관주·P12·9m), `middle_pole_min_spacing`(6), `beam`(형식별 `max_length`·`max_length_with_hanger`) |
+| `station` | 정거장구간: `gauge`(3.5), `mast`(type·spec·length = 강관주·P12·9m), `middle_pole_min_spacing`(6), `beam`(형식별 `max_length`·`max_length_with_hanger`), `bracket_gauge`(2.1), `bracket`(I/O), `hanger`, `custom_index_start`(3000), `custom_object_dir` |
 | spandata xlsx | 시트 `토공전차선`·`터널전차선`·`무효용조가선`·`무효용전차선`·`급전선`·`보호선`, 열 `이름·전선종류·길이·인덱스·가고` — 경간 길이 → 전선 오브젝트 |
 
 데이터셋 편집기(`core/dataset_edit.py`)의 검사가 필수 키·타입·경간표를 확인한다.
@@ -63,6 +63,7 @@ BVE `.freeobj(N)` 인덱스 ↔ 오브젝트 이름·경로 (`xref_module/index_
 |---|---|---|
 | BVE CSV | `전주.txt`, `전차선.txt` (복선: `상선전주.txt`, `상선전차선.txt`, 다선 선로: `선로N전주.txt`…) — `측점,.freeobj 레일;인덱스;x;y;yaw…`. 레일은 `core/tracks.rail_index` | `bve/bvecsv.py` |
 | 도면 | `평면도.dxf`, `종단면도_본선.dxf` (복선 `종단면도_상선.dxf`) — 'CSV 저장' + '도면 작성 (DXF)' | `core/drawing/` |
+| 정거장 | `정거장.txt`(기둥·빔, 레일 0 기준), `정거장오브젝트.txt`(새 인덱스 길이별 기둥·빔 목록 — 노선 Structure 에 추가) — 'CSV 저장' | `bve/station_csv.py` |
 | 물량표 | `물량표.csv` (엑셀용 UTF-8 BOM) — 유틸리티 '물량표 저장' | `core/quantities.py` |
 | 전주 미리보기·DXF | 선택 전주 단면(정면) — 배치도 '전주 미리보기'·'도면 저장' | `xref_module/preview/`, `xref_module/dxf_controller/` |
 | 데이터 저장 | `.dat` (runner pickle) | `file_io/filemanager.py` |

@@ -276,6 +276,9 @@ class PlotPoleMap(tk.Frame):
         # ax.clear() 로 기존 강조 표시가 지워졌으므로 새로 만든다
         self.selected_pole_scatter = None
         self.selected_pole_text = None
+        if self.selected_pole is not None and not any(
+                p is self.selected_pole for poles in (self.runner.poledata or {}).values() for p in poles):
+            self.selected_pole = self.selected_epole = None   # 삭제된 전주 (예: 정거장 삭제로 없어진 선로 지지점)
         if self.selected_pole is not None:
             self.highlight_pole(self.selected_pole.pos, getattr(self.selected_epole, 'which', None),
                                 pole=self.selected_pole)

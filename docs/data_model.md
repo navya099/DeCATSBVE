@@ -39,6 +39,7 @@
 | 선형 값 | `coord`, `z`, `radius`, `cant`, `pitch` | `pole_geometry.place_on_alignment` 하나로 계산. rebuild 마다 다시 계산 |
 | 이웃 값 | `next_pos`, `span`, `next_gauge`, `next_structure`, `next_z`, `next_base_type`, `next_side` | **속성** — `PoleUpdator` 가 이은 다음 전주(`next_pole`)에서 바로 계산. 잇지 않은 전주(레일 단절 직전·마지막)는 생성 때 값 |
 | 구성품 | `mast`(기둥·기초·밴드), `brackets`(브래킷·피팅), `equipments`, `twin`(복주 두 번째 전주) | 자동 배치가 만들고, 전주 상세 편집기로 고친다 |
+| 지지 방식 | `support`: `'mast'`(기둥) / `'beam'`(정거장 빔에 하수강·브래킷) | 정거장 편집(`core/station/station_edit.py`)이 바꾼다. `regenerate` 가 방식에 맞게 구성품을 만든다 |
 
 - `uid`: 전주가 이동·재계산돼도 유지되는 고유 ID. 전선 편집은 `(트랙, 앞 전주 uid, 뒤 전주 uid)` 경간 키로 저장되어 전주를 옮겨도 따라간다.
 - 다음 전주 연결은 `.dat` 에 저장하지 않는다 (긴 사슬은 pickle 재귀 한도를 넘음). 불러온 뒤 `normalize` 가 다시 잇는다.
@@ -50,6 +51,14 @@
 - 브래킷은 `pole.brackets` 에 함께, `BracketDATA.on_twin` 으로 앞/뒤 구분
 - 위치: 앞 전주 `pos − spacing/2`, 뒤 전주 `pos + spacing/2` (`pole.station_offsets`)
 - 화면·도면용 "실제 전주 단위"는 `core/pole/pole_units.py` (`PoleUnit`, 번호 `-F`/`-B`, `bracket_stations`)
+
+## 정거장구간 (`core/station/`)
+
+| 속성 | 내용 |
+|---|---|
+| `runner.station_ranges` | `StationRange(start, end, positions, saved_gauges, uid)` — 사용자가 지정한 범위, 빔 측점, 빔 지지로 바꾼 본선·상선 전주의 원래 건식게이지 |
+| `runner.station_portals` | `StationPortal(pos, rails, columns, beams, problems, merged)` — 빔 측점마다 기둥·빔. rebuild 가 빔 지지 전주에서 다시 구성 |
+| `runner.rail_alignments` | rail_info 의 모든 레일 `{레일: RailAlignment}`. 다선 선로 트랙 `railN` 의 선형 |
 
 ## 구성품과 역할
 

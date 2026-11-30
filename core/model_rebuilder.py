@@ -82,7 +82,7 @@ def _normalize_alignments(runner):
                if isinstance(a, RailAlignment)}.values():
         if al.ensure_rail_pitches(main):
             al.clear_cache()
-            if getattr(runner, 'pitchlist_by_track', None):
+            if getattr(runner, 'pitchlist_by_track', None) and al is runner.offset_line_with_25:
                 runner.pitchlist_by_track['sub'] = al.pitchlist
 
 
@@ -113,6 +113,10 @@ def rebuild(runner):
     for track, poles in runner.poledata.items():
         place_track(runner, track, alignment_for(runner, track))
         PoleUpdator.update_all(poles, alignment_for(runner, track))
+
+    # 1-1) 정거장 단면(기둥·빔): 빔 지지 전주 위치에서 다시 구성
+    from core.station.station_edit import build_portals
+    build_portals(runner)
 
     # 2) 전선 재생성
     runner.wire_processor = WireProcessor(runner.dataprocessor, runner.alignment_by_track,

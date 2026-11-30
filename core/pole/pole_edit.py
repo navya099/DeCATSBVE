@@ -321,7 +321,10 @@ def regenerate(runner, pole, alignment):
     kind = kind_of_pole(runner, pole) if section is not None else None
     pole.brackets, pole.mast, pole.equipments = [], None, []
     pole.twin = None
-    if section is None:
+    if getattr(pole, 'support', 'mast') == 'beam':     # 정거장 빔 지지 (하수강 + 정거장 브래킷)
+        from core.station.station_processor import StationSectionProcessor
+        StationSectionProcessor.process(pole, runner.dataprocessor, runner.idxlib)
+    elif section is None:
         processor = TunnelSectionProcessor if pole.structure == '터널' else NormalSectionProcessor
         processor.process(pole, runner.dataprocessor, runner.idxlib)
     elif kind is not None and kind.processor is not None:

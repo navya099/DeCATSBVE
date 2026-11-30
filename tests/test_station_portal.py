@@ -29,8 +29,13 @@ def test_default_settings():
 
 def test_standard_datasets_have_station():
     from dataset.dataset_manager import load_dataset
+    expected = {150: ({'I': 1250, 'O': 1251}, 652), 250: ({'I': 645, 'O': 646}, 652),
+                350: ({'I': 645, 'O': 646}, 799)}
     for speed in (150, 250, 350):
-        assert DatasetGetter(load_dataset(speed, False, None, None)).get_station_settings() == SETTINGS
+        s = DatasetGetter(load_dataset(speed, False, None, None)).get_station_settings()
+        assert {k: s[k] for k in ('gauge', 'mast', 'middle_pole_min_spacing', 'beam', 'bracket_gauge')} == \
+            {k: SETTINGS[k] for k in ('gauge', 'mast', 'middle_pole_min_spacing', 'beam', 'bracket_gauge')}
+        assert (s['bracket'], s['hanger']) == expected[speed]
 
 
 def test_overrides_and_validation():
