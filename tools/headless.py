@@ -172,10 +172,13 @@ def apply_stations(runner, ranges):
         found = detect_stations(runner, opts.get('min_positions'), opts.get('merge_gap'), opts.get('pairing', ''),
                                 opts.get('single', ''), opts.get('feeder', ''))
         for plan in found.plans:
-            if plan.ok:
-                apply_station(runner, plan, alignment_for)
-            else:
+            if not plan.ok:
                 problems += [f'정거장 {plan.start:g}~{plan.end:g}m: {m}' for m in plan.problems]
+                continue
+            try:
+                apply_station(runner, plan, alignment_for)
+            except ValueError as e:
+                problems.append(f'정거장 {plan.start:g}~{plan.end:g}m: {e}')
         rebuild(runner)
         return problems
     for item in ranges or []:
@@ -186,7 +189,10 @@ def apply_stations(runner, ranges):
         if not plan.ok:
             problems += [f'정거장 {start}~{end}m: {m}' for m in plan.problems]
             continue
-        apply_station(runner, plan, alignment_for)
+        try:
+            apply_station(runner, plan, alignment_for)
+        except ValueError as e:
+            problems.append(f'정거장 {start}~{end}m: {e}')
     rebuild(runner)
     return problems
 

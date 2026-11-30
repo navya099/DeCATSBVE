@@ -84,12 +84,18 @@ class AnticreepingDeviceProcessor:
 
     def define_section(self):
         self.devices_by_track = {}
+        self.notes = []               # 처리 알림 (정거장 때문에 흐름방지를 못 둔 장력 구간 등)
         for track_name, poles in self.poledata.items():
             devices = []
             for start_pos, end_pos in self._airjoint_gaps(poles):
                 poles_in_section = [p for p in poles if start_pos <= p.pos <= end_pos]
                 if poles_in_section:
-                    devices.extend(self._device_rows(track_name, poles_in_section, len(poles_in_section) // 2))
+                    mid = self._middle_index(poles_in_section)
+                    if mid is None:
+                        self.notes.append(f'[{track_name}] {start_pos:g}~{end_pos:g}m 장력 구간: 정거장 밖에 흐름방지 '
+                                          '자리가 없어 흐름방지장치를 두지 않음')
+                        continue
+                    devices.extend(self._device_rows(track_name, poles_in_section, mid))
             self.devices_by_track[track_name] = devices
 
         for op, track_name, start_pos, end_pos, mid_pos in getattr(self, 'manual_ops', []):
@@ -98,6 +104,22 @@ class AnticreepingDeviceProcessor:
             self._remove_section(track_name, start_pos, end_pos, mid_pos)
             if op == "add":
                 self._add_section(track_name, start_pos, end_pos, mid_pos)
+
+    @staticmethod
+    def _middle_index(poles_in_section):
+        """장력 구간 가운데 전주 번호. 가운데(앞·뒤 포함 3개)에 정거장 빔 지지 전주가 있으면 가장 가까운 기둥 지지
+        3개 묶음의 가운데로 (정거장 최우선 — 빔에는 흐름방지장치를 달지 않음). 그런 묶음이 없으면 None.
+        정거장이 없으면 늘 len // 2"""
+        n = len(poles_in_section)
+        mid = n // 2
+
+        def free(i):
+            window = poles_in_section[max(0, i - 1):min(n, i + 2)]
+            return all(getattr(p, 'support', 'mast') != 'beam' for p in window)
+        if free(mid):
+            return mid
+        options = [i for i in range(n) if free(i)]
+        return min(options, key=lambda i: abs(i - mid)) if options else None
 
     def _section_around(self, track_name, start_pos, end_pos, mid_pos):
         poles_in_section = [p for p in self.poledata[track_name] if start_pos <= p.pos <= end_pos]

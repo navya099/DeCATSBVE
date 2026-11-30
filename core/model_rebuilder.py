@@ -139,3 +139,5 @@ def rebuild(runner):
     anticreeping.set_data(runner.poledata, runner.wire_data, runner.wire_processor)
     anticreeping.idxlib = getattr(runner, 'idxlib', None)
     anticreeping.process()
+    for note in getattr(anticreeping, 'notes', []):
+        runner.log(f'⚠️ {note}')
