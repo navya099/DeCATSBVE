@@ -125,3 +125,9 @@ def test_bundled_templates():
     assert bounds(mesh.steel_pole(9.0, 'L90x450x450').lines)[3] == 8.6
     missing = mesh.column_mesh(StationColumn(x=0.0, kind='조립철주', spec='L75x300x400', length=9), SETTINGS)
     assert missing.lines is None and '조립철주_L75X300X400' in missing.problems[0]
+
+    for spec, half in (('H250x250', 0.125), ('H300x300', 0.15)):
+        h = mesh.column_mesh(StationColumn(x=0.0, kind='H형강주', spec=spec, length=10.0), SETTINGS)
+        x0, x1, y0, y1, _ = bounds(h.lines)
+        assert h.problems == [] and (y0, y1) == (-0.381, pytest.approx(9.664))     # 머리 8.664 → 길이 − 0.336
+        assert h.textures == ['Aluminum.jpg']
