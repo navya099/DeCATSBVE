@@ -190,7 +190,7 @@ class PreviewService:
             if path is not None:
                 items.append(PreviewItem(path=path, transform=transform, category=PreviewCategory.POLE))
                 continue
-            mesh = beam_mesh(obj) if is_beam else (column_mesh(obj, settings) if settings else None)
+            mesh = beam_mesh(obj, settings) if is_beam else (column_mesh(obj, settings) if settings else None)
             lines = mesh.lines if mesh is not None else None
             if lines is None and is_beam:
                 lines = beam_box_lines(obj.length)

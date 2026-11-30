@@ -307,7 +307,8 @@
     },
     "hanger": {
       "트러스빔": 1318,
-      "트러스라멘빔": 748
+      "트러스라멘빔": 748,
+      "강관빔": 1318
     },
     "custom_index_start": 3000,
     "custom_object_dir": "DeCATSBVE\\정거장",
@@ -318,6 +319,42 @@
       "P16": 0.4064,
       "P18": 0.4572,
       "P20": 0.508
-    }
+    },
+    "beam_family": "truss",
+    "pipe_beam": [
+      {
+        "max_length": 14.0,
+        "diameter": 0.2674,
+        "tiers": 1
+      },
+      {
+        "max_length": 18.0,
+        "diameter": 0.3185,
+        "tiers": 1
+      },
+      {
+        "max_length": 22.0,
+        "diameter": 0.3556,
+        "tiers": 1
+      },
+      {
+        "max_length": 26.0,
+        "diameter": 0.3185,
+        "tiers": 2,
+        "tier_spacing": 0.87
+      },
+      {
+        "max_length": 30.0,
+        "diameter": 0.3185,
+        "tiers": 2,
+        "tier_spacing": 0.87
+      },
+      {
+        "max_length": 34.0,
+        "diameter": 0.3556,
+        "tiers": 2,
+        "tier_spacing": 1.07
+      }
+    ]
   }
 }
