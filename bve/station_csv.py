@@ -77,7 +77,7 @@ class StationCSV:
         written, problems, textures = [], [], set()
         by_problem = {}                      # 같은 문제(템플릿 없음 등)는 한 줄로
         for name, obj in self.custom_objects.items():
-            result = beam_mesh(obj) if isinstance(obj, StationBeam) else column_mesh(obj, self.settings)
+            result = beam_mesh(obj, self.settings) if isinstance(obj, StationBeam) else column_mesh(obj, self.settings)
             for message in result.problems:
                 by_problem.setdefault(message, []).append(name)
             if result.lines is None:

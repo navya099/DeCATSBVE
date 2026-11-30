@@ -57,6 +57,13 @@ def rails_at(runner, pos, rail_keys=None):
     return result
 
 
+def beam_table(settings):
+    """빔 계열에 맞는 길이 상한 표: truss = station.beam, pipe = 강관빔 하나 (상한 = pipe_beam 의 가장 긴 것)"""
+    if settings.get('beam_family') == 'pipe':
+        return [{'type': '강관빔', 'max_length': settings['pipe_beam'][-1]['max_length']}]
+    return settings['beam']
+
+
 def beam_type_for(length, beam_table, hanger=True):
     """빔 길이에 맞는 형식 (상한 표에서 처음 들어가는 것). 없으면 None"""
     for row in beam_table:
@@ -91,7 +98,8 @@ def compose_portal(pos, rails, settings, hanger=True, post_number=''):
     xs = [x for _, x in order]
     gauge = settings['gauge']
     min_gap = settings['middle_pole_min_spacing']
-    max_beam = settings['beam'][-1]['max_length']
+    table = beam_table(settings)
+    max_beam = table[-1]['max_length']
     problems = []
 
     # 중간 기둥: 이웃 레일 간격이 기준 이상인 곳 (가운데)
@@ -140,10 +148,15 @@ def compose_portal(pos, rails, settings, hanger=True, post_number=''):
     bounds = [-1] + split_list + [len(xs) - 1]
     for j in range(len(cols) - 1):
         length = cols[j + 1] - cols[j]
-        beam_type = beam_type_for(length, settings['beam'], hanger)
+        beam_type = beam_type_for(length, table, hanger)
         if beam_type is None:
             problems.append(f'{pos}m: 빔 길이 {length:.2f}m 에 맞는 빔 형식이 없습니다 (최대 {max_beam:g}m).')
-            beam_type = settings['beam'][-1]['type']
+            beam_type = table[-1]['type']
+        if beam_type == '강관빔':      # 2단 강관빔: 받는 기둥을 위 강관이 들어가게 길게 (docs/decisions.md)
+            from core.station.mesh import pipe_beam_pole_length, pipe_beam_row
+            row = pipe_beam_row(length, settings['pipe_beam'])
+            for k in (j, j + 1):
+                columns[k].length = pipe_beam_pole_length(row, columns[k].length)
         supported = [order[i][0] for i in range(bounds[j] + 1, bounds[j + 1] + 1)]
         beams.append(StationBeam(start=j, end=j + 1, type=beam_type, length=round(length, 3),
                                  x=cols[j], rails=supported))

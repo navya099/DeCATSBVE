@@ -330,9 +330,94 @@ def column_mesh(column, settings):
     return MeshResult(None, problems=[f'기둥 종류 {column.kind} 는 메시를 만들 수 없음'])
 
 
-def beam_mesh(beam):
+# 강관빔 형상 (원도 KR DR E-03090-06): 아래 강관 밑면 높이, 2단 사재(2-L50×6) 패널·끝 거리·굵기, 강관 다각형 변 수
+# pole_margin·pole_step: 2단을 받는 기둥은 머리가 위 강관 꼭대기보다 pole_margin 이상 높도록 pole_step 단위로 길게
+PIPE_BEAM = {'bottom': 8.0, 'panel': 1.2, 'end': 0.85, 'web': 0.05, 'sides': 8, 'pole_margin': 0.2, 'pole_step': 0.5}
+
+
+def pipe_beam_row(length, table):
+    """빔 길이에 맞는 강관빔 종별 (pipe_beam 표에서 처음 들어가는 행). 없으면 None"""
+    return next((row for row in table if length <= row['max_length'] + 1e-9), None)
+
+
+def pipe_beam_pole_length(row, length):
+    """강관빔 종별에 필요한 기둥 길이 (1단은 그대로, 2단은 위 강관이 기둥 머리 아래에 들어가도록 늘림)"""
+    if row is None or row['tiers'] != 2:
+        return length
+    p = PIPE_BEAM
+    upper_top = p['bottom'] + row['diameter'] + float(row['tier_spacing'])
+    need = upper_top + p['pole_margin'] + PIPE_BOTTOM          # 기둥 머리 = 길이 − PIPE_BOTTOM
+    if length >= need - 1e-9:
+        return length
+    return math.ceil(need / p['pole_step'] - 1e-9) * p['pole_step']
+
+
+def _pipe_x(lines, x0, x1, y, z, radius, sides, start):
+    """x 방향 다각형 관 (옆면만, 양면). 반환: 다음 정점 번호"""
+    ring = [(radius * math.cos(2 * math.pi * k / sides), radius * math.sin(2 * math.pi * k / sides))
+            for k in range(sides)]
+    for k in range(sides):
+        (ay, az), (by, bz) = ring[k], ring[(k + 1) % sides]
+        start = _quad(lines, [(x0, y + ay, z + az), (x1, y + ay, z + az), (x1, y + by, z + bz),
+                              (x0, y + by, z + bz)], start)
+    return start
+
+
+def _member(lines, a, b, half, start):
+    """두 점 a→b 를 잇는 각재 (단면 half×2 정사각형, xy 평면 안의 부재)"""
+    (ax, ay, az), (bx, by, bz) = a, b
+    dx, dy = bx - ax, by - ay
+    n = math.hypot(dx, dy) or 1.0
+    px, py = -dy / n * half, dx / n * half          # 부재에 수직(xy 평면)
+    corners = [(px, py, half), (-px, -py, half), (-px, -py, -half), (px, py, -half)]
+    for k in range(4):
+        (cx, cy, cz), (ex, ey, ez) = corners[k], corners[(k + 1) % 4]
+        start = _quad(lines, [(ax + cx, ay + cy, az + cz), (bx + cx, by + cy, bz + cz),
+                              (bx + ex, by + ey, bz + ez), (ax + ex, ay + ey, az + ez)], start)
+    return start
+
+
+def pipe_beam(length, settings):
+    """강관빔: 1단 = 강관 하나, 2단 = 위·아래 강관 + 지그재그 사재(패널 1.2m, 기둥 중심에서 0.85m 부터).
+    x 0 ~ 길이(기둥 중심 간), 아래 강관 밑면 높이 8.0m. 접속 클램프·처짐(캠버)은 그리지 않는다"""
+    row = pipe_beam_row(length, settings['pipe_beam'])
+    if row is None:
+        return MeshResult(None, problems=[f'강관빔 {length:g}m: 빔 종별표(station.pipe_beam) 최대 '
+                                          f'{settings["pipe_beam"][-1]["max_length"]:g}m 초과'])
+    p = PIPE_BEAM
+    r = row['diameter'] / 2
+    lower = p['bottom'] + r
+    inch = {0.2674: '10', 0.3185: '12', 0.3556: '14'}.get(round(row['diameter'], 4), f'Ø{row["diameter"] * 1000:g}')
+    lines = [f';DeCATSBVE 강관빔 {length:g}m — P-{inch}\" {row["tiers"]}단 (원도 KR DR E-03090-06)']
+    _header(lines, '강관')
+    n = _pipe_x(lines, 0.0, length, lower, 0.0, r, p['sides'], 0)
+    if row['tiers'] == 2:
+        upper = lower + float(row['tier_spacing'])
+        n = _pipe_x(lines, 0.0, length, upper, 0.0, r, p['sides'], n)
+    lines += ['LoadTexture, Metal_Corrogated_Shiny.jpg,', 'SetColor, 255, 255, 255, 255,']
+    if row['tiers'] == 2:
+        _header(lines, '사재 2-L50×6')
+        y_low, y_up = lower + r, upper - r         # 강관 표면 사이
+        x, top, m = p['end'], False, 0
+        points = []
+        while x <= length - p['end'] + 1e-9:
+            points.append((x, y_up if top else y_low))
+            x += p['panel'] / 2
+            top = not top
+        for (x0, y0), (x1, y1) in zip(points, points[1:]):
+            for z in (r * 0.6, -r * 0.6):          # 앞·뒤 한 쌍
+                m = _member(lines, (x0, y0, z), (x1, y1, z), p['web'] / 2, m)
+        lines += ['LoadTexture, Metal_Corrogated_Shiny.jpg,', 'SetColor, 255, 255, 255, 255,']
+    return MeshResult(lines, ['Metal_Corrogated_Shiny.jpg'])
+
+
+def beam_mesh(beam, settings=None):
     if beam.type == '트러스빔':
         return truss_beam(beam.length)
     if beam.type == '트러스라멘빔':
         return truss_rahmen_beam(beam.length)
+    if beam.type == '강관빔':
+        if settings is None:
+            return MeshResult(None, problems=['강관빔: 데이터셋 설정이 필요합니다'])
+        return pipe_beam(beam.length, settings)
     return MeshResult(None, problems=[f'빔 형식 {beam.type} 은 메시를 만들 수 없음'])

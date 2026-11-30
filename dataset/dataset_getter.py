@@ -200,7 +200,18 @@ class DatasetGetter:
         'bracket_gauge': 2.1,
         'bracket': {'I': 1250, 'O': 1251},              # G2.1-I / G2.1-O (일반철도)
         # 하수강 (빔 형식별, 원점 중심 모델 — 선로 중심에서 bracket_gauge 만큼 띄워 놓는다)
-        'hanger': {'트러스빔': 1318, '트러스라멘빔': 748},   # H하수강 / H하수강-트러스라멘빔용
+        'hanger': {'트러스빔': 1318, '트러스라멘빔': 748, '강관빔': 1318},   # H하수강 / H하수강-트러스라멘빔용
+        # 빔 계열: 'truss'(트러스빔·트러스라멘빔, 위 beam 표) / 'pipe'(강관빔, 아래 pipe_beam 표)
+        'beam_family': 'truss',
+        # 강관빔 (원도 KR DR E-03090-06 빔 종별): 길이 상한 → 강관 지름, 단수(1단/2단), 2단 강관 중심 간격(=클램프 높이)
+        'pipe_beam': [
+            {'max_length': 14.0, 'diameter': 0.2674, 'tiers': 1},
+            {'max_length': 18.0, 'diameter': 0.3185, 'tiers': 1},
+            {'max_length': 22.0, 'diameter': 0.3556, 'tiers': 1},
+            {'max_length': 26.0, 'diameter': 0.3185, 'tiers': 2, 'tier_spacing': 0.87},
+            {'max_length': 30.0, 'diameter': 0.3185, 'tiers': 2, 'tier_spacing': 0.87},
+            {'max_length': 34.0, 'diameter': 0.3556, 'tiers': 2, 'tier_spacing': 1.07},
+        ],
         # 길이별로 만드는 기둥·빔 오브젝트: 인덱스 시작 번호, BVE Object 폴더 기준 경로
         'custom_index_start': 3000,
         'custom_object_dir': 'DeCATSBVE\\정거장',
@@ -226,6 +237,8 @@ class DatasetGetter:
             'hanger': data.get('hanger', base['hanger']),
             'custom_index_start': int(data.get('custom_index_start', base['custom_index_start'])),
             'custom_object_dir': str(data.get('custom_object_dir', base['custom_object_dir'])),
+            'beam_family': str(over.get('beam_family', data.get('beam_family', base['beam_family']))),
+            'pipe_beam': [dict(r) for r in (data.get('pipe_beam') or base['pipe_beam'])],
             'pipe_diameter': {k: float(v) for k, v in
                               {**base['pipe_diameter'], **(data.get('pipe_diameter') or {})}.items()},
         }
@@ -233,10 +246,23 @@ class DatasetGetter:
             raise ValueError(f"station.bracket_gauge 는 0 보다 커야 합니다: {value['bracket_gauge']}")
         if set(value['bracket']) != {'I', 'O'}:
             raise ValueError("station.bracket 은 I, O 두 인덱스여야 합니다.")
+        if value['beam_family'] not in ('truss', 'pipe'):
+            raise ValueError(f"station.beam_family 는 truss / pipe 중 하나: {value['beam_family']}")
+        previous = 0.0
+        for row in value['pipe_beam']:
+            row['max_length'], row['diameter'] = float(row['max_length']), float(row['diameter'])
+            row['tiers'] = int(row.get('tiers', 1))
+            if row['max_length'] <= previous or row['diameter'] <= 0 or row['tiers'] not in (1, 2):
+                raise ValueError('station.pipe_beam 은 max_length 가 커지는 순서, 지름 > 0, tiers 1·2 여야 합니다.')
+            if row['tiers'] == 2 and float(row.get('tier_spacing', 0)) <= 0:
+                raise ValueError('station.pipe_beam 2단 항목에 tier_spacing 이 없습니다.')
+            previous = row['max_length']
         hanger = value['hanger']
+        types = [b['type'] for b in value['beam']] + ['강관빔']
         if not isinstance(hanger, dict):        # 인덱스 하나면 모든 빔 형식에 같은 하수강
-            hanger = {b['type']: hanger for b in value['beam']}
-        missing = [b['type'] for b in value['beam'] if hanger.get(b['type']) is None]
+            hanger = {t: hanger for t in types}
+        hanger = {'강관빔': hanger.get('트러스빔'), **hanger}   # 구버전 데이터셋: 강관빔은 트러스빔 하수강
+        missing = [t for t in types if hanger.get(t) is None]
         if missing:
             raise ValueError(f"station.hanger 에 빔 형식 {', '.join(missing)} 의 하수강 인덱스가 없습니다.")
         value['hanger'] = {k: int(v) for k, v in hanger.items()}

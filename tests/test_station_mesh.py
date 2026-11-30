@@ -138,3 +138,37 @@ def test_bundled_templates():
         x0, x1, y0, y1, _ = bounds(h.lines)
         assert h.problems == [] and (y0, y1) == (-0.381, pytest.approx(9.664))     # 머리 8.664 → 길이 − 0.336
         assert h.textures == ['Aluminum.jpg']
+
+
+def test_pipe_beam_family():
+    """강관빔 (원도 KR DR E-03090-06): 빔 계열 pipe → 모든 빔이 강관빔, 길이별 지름·단수"""
+    from core.station.portal import beam_table
+    assert SETTINGS['beam_family'] == 'truss' and beam_table(SETTINGS) == SETTINGS['beam']
+    pipe = dict(SETTINGS, beam_family='pipe')
+    assert beam_table(pipe) == [{'type': '강관빔', 'max_length': 34.0}]
+    p = compose_portal(0.0, {k: k * 4.5 for k in range(5)}, pipe)          # 폭 18 + 7 = 25m 한 빔
+    assert [(b.type, b.length) for b in p.beams] == [('강관빔', 25.0)]
+    assert [c.length for c in p.columns] == [10.0, 10.0]                   # 2단(P-12″): 기둥 9 → 10m
+    wide = compose_portal(0.0, {k: k * 4.5 for k in range(8)}, pipe)       # 38.5m > 34 → 나눔
+    assert all(b.type == '강관빔' and b.length <= 34 for b in wide.beams) and len(wide.beams) == 2
+    assert [c.length for c in wide.columns] == [9.0, 9.0, 9.0]             # 19.25m 1단 둘 → 그대로
+    assert mesh.pipe_beam_pole_length(pipe['pipe_beam'][-1], 9.0) == 10.5   # 2단 P-14″ (간격 1,070)
+    assert mesh.pipe_beam_pole_length(pipe['pipe_beam'][-1], 11.0) == 11.0  # 이미 충분히 길면 그대로
+
+    one = mesh.beam_mesh(StationBeam(start=0, end=1, type='강관빔', length=12.0, x=0.0), pipe)
+    x0, x1, y0, y1, n = bounds(one.lines)
+    assert one.problems == [] and n == 1 and (x0, x1) == (0, 12.0)
+    assert (y0, y1) == (pytest.approx(8.0), pytest.approx(8.2674))          # P-10" 1단
+    two = mesh.beam_mesh(StationBeam(start=0, end=1, type='강관빔', length=28.0, x=0.0), pipe)
+    x0, x1, y0, y1, n = bounds(two.lines)
+    assert two.problems == [] and n == 2                                    # 강관 2개 + 사재
+    assert y1 == pytest.approx(8.0 + 0.3185 + 0.87)                         # P-12" 2단, 간격 870
+    too_long = mesh.beam_mesh(StationBeam(start=0, end=1, type='강관빔', length=35.0, x=0.0), pipe)
+    assert too_long.lines is None and '34m' in too_long.problems[0]
+
+
+def test_old_dataset_hanger_for_pipe_beam():
+    s = DatasetGetter({'station': {'hanger': {'트러스빔': 1318, '트러스라멘빔': 748}}}).get_station_settings()
+    assert s['hanger']['강관빔'] == 1318
+    with pytest.raises(ValueError):
+        DatasetGetter({'station': {'beam_family': 'steel'}}).get_station_settings()
