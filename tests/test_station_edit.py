@@ -17,7 +17,7 @@ sys.path.insert(0, ROOT)
 
 from bve.station_csv import StationCSV, write_station_files  # noqa: E402
 from core.model_rebuilder import alignment_for, rebuild  # noqa: E402
-from core.station.station_edit import apply_station, plan_station, remove_station  # noqa: E402
+from core.station.station_edit import apply_station, plan_station, remove_station, set_station_rules  # noqa: E402
 from enums.component_role import ComponentRole  # noqa: E402
 from tools import headless  # noqa: E402
 
@@ -82,11 +82,16 @@ def test_apply_converts_poles_and_creates_tracks(cfg):
         rebuild(runner)
     settings = runner.dataprocessor.get_station_settings()
     first, last = rng.positions[0], rng.positions[-1]
-    for track in ('main', 'sub'):
+    # 기본 규칙(가까운 쌍부터): 본선(0)·상선(+4.4) 이 짝 → 가운데 하수강 하나를 본선 지지점이 내고 상선은 브래킷만
+    for track, gauge, mount in (('main', 2.2, 'hanger'), ('sub', -2.2, 'shared')):
         for pole in runner.poledata[track]:
             if first <= pole.pos <= last:
-                assert pole.support == 'beam' and abs(pole.gauge) == settings['bracket_gauge']
-                assert pole.mast.role == ComponentRole.HANGER and pole.mast.index in settings['hanger'].values()
+                assert pole.support == 'beam' and pole.beam_mount == mount
+                assert pole.gauge == pytest.approx(gauge, abs=0.01) and pole.side == (1 if gauge > 0 else -1)
+                if mount == 'hanger':
+                    assert pole.mast.role == ComponentRole.HANGER and pole.mast.index in settings['hanger'].values()
+                else:
+                    assert pole.mast is None
                 assert pole.brackets[0].index in settings['bracket'].values()
                 assert not pole.equipments
             else:
@@ -95,6 +100,9 @@ def test_apply_converts_poles_and_creates_tracks(cfg):
     rail3 = runner.poledata['rail3']
     assert len(rail3) == len(rng.positions) and all(p.support == 'beam' for p in rail3)
     assert [p.base_type for p in rail3[:3]] == ['I', 'O', 'I']
+    # 레일 3(−5m) 은 짝이 남아 자기 하수강 — 가까운 바깥 기둥 쪽 bracket_gauge
+    assert all(p.beam_mount == 'hanger' and p.gauge == pytest.approx(-settings['bracket_gauge'], abs=0.01)
+               for p in rail3)
     assert len(runner.wire_data['rail3']) == len(rail3) - 1                   # 빔 측점 사이 전선
     assert all(w.label not in ('AF', 'FPW') for span in runner.wire_data['rail3'] for w in span.wires)
     assert 1 <= len(runner.poledata['rail4']) < len(rail3)                     # 650~800m 만
@@ -176,6 +184,9 @@ def test_hanger_follows_beam_type(cfg):
         beam_type = portal.beams[0].type
         for track in ('main', 'sub', 'rail3'):
             pole = next(p for p in runner.poledata[track] if p.pos == portal.pos)
+            if pole.beam_mount == 'shared':          # 짝 선로의 하수강에 브래킷만
+                assert pole.mast is None
+                continue
             assert pole.mast.index == settings['hanger'][beam_type]
             checked.add(beam_type)
     assert checked == {'트러스빔', '트러스라멘빔'}
@@ -184,3 +195,51 @@ def test_hanger_follows_beam_type(cfg):
     with contextlib.redirect_stdout(io.StringIO()):
         rebuild(runner)
     assert custom.mast.index == 12345
+
+
+def _beam_pole(runner, track, pos):
+    return next(p for p in runner.poledata[track] if p.pos == pos)
+
+
+def test_bracket_rules_left_pairing_and_column(cfg):
+    """왼쪽부터 둘씩 + 남는 선로는 기둥에 직접: 레일 3(−5)·본선(0) 짝, 상선(+4.4) 은 오른쪽 기둥에"""
+    runner = _run(cfg)
+    plan = plan_station(runner, 450, 950, pairing='left', single='column')
+    assert plan.ok and '3+0 하수강(-2.50)' in plan.mounts[plan.positions[0]]
+    rng = apply_station(runner, plan, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    settings = runner.dataprocessor.get_station_settings()
+    pos = rng.positions[0]                       # 레일 3·본선·상선 (레일 4 없음)
+    rail3, main, sub = (_beam_pole(runner, t, pos) for t in ('rail3', 'main', 'sub'))
+    assert (rail3.beam_mount, main.beam_mount) == ('hanger', 'shared')
+    assert rail3.gauge == pytest.approx(2.5, abs=0.01) and main.gauge == pytest.approx(-2.5, abs=0.01)
+    assert sub.beam_mount == 'column' and sub.gauge == pytest.approx(settings['gauge'], abs=0.01)
+    assert sub.mast is None and sub.brackets and sub.brackets[0].index not in settings['bracket'].values()
+    # 레일 4 가 있는 곳: 중간 기둥 오른쪽 빔에 레일 4 혼자 → 더 가까운 오른쪽 바깥 기둥(+3.5)에
+    wide = next(p.pos for p in runner.station_portals if 4 in p.rails)
+    rail4 = _beam_pole(runner, 'rail4', wide)
+    assert rail4.beam_mount == 'column' and rail4.gauge == pytest.approx(settings['gauge'], abs=0.01)
+    # 기둥에 직접 단 선로는 하수강을 내지 않는다 → CSV 하수강 수 = 하수강 지지점 수
+    assert all(p.mast is None for t in ('sub', 'rail4') for p in runner.poledata[t] if p.support == 'beam')
+
+
+def test_set_station_rules_reassigns(cfg):
+    runner = _run(cfg)
+    rng = apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    pos = rng.positions[0]
+    assert _beam_pole(runner, 'sub', pos).beam_mount == 'shared'
+    _, notes = set_station_rules(runner, rng.uid, 'left', 'hanger', alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert (rng.pairing, rng.single) == ('left', 'hanger')
+    sub = _beam_pole(runner, 'sub', pos)
+    assert sub.beam_mount == 'hanger' and sub.gauge == pytest.approx(2.1, abs=0.01)   # 오른쪽 기둥 쪽
+    assert sub.mast is not None and sub.mast.role == ComponentRole.HANGER
+    assert any('3·0' in n for n in notes)            # 레일 3·본선 간격 5m → 하수강까지 2.5m 알림
+    with pytest.raises(ValueError):
+        set_station_rules(runner, rng.uid, 'bogus', 'hanger', alignment_for)
+    # 삭제하면 원래 기둥 지지·방향으로
+    remove_station(runner, rng.uid, alignment_for)
+    sub = _beam_pole(runner, 'sub', pos)
+    assert sub.support == 'mast' and sub.beam_mount == 'hanger' and sub.side == (1 if sub.gauge > 0 else -1)

@@ -8,11 +8,15 @@
     - 본선·상선 외 선로는 트랙 'railN' 을 만들어 빔 측점마다 지지점을 둔다 → 전선은 트랙별 전선 처리가 만든다
       (레일이 그려지는 측점에만 지지점 — 갈라지는 선로는 지지점이 시작·끝나는 단순 분기)
     - 기둥·빔(StationPortal)은 지지점 위치에서 rebuild 마다 다시 구성한다 (station_portals)
+    - 선로별 브래킷 지지점(짝 선로와 하수강 공유 / 혼자 하수강 / 기둥에 직접)은 범위마다 고른 브래킷 설치 규칙으로
+      적용할 때 정한다 (core/station/bracket_rules.py, set_station_rules 로 나중에 바꿈)
 편집 뒤에는 호출 측이 rebuild(runner) → MODEL_CHANGED.
 """
 from dataclasses import dataclass, field
 import uuid
 
+from core.station.bracket_rules import (PAIRING_RULES, SINGLE_RULES, assign_mounts, check_rules,
+                                       describe_mounts)
 from core.station.portal import compose_portal, merge_same_track, rail_offset, rails_at
 from core.station.station_processor import set_hanger_for_beam
 from core.tracks import MAIN, SUB, parse_rail_track, rail_index, rail_track, sort_tracks
@@ -26,10 +30,20 @@ class StationRange:
     positions: list[float] = field(default_factory=list)    # 빔 측점
     saved_gauges: dict[str, float] = field(default_factory=dict)   # 본선·상선 전주 uid → 원래 건식게이지
     uid: str = field(default_factory=lambda: uuid.uuid4().hex)
+    # 브래킷 설치 규칙 (bracket_rules). 빈 값 = 데이터셋 기본값 (구버전 .dat 도 기본값)
+    pairing: str = ''
+    single: str = ''
 
     @property
     def label(self):
         return f'정거장 {self.start:g}~{self.end:g}m'
+
+    def rules(self, settings):
+        return self.pairing or settings['bracket_pairing'], self.single or settings['single_track_support']
+
+    @property
+    def rules_label(self):
+        return (f"{PAIRING_RULES.get(self.pairing, '기본값')} / 남는 선로 {SINGLE_RULES.get(self.single, '기본값')}")
 
 
 @dataclass
@@ -39,6 +53,10 @@ class StationPlan:
     positions: list[float] = field(default_factory=list)
     rails: dict[float, dict[int, float]] = field(default_factory=dict)   # 측점 → {레일: x} (합친 뒤)
     problems: list[str] = field(default_factory=list)
+    mounts: dict[float, str] = field(default_factory=dict)    # 측점 → 브래킷 지지점 설명 (미리보기)
+    notes: list[str] = field(default_factory=list)            # 브래킷 규칙 알림 (적용은 가능)
+    pairing: str = ''
+    single: str = ''
 
     @property
     def ok(self):
@@ -67,10 +85,13 @@ def track_of_rail(runner, key):
     return rail_track(key)
 
 
-def plan_station(runner, start, end):
-    """범위 안에서 빔을 세울 측점과 측점별 선로. 적용 전 확인용 (runner 는 바꾸지 않음)"""
+def plan_station(runner, start, end, pairing='', single=''):
+    """범위 안에서 빔을 세울 측점과 측점별 선로. 적용 전 확인용 (runner 는 바꾸지 않음).
+    pairing·single = 브래킷 설치 규칙 (빈 값이면 데이터셋 기본값)"""
     start, end = float(min(start, end)), float(max(start, end))
-    plan = StationPlan(start, end)
+    if pairing or single:
+        check_rules(pairing or 'nearest', single or 'hanger')
+    plan = StationPlan(start, end, pairing=pairing, single=single)
     if not getattr(runner, 'rail_alignments', None):
         plan.problems.append('rail_info 의 선로 정보가 없습니다 (info 폴더에 rail_info.txt 가 있어야 합니다).')
         return plan
@@ -97,6 +118,13 @@ def plan_station(runner, start, end):
             if first <= pole.pos <= last and getattr(pole, 'section', None) is not None:
                 plan.problems.append(f'[{track}] {pole.post_number}({pole.pos}m) 은(는) {pole.section} 구간 전주입니다. '
                                      '먼저 구간 편집기에서 구간을 삭제하세요.')
+    settings = runner.dataprocessor.get_station_settings()
+    rules = (pairing or settings['bracket_pairing'], single or settings['single_track_support'])
+    for pos in plan.positions:
+        portal = compose_portal(pos, plan.rails[pos], settings)
+        mounts, notes = assign_mounts(portal, *rules, settings['bracket_gauge'])
+        plan.mounts[pos] = describe_mounts(portal, mounts)
+        plan.notes += notes
     return plan
 
 
@@ -111,20 +139,17 @@ def apply_station(runner, plan, alignment_for):
         raise ValueError('\n'.join(plan.problems) or '적용할 빔 측점이 없습니다.')
     settings = runner.dataprocessor.get_station_settings()
     gauge = settings['bracket_gauge']
-    rng = StationRange(plan.start, plan.end, positions=list(plan.positions))
+    rng = StationRange(plan.start, plan.end, positions=list(plan.positions), pairing=plan.pairing, single=plan.single)
     first, last = plan.positions[0], plan.positions[-1]
 
     # 1) 본선·상선: 첫~마지막 빔 측점 사이 전주를 빔 지지로
     for track in (MAIN, SUB):
-        al = alignment_for(runner, track) if runner.poledata.get(track) else None
         for pole in runner.poledata.get(track, []):
             if not (first <= pole.pos <= last):
                 continue
             rng.saved_gauges[pole.uid] = pole.gauge
             pole.support = 'beam'
-            pole.gauge = gauge * (1 if pole.gauge > 0 else -1)
-            place_on_alignment(pole, al, *track_lists(runner, track))
-            regenerate(runner, pole, al)
+            pole.gauge = gauge * (1 if pole.gauge > 0 else -1)   # 지지점은 아래 브래킷 설치 규칙이 정함
 
     # 2) 다른 선로: 레일이 그려지는 빔 측점마다 지지점
     main_poles = {p.pos: p for p in runner.poledata.get(MAIN, [])}
@@ -150,6 +175,13 @@ def apply_station(runner, plan, alignment_for):
                                                    side * gauge, None, 'I', track, side)
             pole.support = 'beam'
             poles.append(pole)
+    assign_station_mounts(runner, rng, alignment_for, regenerate_poles=False)
+    for track in (MAIN, SUB):
+        al = alignment_for(runner, track) if runner.poledata.get(track) else None
+        for pole in runner.poledata.get(track, []):
+            if first <= pole.pos <= last:
+                place_on_alignment(pole, al, *track_lists(runner, track))
+                regenerate(runner, pole, al)
     for track in sort_tracks(runner.poledata):
         if parse_rail_track(track) is None:
             continue
@@ -163,6 +195,71 @@ def apply_station(runner, plan, alignment_for):
         PoleUpdator.update_all(poles, al)
     station_ranges(runner).append(rng)
     return rng
+
+
+def _beam_poles(runner, first=None, last=None):
+    """빔 지지 전주 {측점: {트랙: 전주}} (first~last 범위만)"""
+    by_pos = {}
+    for track, poles in (runner.poledata or {}).items():
+        for pole in poles:
+            if getattr(pole, 'support', 'mast') != 'beam':
+                continue
+            if first is not None and not (first <= pole.pos <= last):
+                continue
+            by_pos.setdefault(pole.pos, {})[track] = pole
+    return by_pos
+
+
+def _rails_of(runner, tracks, pos, alignment_for):
+    """측점의 빔 지지 트랙들 → {레일 인덱스: 본선 기준 x}"""
+    main = runner.polyline_with_sta
+    return {rail_index(runner, track): 0.0 if track == MAIN else rail_offset(main, alignment_for(runner, track), pos)
+            for track in tracks}
+
+
+def assign_station_mounts(runner, rng, alignment_for, regenerate_poles=True):
+    """범위의 빔 측점마다 브래킷 설치 규칙으로 선로별 지지점(건식게이지·방향·beam_mount)을 정한다. 반환: 알림 목록"""
+    from core.pole.pole_edit import regenerate
+    from core.pole.pole_geometry import place_on_alignment, track_lists
+
+    settings = runner.dataprocessor.get_station_settings()
+    rules = rng.rules(settings)
+    if not rng.positions:
+        return []
+    notes = []
+    by_pos = _beam_poles(runner, rng.positions[0], rng.positions[-1])
+    for pos in sorted(by_pos):
+        tracks = by_pos[pos]
+        rails = _rails_of(runner, tracks, pos, alignment_for)
+        portal = compose_portal(pos, rails, settings)
+        mounts, n = assign_mounts(portal, *rules, settings['bracket_gauge'])
+        notes += n
+        for track, pole in tracks.items():
+            key = rail_index(runner, track)
+            mount = mounts.get(key)
+            if mount is None:
+                continue
+            gauge = mount.gauge(rails[key])
+            if abs(gauge) < 1e-6:          # 지지점이 선로 바로 위 (있을 수 없지만 0 건식게이지는 피함)
+                gauge = -settings['bracket_gauge']
+            pole.gauge = gauge
+            pole.side = 1 if gauge > 0 else -1
+            pole.beam_mount = mount.kind
+            if regenerate_poles:
+                al = alignment_for(runner, track)
+                place_on_alignment(pole, al, *track_lists(runner, track))
+                regenerate(runner, pole, al)
+    return notes
+
+
+def set_station_rules(runner, uid, pairing, single, alignment_for):
+    """정거장 범위의 브래킷 설치 규칙을 바꾸고 지지점을 다시 정한다. 반환: (StationRange, 알림). 호출 측이 rebuild"""
+    check_rules(pairing, single)
+    rng = next((r for r in station_ranges(runner) if r.uid == uid), None)
+    if rng is None:
+        raise ValueError('정거장 범위를 찾을 수 없습니다.')
+    rng.pairing, rng.single = pairing, single
+    return rng, assign_station_mounts(runner, rng, alignment_for)
 
 
 def remove_station(runner, uid, alignment_for):
@@ -180,6 +277,8 @@ def remove_station(runner, uid, alignment_for):
         for pole in runner.poledata.get(track, []):
             if pole.uid in rng.saved_gauges:
                 pole.support = 'mast'
+                pole.beam_mount = 'hanger'
+                pole.side = 1 if rng.saved_gauges[pole.uid] > 0 else -1
                 pole.gauge = rng.saved_gauges[pole.uid]
                 place_on_alignment(pole, al, *track_lists(runner, track))
                 regenerate(runner, pole, al)
@@ -208,17 +307,9 @@ def build_portals(runner):
         runner.station_portals = portals
         return portals
     settings = runner.dataprocessor.get_station_settings()
-    main = runner.polyline_with_sta
-    by_pos = {}
-    for track, poles in (runner.poledata or {}).items():
-        for pole in poles:
-            if getattr(pole, 'support', 'mast') == 'beam':
-                by_pos.setdefault(pole.pos, {})[track] = pole
+    by_pos = _beam_poles(runner)
     for pos in sorted(by_pos):
-        rails = {}
-        for track in by_pos[pos]:
-            key = rail_index(runner, track)
-            rails[key] = 0.0 if track == MAIN else rail_offset(main, alignment_for(runner, track), pos)
+        rails = _rails_of(runner, by_pos[pos], pos, alignment_for)
         main_pole = by_pos[pos].get(MAIN)
         portal = compose_portal(pos, rails, settings, post_number=main_pole.post_number if main_pole else '')
         portals.append(portal)
