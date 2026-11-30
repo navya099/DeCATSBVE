@@ -25,8 +25,7 @@ STRUCTURE_OBJECTS = {
 }
 
 
-# 빔 오브젝트 파일이 아직 없을 때(길이별 메시 생성 전) 그리는 임시 상자: 아래·위 높이, 두께의 절반 (m).
-# 표시용일 뿐 출력에는 쓰지 않는다 — 메시 생성기가 생기면 실제 빔 파일을 찾아 그린다.
+# 메시를 만들 수 없는 빔(모르는 형식)을 그리는 임시 상자: 아래·위 높이, 두께의 절반 (m). 표시용일 뿐 출력에는 쓰지 않는다.
 BEAM_PLACEHOLDER = (7.36, 7.96, 0.138)
 
 
@@ -175,30 +174,31 @@ class PreviewService:
         objects = PreviewAssembler.load_items(items, failed=missing)
         return PreviewBuildResult(objects=objects, missing=missing)
 
-    def build_portal(self, portal, idxlib=None):
-        """정거장 단면: 기둥(라이브러리 오브젝트)·빔(오브젝트가 없으면 길이만큼 임시 상자). x 는 본선 기준"""
+    def build_portal(self, portal, idxlib=None, settings=None):
+        """정거장 단면 기둥·빔 (x 는 본선 기준). 라이브러리 오브젝트가 있으면 그것, 없으면 메시 생성기
+        (core/station/mesh.py)로 만든 오브젝트, 그것도 안 되면(템플릿 없는 H형강주 등) 빔은 임시 상자·기둥은 누락"""
         from bve.station_csv import beam_name, column_name
+        from core.station.mesh import beam_mesh, column_mesh
         if idxlib is not None:
             self.idxlib = idxlib
         items, missing = [], []
         origin = Vector3(0, 0, 0)
-        for column in portal.columns:
-            name = column_name(column)
+        for obj, name, is_beam in ([(c, column_name(c), False) for c in portal.columns]
+                                   + [(b, beam_name(b), True) for b in portal.beams]):
+            transform = Transform(x=obj.x, y=0, z=0, rotation=0, pivot=origin)
             path = self.find(name, self._library_index(name))
-            if path is None:
-                self._missing(missing, name)
-                continue
-            items.append(PreviewItem(path=path, category=PreviewCategory.POLE,
-                                     transform=Transform(x=column.x, y=0, z=0, rotation=0, pivot=origin)))
-        for beam in portal.beams:
-            name = beam_name(beam)
-            path = self.find(name, self._library_index(name))
-            transform = Transform(x=beam.x, y=0, z=0, rotation=0, pivot=origin)
             if path is not None:
                 items.append(PreviewItem(path=path, transform=transform, category=PreviewCategory.POLE))
-            else:   # 길이별 빔 메시가 아직 없음 → 임시 상자
-                items.append(PreviewItem(path=f'<{name}>', transform=transform, category=PreviewCategory.POLE,
-                                         lines=beam_box_lines(beam.length)))
+                continue
+            mesh = beam_mesh(obj) if is_beam else (column_mesh(obj, settings) if settings else None)
+            lines = mesh.lines if mesh is not None else None
+            if lines is None and is_beam:
+                lines = beam_box_lines(obj.length)
+            if lines is None:
+                self._missing(missing, name)
+                continue
+            items.append(PreviewItem(path=f'<{name}>', transform=transform, category=PreviewCategory.POLE,
+                                     lines=lines))
         objects = PreviewAssembler.load_items(items, failed=missing)
         return PreviewBuildResult(objects=objects, missing=missing)
 

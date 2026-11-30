@@ -204,6 +204,8 @@ class DatasetGetter:
         # 길이별로 만드는 기둥·빔 오브젝트: 인덱스 시작 번호, BVE Object 폴더 기준 경로
         'custom_index_start': 3000,
         'custom_object_dir': 'DeCATSBVE\\정거장',
+        # 강관주 규격 → 지름 (m, KS 강관 바깥지름). 길이별 강관주 메시 생성에 사용
+        'pipe_diameter': {'P10': 0.2674, 'P12': 0.3185, 'P14': 0.3556, 'P16': 0.4064, 'P18': 0.4572, 'P20': 0.508},
     }
     station_overrides = None   # {'gauge': .., 'mast': {...}, 'middle_pole_min_spacing': ..} 실행 설정 입력
 
@@ -224,6 +226,8 @@ class DatasetGetter:
             'hanger': data.get('hanger', base['hanger']),
             'custom_index_start': int(data.get('custom_index_start', base['custom_index_start'])),
             'custom_object_dir': str(data.get('custom_object_dir', base['custom_object_dir'])),
+            'pipe_diameter': {k: float(v) for k, v in
+                              {**base['pipe_diameter'], **(data.get('pipe_diameter') or {})}.items()},
         }
         if value['bracket_gauge'] <= 0:
             raise ValueError(f"station.bracket_gauge 는 0 보다 커야 합니다: {value['bracket_gauge']}")

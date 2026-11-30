@@ -801,10 +801,18 @@ class AutoPoleApp(tk.Tk):
                     prefix = '' if track == 'main' else f'[{track_label(track)}] '
                     errors += [f'{prefix}{e}' for e in saver.errors]
                 # 정거장 단면(기둥·빔)과 새 인덱스 오브젝트 목록
+                # 메시는 BVE Object 폴더(사용자 설정)가 있으면 그 아래 custom_object_dir 에 바로, 없으면 저장 폴더 아래
                 from bve.station_csv import write_station_files
-                station = write_station_files(self.runner, main_path, ('정거장.txt', '정거장오브젝트.txt'))
+                from xref_module.path_resolver import PathResolver
+                mesh_dir = None
+                if PathResolver.object_root() and os.path.isdir(PathResolver.object_root()):
+                    folder = self.runner.dataprocessor.get_station_settings()['custom_object_dir']
+                    mesh_dir = PathResolver.object_path(folder)
+                station = write_station_files(self.runner, main_path, ('정거장.txt', '정거장오브젝트.txt'), mesh_dir)
                 if station:
-                    errors += [f'[정거장] {e}' for e in station['problems']]
+                    errors += [f'[정거장] {e}' for e in station['problems'] + station['mesh_problems']]
+                    if station['meshes']:
+                        self.runner.log(f"정거장 오브젝트 {station['meshes']}개 → {station['mesh_dir']}")
                 self.runner.log("txt 저장 성공!")
                 if self.is_create_dxf.get():
                     self.save_drawings(main_path)

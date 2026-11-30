@@ -310,6 +310,14 @@
       "트러스라멘빔": 748
     },
     "custom_index_start": 3000,
-    "custom_object_dir": "DeCATSBVE\\정거장"
+    "custom_object_dir": "DeCATSBVE\\정거장",
+    "pipe_diameter": {
+      "P10": 0.2674,
+      "P12": 0.3185,
+      "P14": 0.3556,
+      "P16": 0.4064,
+      "P18": 0.4572,
+      "P20": 0.508
+    }
   }
 }

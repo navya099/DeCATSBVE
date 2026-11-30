@@ -94,7 +94,8 @@ class PlotPoleMap(tk.Frame):
         positions = {e.pole.pos for e in self.selected_epoles if getattr(e.pole, 'support', 'mast') == 'beam'}
         for portal in getattr(self.runner, 'station_portals', None) or []:
             if portal.pos in positions:
-                result = self.service.build_portal(portal, idxlib=self.runner.idxlib)
+                result = self.service.build_portal(portal, idxlib=self.runner.idxlib,
+                                                   settings=self.runner.dataprocessor.get_station_settings())
                 for obj in result.objects:
                     self.viewer.add_object(obj)
                 missing_all.extend(result.missing)

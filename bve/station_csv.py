@@ -3,7 +3,8 @@
 기둥·빔은 길이마다 오브젝트가 다르다 (빔 길이 = 실제 기둥 간 거리). 이름은 BeamAssembler 규칙:
     기둥 '강관주-P12-9m', 빔 '트러스빔-15.8m'
 인덱스 라이브러리에 같은 이름이 있으면 그 인덱스, 없으면 데이터셋 station.custom_index_start 부터 차례로 붙이고
-오브젝트 목록('.freeobj(N) <custom_object_dir>\\이름.csv')을 함께 만든다. 메시 파일 생성은 별도 단계.
+오브젝트 목록('.freeobj(N) <custom_object_dir>\\이름.csv')을 함께 만든다.
+새 인덱스 오브젝트는 메시(core/station/mesh.py)를 만들어 mesh_dir 에 저장하고, 쓰는 텍스처를 라이브러리에서 복사한다.
 """
 import os
 
@@ -27,9 +28,10 @@ class StationCSV:
         self.settings = settings
         self.idxlib = idxlib
         self.custom = {}          # 이름 → 인덱스 (라이브러리에 없어 새로 붙인 것)
+        self.custom_objects = {}  # 이름 → StationColumn / StationBeam (메시 생성용)
         self.errors = []
 
-    def index_of(self, name):
+    def index_of(self, name, obj=None):
         if self.idxlib is not None:
             try:
                 index = self.idxlib.get_index(name)
@@ -39,6 +41,7 @@ class StationCSV:
                 return int(index)
         if name not in self.custom:
             self.custom[name] = self.settings['custom_index_start'] + len(self.custom)
+            self.custom_objects[name] = obj
         return self.custom[name]
 
     def create_csv(self):
@@ -47,11 +50,11 @@ class StationCSV:
             lines.append(f',;{portal.post_number} {portal.pos}m 레일 {",".join(str(k) for k in portal.rails)}\n')
             for column in portal.columns:
                 name = column_name(column)
-                column.name, column.index = name, self.index_of(name)
+                column.name, column.index = name, self.index_of(name, column)
                 lines.append(f'{portal.pos},.freeobj 0;{column.index};{_fmt(column.x)};0;0;,;{name}\n')
             for beam in portal.beams:
                 name = beam_name(beam)
-                beam.name, beam.index = name, self.index_of(name)
+                beam.name, beam.index = name, self.index_of(name, beam)
                 lines.append(f'{portal.pos},.freeobj 0;{beam.index};{_fmt(beam.x)};0;0;,;{name}\n')
             for problem in portal.problems:
                 self.errors.append(problem)
@@ -66,8 +69,62 @@ class StationCSV:
         return lines
 
 
-def write_station_files(runner, out_dir, names=('station.txt', 'station_objects.txt')):
-    """정거장 단면 CSV 와 새 인덱스 오브젝트 목록. 정거장이 없으면 None"""
+    def write_meshes(self, mesh_dir):
+        """새 인덱스 오브젝트의 메시 파일 + 텍스처. 반환: (만든 파일, 문제 목록)"""
+        from core.station.mesh import beam_mesh, column_mesh
+        from core.station.station_data import StationBeam
+        os.makedirs(mesh_dir, exist_ok=True)
+        written, problems, textures = [], [], set()
+        by_problem = {}                      # 같은 문제(템플릿 없음 등)는 한 줄로
+        for name, obj in self.custom_objects.items():
+            result = beam_mesh(obj) if isinstance(obj, StationBeam) else column_mesh(obj, self.settings)
+            for message in result.problems:
+                by_problem.setdefault(message, []).append(name)
+            if result.lines is None:
+                continue
+            path = os.path.join(mesh_dir, f'{name}.csv')
+            with open(path, 'w', encoding='utf-8') as f:
+                f.write('\n'.join(result.lines) + '\n')
+            written.append(path)
+            textures.update(result.textures)
+        for message, names in by_problem.items():
+            shown = ', '.join(names[:3]) + (f' 외 {len(names) - 3}개' if len(names) > 3 else '')
+            problems.append(f'{message} ({shown})')
+        for texture in sorted(textures):
+            source = find_texture(texture)
+            if source is None:
+                problems.append(f'텍스처 {texture} 를 찾지 못함 (BVE Object 폴더·저장소 assets/preview) — {mesh_dir} 에 넣어 주세요')
+            elif not os.path.exists(os.path.join(mesh_dir, texture)):
+                import shutil
+                shutil.copyfile(source, os.path.join(mesh_dir, texture))
+        return written, problems
+
+
+_TEXTURES = {}
+
+
+def find_texture(name):
+    """텍스처 파일: 정거장 템플릿 폴더 → BVE Object 폴더의 전철전력 라이브러리 → 저장소 assets/preview
+    (이름, 대소문자 무시)"""
+    from core.station.mesh import TEMPLATE_DIR
+    from xref_module.path_resolver import PathResolver
+    key = name.lower()
+    for root in (TEMPLATE_DIR, PathResolver.library_root(), PathResolver.BUNDLED_LIBRARY):
+        if root not in _TEXTURES:
+            found = {}
+            if os.path.isdir(root):
+                for folder, _, files in os.walk(root):
+                    for f in files:
+                        found.setdefault(f.lower(), os.path.join(folder, f))
+            _TEXTURES[root] = found
+        if key in _TEXTURES[root]:
+            return _TEXTURES[root][key]
+    return None
+
+
+def write_station_files(runner, out_dir, names=('station.txt', 'station_objects.txt'), mesh_dir=None):
+    """정거장 단면 CSV, 새 인덱스 오브젝트 목록, 그 오브젝트 메시. 정거장이 없으면 None.
+    mesh_dir: 메시 저장 폴더 (기본: out_dir 아래 custom_object_dir — BVE Object 폴더에 그대로 복사하면 목록 경로와 맞음)"""
     portals = getattr(runner, 'station_portals', None)
     if not portals:
         return None
@@ -76,5 +133,10 @@ def write_station_files(runner, out_dir, names=('station.txt', 'station_objects.
         f.writelines(csv.create_csv())
     with open(os.path.join(out_dir, names[1]), 'w', encoding='utf-8') as f:
         f.writelines(csv.create_object_list())
+    settings = csv.settings
+    if mesh_dir is None:
+        mesh_dir = os.path.join(out_dir, *settings['custom_object_dir'].replace('\\', '/').split('/'))
+    meshes, mesh_problems = csv.write_meshes(mesh_dir) if csv.custom else ([], [])
     return {'portals': len(portals), 'columns': sum(len(p.columns) for p in portals),
-            'beams': sum(len(p.beams) for p in portals), 'new_objects': len(csv.custom), 'problems': csv.errors}
+            'beams': sum(len(p.beams) for p in portals), 'new_objects': len(csv.custom), 'problems': csv.errors,
+            'mesh_dir': mesh_dir, 'meshes': len(meshes), 'mesh_problems': mesh_problems}
