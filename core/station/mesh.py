@@ -352,6 +352,16 @@ def pipe_beam_pole_length(row, length):
     return math.ceil(need / p['pole_step'] - 1e-9) * p['pole_step']
 
 
+def beam_top(beam_type, length, settings):
+    """빔 윗면 높이 (레일면 기준 m) — 빔 위에 얹는 전주대용물(급전선) 높이 보정에 쓴다"""
+    if beam_type == '트러스라멘빔':
+        return RAHMEN['bottom'] + RAHMEN['height']
+    if beam_type == '강관빔':
+        row = pipe_beam_row(length, settings['pipe_beam']) or settings['pipe_beam'][-1]
+        return PIPE_BEAM['bottom'] + row['diameter'] + (float(row['tier_spacing']) if row['tiers'] == 2 else 0.0)
+    return TRUSS['top']
+
+
 def _pipe_x(lines, x0, x1, y, z, radius, sides, start):
     """x 방향 다각형 관 (옆면만, 양면). 반환: 다음 정점 번호"""
     ring = [(radius * math.cos(2 * math.pi * k / sides), radius * math.sin(2 * math.pi * k / sides))

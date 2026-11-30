@@ -222,6 +222,16 @@ class DatasetGetter:
         'bracket_pairing': 'nearest',
         # 짝이 남는 선로: 'hanger'(자기 하수강) / 'column'(기둥 옆 선로는 기둥에 직접)
         'single_track_support': 'hanger',
+        # 급전선(AF)·보호선(FPW) — 참고도면 KR DR E-03080 "B" 절연보호방식: 빔 위 전주대용물에 AF, 바깥 기둥에 FPW.
+        # 본선·상선 빔 지지점마다 원래 전주 쪽(선로 중심 ± offset)에 전주대용물-1선용을 빔 형식별로 얹는다.
+        # 전주대용물 오브젝트는 바닥이 frame_base(트러스빔 윗면 7.96) — 다른 빔은 빔 윗면과의 차이만큼 올리고 내림.
+        # af_height = 전주대용물 현수점(AF) 높이 (frame_base 기준 오브젝트 그대로일 때)
+        'feeder': {
+            'frame': {'트러스빔': 1119, '트러스라멘빔': 1119, '강관빔': 1123},   # 전주대용물-1선용 / 강관빔-1선용
+            'offset': 1.0,
+            'frame_base': 7.96,
+            'af_height': 8.77,
+        },
     }
     station_overrides = None   # {'gauge': .., 'mast': {...}, 'middle_pole_min_spacing': ..} 실행 설정 입력
 
@@ -249,7 +259,17 @@ class DatasetGetter:
             'bracket_pairing': str(over.get('bracket_pairing', data.get('bracket_pairing', base['bracket_pairing']))),
             'single_track_support': str(over.get('single_track_support',
                                                  data.get('single_track_support', base['single_track_support']))),
+            'feeder': {**base['feeder'], **(data.get('feeder') or {})},
         }
+        feeder = value['feeder']
+        frame = feeder['frame']
+        if not isinstance(frame, dict):        # 인덱스 하나면 모든 빔 형식에 같은 전주대용물
+            frame = {t: frame for t in ('트러스빔', '트러스라멘빔', '강관빔')}
+        feeder['frame'] = {**base['feeder']['frame'], **frame}
+        for key in ('offset', 'frame_base', 'af_height'):
+            feeder[key] = float(feeder[key])
+        if feeder['offset'] < 0:
+            raise ValueError(f"station.feeder.offset 은 0 이상이어야 합니다: {feeder['offset']}")
         from core.station.bracket_rules import check_rules
         check_rules(value['bracket_pairing'], value['single_track_support'])
         if value['bracket_gauge'] <= 0:

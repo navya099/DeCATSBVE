@@ -278,6 +278,7 @@ def remove_station(runner, uid, alignment_for):
             if pole.uid in rng.saved_gauges:
                 pole.support = 'mast'
                 pole.beam_mount = 'hanger'
+                pole.wire_offsets = None
                 pole.side = 1 if rng.saved_gauges[pole.uid] > 0 else -1
                 pole.gauge = rng.saved_gauges[pole.uid]
                 place_on_alignment(pole, al, *track_lists(runner, track))
@@ -308,6 +309,8 @@ def build_portals(runner):
         return portals
     settings = runner.dataprocessor.get_station_settings()
     by_pos = _beam_poles(runner)
+    # 본선·상선 원래 전주 방향 (급전선·보호선 쪽) = 적용 전 건식게이지 부호
+    sides = {uid: (1 if g > 0 else -1) for rng in ranges for uid, g in rng.saved_gauges.items()}
     for pos in sorted(by_pos):
         rails = _rails_of(runner, by_pos[pos], pos, alignment_for)
         main_pole = by_pos[pos].get(MAIN)
@@ -315,11 +318,41 @@ def build_portals(runner):
         portals.append(portal)
         # 하수강을 그 선로를 지지하는 빔 형식에 맞춤 (같은 위치라 합친 레일은 대표 레일의 빔)
         representative = {k: rep for rep, others in portal.merged.items() for k in others}
-        beam_of = {key: beam.type for beam in portal.beams for key in beam.rails}
+        beam_by_rail = {key: beam for beam in portal.beams for key in beam.rails}
         for track, pole in by_pos[pos].items():
             key = rail_index(runner, track)
-            beam_type = beam_of.get(representative.get(key, key))
-            if beam_type is not None:
-                set_hanger_for_beam(pole, beam_type, settings, runner.idxlib)
+            beam = beam_by_rail.get(representative.get(key, key))
+            if beam is not None:
+                set_hanger_for_beam(pole, beam.type, settings, runner.idxlib)
+            if track in (MAIN, SUB) and beam is not None:
+                set_station_feeder(pole, rails[key], portal, beam, sides.get(pole.uid, pole.side or -1),
+                                   settings, runner.dataprocessor, runner.idxlib)
     runner.station_portals = portals
     return portals
+
+
+FEEDER_FRAME_SPEC = '전주대용물'
+
+
+def set_station_feeder(pole, x, portal, beam, side, settings, dataprocessor, idxlib):
+    """본선·상선 빔 지지점의 급전선·보호선 (참고도면 KR DR E-03080 "B" 절연보호방식):
+    원래 전주 쪽(side) 선로 중심 ± feeder.offset 의 빔 위에 전주대용물(AF), 그쪽 바깥 기둥에 보호선(FPW).
+    전주대용물은 빔 윗면에 맞춰 올리고 내린다. 자동으로 단 전주대용물만 바꾸고 사용자가 단 설비는 둔다"""
+    from core.equipment.equipment_data import EquipmentDATA
+    from core.station.mesh import beam_top
+    from enums.component_role import ComponentRole
+
+    feeder = settings['feeder']
+    side = 1 if side > 0 else -1
+    dy = beam_top(beam.type, beam.length, settings) - feeder['frame_base']
+    frame_x = side * feeder['offset']
+    index = feeder['frame'].get(beam.type)
+    pole.equipments = [e for e in (pole.equipments or []) if getattr(e, 'spec', '') != FEEDER_FRAME_SPEC]
+    if index:
+        pole.equipments.append(EquipmentDATA(name=idxlib.get_name(index) if idxlib is not None else '', index=index,
+                                             offset=(round(frame_x, 6), round(dy, 6)), type='급전선설비',
+                                             role=ComponentRole.FEEDER, spec=FEEDER_FRAME_SPEC))
+    column = portal.columns[0] if side < 0 else portal.columns[-1]
+    fpw_y = dataprocessor.get_fpw_offset(pole.structure).get('y')
+    pole.wire_offsets = {'AF': (round(frame_x, 6), round(feeder['af_height'] + dy, 6)),
+                         'FPW': (round(column.x - x, 6), fpw_y)}
