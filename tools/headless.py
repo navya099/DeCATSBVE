@@ -23,7 +23,7 @@
     track_distance                   : 복선 선로중심간격 (rail_info 미사용 시 상선 오프셋)
     custom_json, custom_spandata     : 커스텀 데이터셋 (지정 시 커스텀 모드)
     stations                         : 정거장 범위 [[시작, 끝], ...] (rail_info 필요). 브래킷 설치 규칙은 세 번째 항목
-                                       {"pairing": "nearest"|"left", "single": "hanger"|"column"} (없으면 데이터셋). 실행 뒤 적용 →
+                                       {"pairing": "nearest"|"left", "single": "hanger"|"column", "feeder": "single"|"double"} (없으면 데이터셋). 실행 뒤 적용 →
                                        station.txt(기둥·빔), station_objects.txt(새 인덱스 오브젝트 목록)
 """
 import argparse
@@ -165,7 +165,8 @@ def apply_stations(runner, ranges):
     for item in ranges or []:
         start, end = item[0], item[1]                 # [시작, 끝] 또는 [시작, 끝, {"pairing":…, "single":…}]
         rules = item[2] if len(item) > 2 else {}
-        plan = plan_station(runner, start, end, rules.get('pairing', ''), rules.get('single', ''))
+        plan = plan_station(runner, start, end, rules.get('pairing', ''), rules.get('single', ''),
+                            rules.get('feeder', ''))
         if not plan.ok:
             problems += [f'정거장 {start}~{end}m: {m}' for m in plan.problems]
             continue

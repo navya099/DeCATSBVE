@@ -15,8 +15,8 @@
 from dataclasses import dataclass, field
 import uuid
 
-from core.station.bracket_rules import (PAIRING_RULES, SINGLE_RULES, assign_mounts, check_rules,
-                                       describe_mounts)
+from core.station.bracket_rules import (FEEDER_MODES, PAIRING_RULES, SINGLE_RULES, assign_mounts,
+                                       check_feeder_mode, check_rules, describe_mounts)
 from core.station.portal import compose_portal, merge_same_track, rail_offset, rails_at
 from core.station.station_processor import set_hanger_for_beam
 from core.tracks import MAIN, SUB, parse_rail_track, rail_index, rail_track, sort_tracks
@@ -33,6 +33,7 @@ class StationRange:
     # 브래킷 설치 규칙 (bracket_rules). 빈 값 = 데이터셋 기본값 (구버전 .dat 도 기본값)
     pairing: str = ''
     single: str = ''
+    feeder: str = ''            # 급전선 전주대용물 방식 single/double (빈 값 = 데이터셋 station.feeder.mode)
 
     @property
     def label(self):
@@ -41,9 +42,13 @@ class StationRange:
     def rules(self, settings):
         return self.pairing or settings['bracket_pairing'], self.single or settings['single_track_support']
 
+    def feeder_mode(self, settings):
+        return getattr(self, 'feeder', '') or settings['feeder']['mode']
+
     @property
     def rules_label(self):
-        return (f"{PAIRING_RULES.get(self.pairing, '기본값')} / 남는 선로 {SINGLE_RULES.get(self.single, '기본값')}")
+        return (f"{PAIRING_RULES.get(self.pairing, '기본값')} / 남는 선로 {SINGLE_RULES.get(self.single, '기본값')}"
+                f" / 급전선 {FEEDER_MODES.get(getattr(self, 'feeder', ''), '기본값')}")
 
 
 @dataclass
@@ -57,6 +62,7 @@ class StationPlan:
     notes: list[str] = field(default_factory=list)            # 브래킷 규칙 알림 (적용은 가능)
     pairing: str = ''
     single: str = ''
+    feeder: str = ''
 
     @property
     def ok(self):
@@ -85,13 +91,15 @@ def track_of_rail(runner, key):
     return rail_track(key)
 
 
-def plan_station(runner, start, end, pairing='', single=''):
+def plan_station(runner, start, end, pairing='', single='', feeder=''):
     """범위 안에서 빔을 세울 측점과 측점별 선로. 적용 전 확인용 (runner 는 바꾸지 않음).
-    pairing·single = 브래킷 설치 규칙 (빈 값이면 데이터셋 기본값)"""
+    pairing·single = 브래킷 설치 규칙, feeder = 급전선 전주대용물 방식 (빈 값이면 데이터셋 기본값)"""
     start, end = float(min(start, end)), float(max(start, end))
     if pairing or single:
         check_rules(pairing or 'nearest', single or 'hanger')
-    plan = StationPlan(start, end, pairing=pairing, single=single)
+    if feeder:
+        check_feeder_mode(feeder)
+    plan = StationPlan(start, end, pairing=pairing, single=single, feeder=feeder)
     if not getattr(runner, 'rail_alignments', None):
         plan.problems.append('rail_info 의 선로 정보가 없습니다 (info 폴더에 rail_info.txt 가 있어야 합니다).')
         return plan
@@ -139,7 +147,8 @@ def apply_station(runner, plan, alignment_for):
         raise ValueError('\n'.join(plan.problems) or '적용할 빔 측점이 없습니다.')
     settings = runner.dataprocessor.get_station_settings()
     gauge = settings['bracket_gauge']
-    rng = StationRange(plan.start, plan.end, positions=list(plan.positions), pairing=plan.pairing, single=plan.single)
+    rng = StationRange(plan.start, plan.end, positions=list(plan.positions), pairing=plan.pairing, single=plan.single,
+                       feeder=plan.feeder)
     first, last = plan.positions[0], plan.positions[-1]
 
     # 1) 본선·상선: 첫~마지막 빔 측점 사이 전주를 빔 지지로
@@ -252,13 +261,18 @@ def assign_station_mounts(runner, rng, alignment_for, regenerate_poles=True):
     return notes
 
 
-def set_station_rules(runner, uid, pairing, single, alignment_for):
-    """정거장 범위의 브래킷 설치 규칙을 바꾸고 지지점을 다시 정한다. 반환: (StationRange, 알림). 호출 측이 rebuild"""
+def set_station_rules(runner, uid, pairing, single, alignment_for, feeder=None):
+    """정거장 범위의 브래킷 설치 규칙(과 급전선 전주대용물 방식)을 바꾸고 지지점을 다시 정한다.
+    반환: (StationRange, 알림). 호출 측이 rebuild (전주대용물은 rebuild 의 build_portals 가 다시 단다)"""
     check_rules(pairing, single)
+    if feeder is not None:
+        check_feeder_mode(feeder)
     rng = next((r for r in station_ranges(runner) if r.uid == uid), None)
     if rng is None:
         raise ValueError('정거장 범위를 찾을 수 없습니다.')
     rng.pairing, rng.single = pairing, single
+    if feeder is not None:
+        rng.feeder = feeder
     return rng, assign_station_mounts(runner, rng, alignment_for)
 
 
@@ -311,6 +325,7 @@ def build_portals(runner):
     by_pos = _beam_poles(runner)
     # 본선·상선 원래 전주 방향 (급전선·보호선 쪽) = 적용 전 건식게이지 부호
     sides = {uid: (1 if g > 0 else -1) for rng in ranges for uid, g in rng.saved_gauges.items()}
+    modes = {uid: rng.feeder_mode(settings) for rng in ranges for uid in rng.saved_gauges}
     for pos in sorted(by_pos):
         rails = _rails_of(runner, by_pos[pos], pos, alignment_for)
         main_pole = by_pos[pos].get(MAIN)
@@ -319,13 +334,22 @@ def build_portals(runner):
         # 하수강을 그 선로를 지지하는 빔 형식에 맞춤 (같은 위치라 합친 레일은 대표 레일의 빔)
         representative = {k: rep for rep, others in portal.merged.items() for k in others}
         beam_by_rail = {key: beam for beam in portal.beams for key in beam.rails}
+        feeders = {}                     # 본선·상선 {트랙: (전주, x, 빔)}
         for track, pole in by_pos[pos].items():
             key = rail_index(runner, track)
             beam = beam_by_rail.get(representative.get(key, key))
             if beam is not None:
                 set_hanger_for_beam(pole, beam.type, settings, runner.idxlib)
-            if track in (MAIN, SUB) and beam is not None:
-                set_station_feeder(pole, rails[key], portal, beam, sides.get(pole.uid, pole.side or -1),
+                if track in (MAIN, SUB):
+                    feeders[track] = (pole, rails[key], beam)
+        double = (len(feeders) == 2 and feeders[MAIN][2] is feeders[SUB][2]
+                  and modes.get(feeders[MAIN][0].uid, settings['feeder']['mode']) == 'double')
+        if double:
+            set_station_feeder_double(feeders[MAIN], feeders[SUB], portal, sides, settings,
+                                      runner.dataprocessor, runner.idxlib)
+        else:
+            for pole, x, beam in feeders.values():
+                set_station_feeder(pole, x, portal, beam, sides.get(pole.uid, pole.side or -1),
                                    settings, runner.dataprocessor, runner.idxlib)
     runner.station_portals = portals
     return portals
@@ -334,25 +358,60 @@ def build_portals(runner):
 FEEDER_FRAME_SPEC = '전주대용물'
 
 
-def set_station_feeder(pole, x, portal, beam, side, settings, dataprocessor, idxlib):
-    """본선·상선 빔 지지점의 급전선·보호선 (참고도면 KR DR E-03080 "B" 절연보호방식):
-    원래 전주 쪽(side) 선로 중심 ± feeder.offset 의 빔 위에 전주대용물(AF), 그쪽 바깥 기둥에 보호선(FPW).
-    전주대용물은 빔 윗면에 맞춰 올리고 내린다. 자동으로 단 전주대용물만 바꾸고 사용자가 단 설비는 둔다"""
+def _frame(index, x, dy, idxlib):
     from core.equipment.equipment_data import EquipmentDATA
-    from core.station.mesh import beam_top
     from enums.component_role import ComponentRole
+    return EquipmentDATA(name=idxlib.get_name(index) if idxlib is not None else '', index=index,
+                         offset=(round(x, 6), round(dy, 6)), type='급전선설비',
+                         role=ComponentRole.FEEDER, spec=FEEDER_FRAME_SPEC)
+
+
+def _without_frame(pole):
+    """자동으로 단 전주대용물만 뺀 설비 (사용자가 단 설비는 둔다)"""
+    return [e for e in (pole.equipments or []) if getattr(e, 'spec', '') != FEEDER_FRAME_SPEC]
+
+
+def _fpw(pole, x, portal, side, dataprocessor):
+    """보호선: 원래 전주 쪽(side) 바깥 기둥, 높이는 데이터셋"""
+    column = portal.columns[0] if side < 0 else portal.columns[-1]
+    return round(column.x - x, 6), dataprocessor.get_fpw_offset(pole.structure).get('y')
+
+
+def set_station_feeder(pole, x, portal, beam, side, settings, dataprocessor, idxlib):
+    """본선·상선 빔 지지점의 급전선·보호선 (참고도면 KR DR E-03080 "B" 절연보호방식, feeder.mode single):
+    원래 전주 쪽(side) 선로 중심 ± feeder.offset 의 빔 위에 전주대용물-1선용(AF), 그쪽 바깥 기둥에 보호선(FPW).
+    전주대용물은 빔 윗면에 맞춰 올리고 내린다. 자동으로 단 전주대용물만 바꾸고 사용자가 단 설비는 둔다"""
+    from core.station.mesh import beam_top
 
     feeder = settings['feeder']
     side = 1 if side > 0 else -1
     dy = beam_top(beam.type, beam.length, settings) - feeder['frame_base']
     frame_x = side * feeder['offset']
     index = feeder['frame'].get(beam.type)
-    pole.equipments = [e for e in (pole.equipments or []) if getattr(e, 'spec', '') != FEEDER_FRAME_SPEC]
+    pole.equipments = _without_frame(pole)
     if index:
-        pole.equipments.append(EquipmentDATA(name=idxlib.get_name(index) if idxlib is not None else '', index=index,
-                                             offset=(round(frame_x, 6), round(dy, 6)), type='급전선설비',
-                                             role=ComponentRole.FEEDER, spec=FEEDER_FRAME_SPEC))
-    column = portal.columns[0] if side < 0 else portal.columns[-1]
-    fpw_y = dataprocessor.get_fpw_offset(pole.structure).get('y')
+        pole.equipments.append(_frame(index, frame_x, dy, idxlib))
     pole.wire_offsets = {'AF': (round(frame_x, 6), round(feeder['af_height'] + dy, 6)),
-                         'FPW': (round(column.x - x, 6), fpw_y)}
+                         'FPW': _fpw(pole, x, portal, side, dataprocessor)}
+
+
+def set_station_feeder_double(main, sub, portal, sides, settings, dataprocessor, idxlib):
+    """feeder.mode double: 같은 빔의 본선·상선 가운데에 전주대용물-2선용 하나 (본선 지지점이 낸다).
+    AF 는 가운데 ± af_spacing/2 — 왼쪽 선로가 왼쪽 현수점. 보호선은 1선용과 같이 각자 원래 쪽 바깥 기둥.
+    main, sub = (전주, x, 빔)"""
+    from core.station.mesh import beam_top
+
+    feeder = settings['feeder']
+    beam = main[2]
+    dy = beam_top(beam.type, beam.length, settings) - feeder['frame_base']
+    mid = (main[1] + sub[1]) / 2
+    half = feeder['af_spacing'] / 2
+    index = feeder['frame_double'].get(beam.type)
+    for k, (pole, x, _) in enumerate((main, sub)):
+        side = 1 if sides.get(pole.uid, pole.side or -1) > 0 else -1
+        af_x = mid + (-half if x < mid else half) - x
+        pole.equipments = _without_frame(pole)
+        if k == 0 and index:
+            pole.equipments.append(_frame(index, mid - x, dy, idxlib))
+        pole.wire_offsets = {'AF': (round(af_x, 6), round(feeder['af_height_double'] + dy, 6)),
+                             'FPW': _fpw(pole, x, portal, side, dataprocessor)}

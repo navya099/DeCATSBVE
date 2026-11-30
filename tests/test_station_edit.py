@@ -287,3 +287,46 @@ def test_station_feeder_frame_and_wires(cfg):
     # 삭제하면 데이터셋 위치로
     remove_station(runner, rng.uid, alignment_for)
     assert main.wire_offsets is None
+
+
+def test_station_feeder_double_frame(cfg):
+    """급전선 전주대용물 2선용 옵션: 같은 빔의 본선·상선 가운데 하나, AF 는 가운데 ± af_spacing/2"""
+    from core.station.station_edit import FEEDER_FRAME_SPEC
+    runner = _run(cfg)
+    rng = apply_station(runner, plan_station(runner, 450, 950, feeder='double'), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    feeder = runner.dataprocessor.get_station_settings()['feeder']
+    pos = rng.positions[0]                       # 본선 0, 상선 +4.4 → 가운데 2.2
+    main, sub = _beam_pole(runner, 'main', pos), _beam_pole(runner, 'sub', pos)
+    frames = [e for e in main.equipments if e.spec == FEEDER_FRAME_SPEC]
+    assert len(frames) == 1 and frames[0].index == feeder['frame_double']['트러스빔']
+    assert frames[0].offset[0] == pytest.approx(2.2, abs=0.01)
+    assert not [e for e in sub.equipments if e.spec == FEEDER_FRAME_SPEC]
+    assert main.wire_offsets['AF'] == (pytest.approx(1.6, abs=0.01), feeder['af_height_double'])
+    assert sub.wire_offsets['AF'] == (pytest.approx(-1.6, abs=0.01), feeder['af_height_double'])
+    assert main.wire_offsets['FPW'][0] == pytest.approx(-8.5, abs=0.01)     # 보호선은 그대로 원래 쪽 기둥
+    assert '2선용' in rng.rules_label
+    # 1선용으로 바꾸면 선로마다
+    set_station_rules(runner, rng.uid, 'nearest', 'hanger', alignment_for, feeder='single')
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert [e.index for e in main.equipments if e.spec == FEEDER_FRAME_SPEC] == [feeder['frame']['트러스빔']]
+    assert [e.index for e in sub.equipments if e.spec == FEEDER_FRAME_SPEC] == [feeder['frame']['트러스빔']]
+    assert main.wire_offsets['AF'] == (-feeder['offset'], feeder['af_height'])
+    with pytest.raises(ValueError):
+        plan_station(runner, 450, 950, feeder='bogus')
+
+
+def test_station_feeder_double_falls_back_across_beams(cfg):
+    """본선·상선 사이에 중간 기둥이 있으면(다른 빔) 2선용이어도 1선용"""
+    runner = _run(cfg)
+    runner.dataprocessor.station_overrides = {'middle_pole_min_spacing': 4.0}   # 본선·상선 간격 4.4 → 중간 기둥
+    rng = apply_station(runner, plan_station(runner, 450, 950, feeder='double'), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    feeder = runner.dataprocessor.get_station_settings()['feeder']
+    pos = rng.positions[0]
+    for track in ('main', 'sub'):
+        pole = _beam_pole(runner, track, pos)
+        assert [e.index for e in pole.equipments if e.spec == '전주대용물'] == [feeder['frame']['트러스빔']]
