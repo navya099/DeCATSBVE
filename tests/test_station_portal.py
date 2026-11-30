@@ -1,0 +1,118 @@
+"""정거장 단면 구성 (기둥·빔) — python -m pytest tests"""
+import contextlib
+import io
+import os
+import sys
+
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from core.alignment.alignment import Alignment  # noqa: E402
+from core.alignment.rail_alignment import RailAlignment  # noqa: E402
+from core.station.portal import beam_type_for, compose_portal, rail_offset, rails_at  # noqa: E402
+from dataset.dataset_getter import DatasetGetter  # noqa: E402
+from enums.component_role import ComponentRole  # noqa: E402
+from tools import headless  # noqa: E402
+
+CASES = os.path.join(ROOT, 'tests', 'regression_cases')
+SETTINGS = DatasetGetter({}).get_station_settings()   # 기본값 (데이터셋에 station 이 없을 때와 같음)
+
+
+def test_default_settings():
+    assert SETTINGS['gauge'] == 3.5
+    assert SETTINGS['mast'] == {'type': '강관주', 'spec': 'P12', 'length': 9.0}
+    assert SETTINGS['middle_pole_min_spacing'] == 6.0
+    assert [b['type'] for b in SETTINGS['beam']] == ['트러스빔', '트러스라멘빔']
+
+
+def test_standard_datasets_have_station():
+    from dataset.dataset_manager import load_dataset
+    for speed in (150, 250, 350):
+        assert DatasetGetter(load_dataset(speed, False, None, None)).get_station_settings() == SETTINGS
+
+
+def test_overrides_and_validation():
+    g = DatasetGetter({'station': {'gauge': 3.0}})
+    g.station_overrides = {'gauge': 4.0, 'mast': {'length': 10}, 'middle_pole_min_spacing': 7}
+    s = g.get_station_settings()
+    assert s['gauge'] == 4.0 and s['mast']['length'] == 10.0 and s['mast']['spec'] == 'P12'
+    assert s['middle_pole_min_spacing'] == 7.0
+    with pytest.raises(ValueError):
+        DatasetGetter({'station': {'gauge': 0}}).get_station_settings()
+    with pytest.raises(ValueError):
+        DatasetGetter({'station': {'beam': [{'type': 'a', 'max_length': 30}, {'type': 'b', 'max_length': 20}]}}) \
+            .get_station_settings()
+
+
+def test_beam_type_table():
+    table = SETTINGS['beam']
+    assert beam_type_for(14.0, table) == '트러스빔'
+    assert beam_type_for(18.0, table) == '트러스빔'
+    assert beam_type_for(19.0, table) == '트러스라멘빔'               # 하수강: 18m 초과 → 라멘
+    assert beam_type_for(19.0, table, hanger=False) == '트러스빔'      # 하수강 없으면 22m 까지 트러스
+    assert beam_type_for(22.5, table, hanger=False) == '트러스라멘빔'
+    assert beam_type_for(38.0, table) == '트러스라멘빔'
+    assert beam_type_for(38.5, table) is None
+
+
+def test_two_rails_one_beam():
+    p = compose_portal(100.0, {0: 0.0, 1: 4.4}, SETTINGS)
+    assert [c.x for c in p.columns] == [-3.5, 7.9]
+    assert all(c.position == 'outer' and c.spec == 'P12' and c.length == 9.0 for c in p.columns)
+    assert len(p.beams) == 1
+    beam = p.beams[0]
+    assert beam.length == 11.4 and beam.type == '트러스빔' and beam.x == -3.5 and beam.rails == [0, 1]
+    assert beam.role == ComponentRole.BEAM and p.columns[0].role == ComponentRole.MAST
+    assert p.problems == [] and p.width == pytest.approx(11.4)
+
+
+def test_middle_pole_when_spacing_ge_6m():
+    # 레일 순서는 x 순 (입력 순서와 무관)
+    p = compose_portal(0.0, {12: -10.5, 0: 0.0, 1: 4.4}, SETTINGS)
+    assert [round(c.x, 3) for c in p.columns] == [-14.0, -5.25, 7.9]
+    assert [c.position for c in p.columns] == ['outer', 'middle', 'outer']
+    assert [(b.start, b.end, b.rails) for b in p.beams] == [(0, 1, [12]), (1, 2, [0, 1])]
+    assert [b.length for b in p.beams] == [8.75, 13.15]
+    # 기준을 넓히면 중간 기둥 없음
+    wide = dict(SETTINGS, middle_pole_min_spacing=11.0)
+    q = compose_portal(0.0, {12: -10.5, 0: 0.0, 1: 4.4}, wide)
+    assert len(q.columns) == 2 and q.beams[0].length == 21.9 and q.beams[0].type == '트러스라멘빔'
+
+
+def test_too_long_beam_split_with_warning():
+    rails = {k: k * 4.5 for k in range(8)}            # 폭 31.5 + 7 = 38.5m > 38m
+    p = compose_portal(0.0, rails, SETTINGS)
+    assert len(p.columns) == 3 and all(b.length <= 38 for b in p.beams)
+    assert [b.length for b in p.beams] == [19.25, 19.25]       # 가운데 사이(레일 3·4)에서 고르게 나눔
+    assert p.problems and '중간 기둥' in p.problems[0]
+
+
+def test_rail_offset_sign_and_interpolation():
+    main = Alignment([(i * 25.0, i * 25.0, 0.0, 0.0) for i in range(5)])          # 동쪽(+x) 진행
+    # 레일: 0m 에서 오른쪽(-y) 4m, 100m 에서 오른쪽 8m 로 벌어짐
+    pts = [(s, x, -(4.0 + s / 25.0), z) for s, x, _, z in main]
+    rail = RailAlignment(pts, base=main)
+    assert rail_offset(main, rail, 0.0) == pytest.approx(4.0)
+    assert rail_offset(main, rail, 37.5) == pytest.approx(5.5)
+
+
+def test_rails_at_runner():
+    runner = headless.build_runner(headless.load_config(os.path.join(CASES, 'synthetic_double_rail_150', 'case.json')))
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner.run()
+    rails = rails_at(runner, 100.0)
+    assert sorted(rails) == [0, 1] and rails[0] == 0.0 and abs(rails[1]) == pytest.approx(4.4, abs=0.01)
+    assert rails_at(runner, 100.0, rail_keys={1}) == {1: rails[1]}
+    p = compose_portal(100.0, rails, runner.dataprocessor.get_station_settings())
+    assert len(p.beams) == 1 and p.beams[0].length == pytest.approx(11.4, abs=0.02)
+
+
+def test_same_position_rails_merged():
+    """rail_info 에 같은 위치 레일이 겹쳐 있으면 한 선로로 (한국쾌속철도 54200m: 레일 11·12, 본선·레일 1)"""
+    p = compose_portal(54200.0, {11: -11.4, 12: -11.4, 0: 0.0, 1: 0.0}, SETTINGS)
+    assert p.rails == {11: -11.4, 0: 0.0}
+    assert p.merged == {0: [1], 11: [12]}
+    assert [round(c.x, 2) for c in p.columns] == [-14.9, -5.7, 3.5]
+    assert [b.rails for b in p.beams] == [[11], [0]]

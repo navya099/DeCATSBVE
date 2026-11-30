@@ -1,0 +1,143 @@
+"""정거장 단면 구성 — 측점의 레일 위치로 기둥·빔을 정한다 (코어, GUI 없이 동작)
+
+규칙 (docs/station_plan.md, 데이터셋 station)
+    - 최외곽 레일 ± 건식게이지(station.gauge, 기본 3.5m)에 기둥
+    - 이웃 레일 간격이 station.middle_pole_min_spacing(기본 6m) 이상이면 그 가운데에 중간 기둥 → 빔이 나뉜다
+    - 빔 길이 = 기둥 중심 간 거리 (그 길이로 메시를 만든다)
+    - 빔 형식은 상한 표(station.beam)에서 길이가 들어가는 첫 형식. 하수강을 달면 max_length_with_hanger
+      (트러스빔 18m 초과 → 트러스라멘빔)
+    - 가장 긴 형식의 상한도 넘으면 나뉜 빔이 가장 고르게 되는 레일 사이에 중간 기둥을 더 세운다
+      (간격이 기준보다 좁으면 경고)
+"""
+import math
+
+from core.station.station_data import StationBeam, StationColumn, StationPortal
+
+
+def rail_offset(main_alignment, rail_alignment, pos):
+    """측점 pos 에서 레일의 본선 기준 x (우측 +).
+    BVE 처럼 블록 시작·끝 점에서 본선 블록 방향의 수직 거리를 구해 블록 안은 선형 보간한다."""
+    block = main_alignment.block
+    b0 = main_alignment.block_of(pos)
+    b1 = min(b0 + block, main_alignment.end)
+
+    def at(station):
+        point, _, bearing = main_alignment.locate(station)
+        rail = rail_alignment.point(station)
+        rad = math.radians(bearing)
+        return (rail[0] - point[0]) * math.sin(rad) - (rail[1] - point[1]) * math.cos(rad)
+
+    x0 = at(b0)
+    if b1 <= b0:
+        return x0
+    x1 = at(b1)
+    return x0 + (x1 - x0) * (pos - b0) / (b1 - b0)
+
+
+def rails_at(runner, pos, rail_keys=None):
+    """측점에서 레일이 그려지는 선로 {레일 인덱스: x} — 본선(0) + rail_info 레일 (runner.rail_alignments)"""
+    from core.alignment.rail_alignment import is_span_visible
+    main = runner.polyline_with_sta
+    result = {0: 0.0}
+    for key, al in (getattr(runner, 'rail_alignments', None) or {}).items():
+        if rail_keys is not None and key not in rail_keys:
+            continue
+        if is_span_visible(al, pos, None):
+            result[key] = rail_offset(main, al, pos)
+    if rail_keys is not None and 0 not in rail_keys:
+        result.pop(0)
+    return result
+
+
+def beam_type_for(length, beam_table, hanger=True):
+    """빔 길이에 맞는 형식 (상한 표에서 처음 들어가는 것). 없으면 None"""
+    for row in beam_table:
+        limit = row.get('max_length_with_hanger') if hanger and row.get('max_length_with_hanger') else row['max_length']
+        if length <= limit + 1e-9:
+            return row['type']
+    return None
+
+
+SAME_TRACK_TOLERANCE = 0.5   # 이 거리(m) 안에 있는 레일은 같은 선로 (rail_info 에 같은 위치 레일이 겹쳐 있는 경우)
+
+
+def merge_same_track(rails, tolerance=SAME_TRACK_TOLERANCE):
+    """같은 위치 레일 합치기 → ({대표 레일: x}, {대표 레일: [합친 레일]}). 대표는 번호가 작은 레일 (본선 0 우선)"""
+    kept, merged = {}, {}
+    for key, x in sorted(rails.items()):
+        same = next((k for k, kx in kept.items() if abs(kx - x) < tolerance), None)
+        if same is None:
+            kept[key] = x
+        else:
+            merged.setdefault(same, []).append(key)
+    return kept, merged
+
+
+def compose_portal(pos, rails, settings, hanger=True, post_number=''):
+    """레일 위치 {레일: x} → StationPortal (기둥·빔). settings = DatasetGetter.get_station_settings().
+    같은 위치(0.5m 이내) 레일은 한 선로로 합친다 (StationPortal.merged)"""
+    if not rails:
+        raise ValueError(f'{pos}m: 지지할 선로가 없습니다.')
+    rails, merged = merge_same_track(rails)
+    order = sorted(rails.items(), key=lambda kv: kv[1])
+    xs = [x for _, x in order]
+    gauge = settings['gauge']
+    min_gap = settings['middle_pole_min_spacing']
+    max_beam = settings['beam'][-1]['max_length']
+    problems = []
+
+    # 중간 기둥: 이웃 레일 간격이 기준 이상인 곳 (가운데)
+    splits = {i for i in range(len(xs) - 1) if xs[i + 1] - xs[i] >= min_gap - 1e-9}
+
+    def columns_x(split_set):
+        cols = [xs[0] - gauge]
+        cols += [(xs[i] + xs[i + 1]) / 2 for i in sorted(split_set)]
+        cols.append(xs[-1] + gauge)
+        return cols
+
+    # 가장 긴 빔 상한을 넘으면 그 빔 안에서 가장 넓은 레일 사이에 기둥을 더 세운다
+    while True:
+        cols = columns_x(splits)
+        bounds = [-1] + sorted(splits) + [len(xs) - 1]   # 빔 j 는 레일 bounds[j]+1 .. bounds[j+1]
+        too_long = [j for j in range(len(cols) - 1) if cols[j + 1] - cols[j] > max_beam + 1e-9]
+        if not too_long:
+            break
+        j = too_long[0]
+        inner = [i for i in range(bounds[j] + 1, bounds[j + 1]) if i not in splits]
+        if not inner:
+            problems.append(f'{pos}m: 빔 {cols[j + 1] - cols[j]:.2f}m 가 최대 {max_beam:g}m 를 넘지만 '
+                            '나눌 레일 사이가 없습니다.')
+            break
+        # 나뉜 두 빔 중 긴 쪽이 가장 짧아지는 레일 사이 (같으면 더 넓은 사이)
+        left, right = cols[j], cols[j + 1]
+
+        def longer_part(k):
+            mid = (xs[k] + xs[k + 1]) / 2
+            return max(mid - left, right - mid), -(xs[k + 1] - xs[k])
+
+        i = min(inner, key=longer_part)
+        if xs[i + 1] - xs[i] < min_gap:
+            problems.append(f'{pos}m: 빔 길이 상한({max_beam:g}m) 때문에 간격 {xs[i + 1] - xs[i]:.2f}m 인 '
+                            f'레일 {order[i][0]}·{order[i + 1][0]} 사이에 중간 기둥 (기준 {min_gap:g}m 미만)')
+        splits.add(i)
+
+    mast = settings['mast']
+    split_list = sorted(splits)
+    columns = []
+    for k, x in enumerate(cols):
+        position = 'outer' if k in (0, len(cols) - 1) else 'middle'
+        columns.append(StationColumn(x=x, kind=mast['type'], spec=mast['spec'], length=mast['length'],
+                                     position=position))
+    beams = []
+    bounds = [-1] + split_list + [len(xs) - 1]
+    for j in range(len(cols) - 1):
+        length = cols[j + 1] - cols[j]
+        beam_type = beam_type_for(length, settings['beam'], hanger)
+        if beam_type is None:
+            problems.append(f'{pos}m: 빔 길이 {length:.2f}m 에 맞는 빔 형식이 없습니다 (최대 {max_beam:g}m).')
+            beam_type = settings['beam'][-1]['type']
+        supported = [order[i][0] for i in range(bounds[j] + 1, bounds[j + 1] + 1)]
+        beams.append(StationBeam(start=j, end=j + 1, type=beam_type, length=round(length, 3),
+                                 x=cols[j], rails=supported))
+    return StationPortal(pos=pos, rails=dict(order), columns=columns, beams=beams,
+                         post_number=post_number, problems=problems, merged=merged)

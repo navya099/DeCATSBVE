@@ -186,6 +186,53 @@ class DatasetGetter:
                              f"{value['feeder']}")
         return {'spacing': spacing, 'feeder': value['feeder']}
 
+    # 정거장구간 (빔) 표준값 — 구버전 커스텀 데이터셋에는 없으므로 기본값. 실행 설정(UI) 입력이 있으면 그 값
+    STATION_DEFAULTS = {
+        'gauge': 3.5,                                   # 최외곽 선로 → 기둥 건식게이지 (m)
+        'mast': {'type': '강관주', 'spec': 'P12', 'length': 9.0},
+        'middle_pole_min_spacing': 6.0,                 # 이웃 선로 간격이 이 값 이상이면 그 사이에 중간 기둥
+        # 빔 길이 상한 표 (짧은 것부터). 하수강 설치 시 상한(max_length_with_hanger)이 있으면 그 값
+        'beam': [
+            {'type': '트러스빔', 'max_length': 22.0, 'max_length_with_hanger': 18.0},
+            {'type': '트러스라멘빔', 'max_length': 38.0},
+        ],
+    }
+    station_overrides = None   # {'gauge': .., 'mast': {...}, 'middle_pole_min_spacing': ..} 실행 설정 입력
+
+    def get_station_settings(self):
+        """정거장구간 설정 (데이터셋 station + 기본값 + 실행 설정 입력). 형식이 틀리면 ValueError"""
+        base = self.STATION_DEFAULTS
+        data = self.dataset.get('station') or {}
+        over = self.station_overrides or {}
+        value = {
+            'gauge': float(over.get('gauge', data.get('gauge', base['gauge']))),
+            'mast': {**base['mast'], **(data.get('mast') or {}), **(over.get('mast') or {})},
+            'middle_pole_min_spacing': float(over.get('middle_pole_min_spacing',
+                                                      data.get('middle_pole_min_spacing',
+                                                               base['middle_pole_min_spacing']))),
+            'beam': [dict(b) for b in (data.get('beam') or base['beam'])],
+        }
+        value['mast']['length'] = float(value['mast']['length'])
+        if value['gauge'] <= 0:
+            raise ValueError(f"station.gauge 는 0 보다 커야 합니다: {value['gauge']}")
+        if value['mast']['length'] <= 0:
+            raise ValueError(f"station.mast.length 는 0 보다 커야 합니다: {value['mast']['length']}")
+        if value['middle_pole_min_spacing'] <= 0:
+            raise ValueError(f"station.middle_pole_min_spacing 은 0 보다 커야 합니다: {value['middle_pole_min_spacing']}")
+        previous = 0.0
+        for b in value['beam']:
+            if not b.get('type'):
+                raise ValueError('station.beam 항목에 type 이 없습니다.')
+            b['max_length'] = float(b['max_length'])
+            if b['max_length'] <= previous:
+                raise ValueError('station.beam 은 max_length 가 커지는 순서여야 합니다.')
+            previous = b['max_length']
+            if b.get('max_length_with_hanger') is not None:
+                b['max_length_with_hanger'] = float(b['max_length_with_hanger'])
+        if not value['beam']:
+            raise ValueError('station.beam 이 비어 있습니다.')
+        return value
+
     def get_airsection_f_bracket_height(self):
         """에어섹션구간 f브래킷 인상높이 반환"""
         return self.dataset['airsection']['bracket_height']
