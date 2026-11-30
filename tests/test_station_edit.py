@@ -86,7 +86,7 @@ def test_apply_converts_poles_and_creates_tracks(cfg):
         for pole in runner.poledata[track]:
             if first <= pole.pos <= last:
                 assert pole.support == 'beam' and abs(pole.gauge) == settings['bracket_gauge']
-                assert pole.mast.role == ComponentRole.HANGER and pole.mast.index == settings['hanger']
+                assert pole.mast.role == ComponentRole.HANGER and pole.mast.index in settings['hanger'].values()
                 assert pole.brackets[0].index in settings['bracket'].values()
                 assert not pole.equipments
             else:
@@ -160,3 +160,27 @@ def test_headless_stations_key(cfg, tmp_path):
     assert summary['stations']['portals'] > 0
     assert len(summary['stations']['plan_problems']) == 1                # 두 번째 범위는 측선 없음
     assert 'rail3' in summary['tracks'] and (tmp_path / 'run' / 'rail3_pole.txt').exists()
+
+
+def test_hanger_follows_beam_type(cfg):
+    """하수강은 그 선로를 지지하는 빔 형식의 하수강 (트러스빔 H하수강 / 트러스라멘빔 H하수강-트러스라멘빔용).
+    사용자가 바꾼 하수강은 rebuild 해도 유지"""
+    runner = _run(cfg)
+    apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    runner.dataprocessor.station_overrides = {'middle_pole_min_spacing': 30}   # 중간 기둥 없음 → 긴 빔은 라멘
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    settings = runner.dataprocessor.get_station_settings()
+    checked = set()
+    for portal in runner.station_portals:
+        beam_type = portal.beams[0].type
+        for track in ('main', 'sub', 'rail3'):
+            pole = next(p for p in runner.poledata[track] if p.pos == portal.pos)
+            assert pole.mast.index == settings['hanger'][beam_type]
+            checked.add(beam_type)
+    assert checked == {'트러스빔', '트러스라멘빔'}
+    custom = next(p for p in runner.poledata['main'] if p.support == 'beam')
+    custom.mast.index = 12345
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert custom.mast.index == 12345

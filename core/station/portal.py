@@ -34,6 +34,14 @@ def rail_offset(main_alignment, rail_alignment, pos):
     return x0 + (x1 - x0) * (pos - b0) / (b1 - b0)
 
 
+def track_offset(runner, track, pos):
+    """트랙의 본선 기준 x (우측 +) — 본선 0, 그 밖은 트랙 선형과 본선의 거리 (상선 오프셋 방식도 같은 계산)"""
+    if track == 'main':
+        return 0.0
+    from core.model_rebuilder import alignment_for
+    return rail_offset(runner.polyline_with_sta, alignment_for(runner, track), pos)
+
+
 def rails_at(runner, pos, rail_keys=None):
     """측점에서 레일이 그려지는 선로 {레일 인덱스: x} — 본선(0) + rail_info 레일 (runner.rail_alignments)"""
     from core.alignment.rail_alignment import is_span_visible

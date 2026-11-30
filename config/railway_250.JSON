@@ -305,7 +305,10 @@
       "I": 645,
       "O": 646
     },
-    "hanger": 652,
+    "hanger": {
+      "트러스빔": 1318,
+      "트러스라멘빔": 748
+    },
     "custom_index_start": 3000,
     "custom_object_dir": "DeCATSBVE\\정거장"
   }

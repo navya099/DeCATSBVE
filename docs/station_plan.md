@@ -40,7 +40,9 @@
   정거장 브래킷(`station.bracket` I/O), 건식게이지 = `station.bracket_gauge`(2.1m), 급전선설비 없음
 - 다른 선로는 트랙 `railN` 을 만들어 레일이 그려지는 빔 측점마다 지지점(하수강은 가까운 바깥 기둥 쪽, I/O 교대).
   전선은 트랙별 전선 처리가 만든다 (급전선·보호선은 본선·상선만)
-- 기둥·빔(`runner.station_portals`)은 rebuild 마다 빔 지지 전주 위치에서 다시 구성
+- 기둥·빔(`runner.station_portals`)은 rebuild 마다 빔 지지 전주 위치에서 다시 구성. 이때 각 지지점의 하수강을
+  그 선로를 지지하는 빔 형식의 하수강(`station.hanger` 빔 형식별)으로 맞춘다 (사용자가 바꾼 하수강은 유지)
+- 전주 미리보기·DXF: 선택 측점의 모든 트랙을 실제 레일 위치에 놓고, 정거장이면 기둥·빔도 (빔 메시가 없으면 길이만큼 임시 상자)
 - 출력: `정거장.txt`(기둥·빔, 레일 0 기준 x) + `정거장오브젝트.txt`(라이브러리에 없는 길이별 기둥·빔에
   `station.custom_index_start` 부터 붙인 인덱스 목록, 경로 `station.custom_object_dir`). 헤드리스는 station.txt·station_objects.txt
 - 삭제하면 본선·상선 전주는 원래 건식게이지의 기둥 지지로, 그 범위의 다선 선로 지지점은 삭제

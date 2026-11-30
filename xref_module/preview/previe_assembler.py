@@ -24,12 +24,13 @@ class PreviewAssembler:
 
     @staticmethod
     def _load_item(item, filecontroller, coordsystemconvertor):
-        filecontroller.set_path(item.path)
-        filecontroller.load()
-
-        csvobj = CSVObjectParser(
-            filecontroller.get_lines()
-        ).parse()
+        if item.lines is not None:
+            lines = item.lines
+        else:
+            filecontroller.set_path(item.path)
+            filecontroller.load()
+            lines = filecontroller.get_lines()
+        csvobj = CSVObjectParser(lines).parse()
         ## 좌표계는 항상 WORLD 기준으로 ObjectModifier 적용
         from xref_module.world.coordinatesystem import CoordinateSystem
         coordsystemconvertor.convert(csvobj, CoordinateSystem.WORLD)

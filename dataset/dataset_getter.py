@@ -199,7 +199,8 @@ class DatasetGetter:
         # 빔에 다는 선로별 지지: 하수강 + 가동브래킷 (선로 중심 → 하수강 거리)
         'bracket_gauge': 2.1,
         'bracket': {'I': 1250, 'O': 1251},              # G2.1-I / G2.1-O (일반철도)
-        'hanger': 652,                                  # 하수강-1본용
+        # 하수강 (빔 형식별, 원점 중심 모델 — 선로 중심에서 bracket_gauge 만큼 띄워 놓는다)
+        'hanger': {'트러스빔': 1318, '트러스라멘빔': 748},   # H하수강 / H하수강-트러스라멘빔용
         # 길이별로 만드는 기둥·빔 오브젝트: 인덱스 시작 번호, BVE Object 폴더 기준 경로
         'custom_index_start': 3000,
         'custom_object_dir': 'DeCATSBVE\\정거장',
@@ -228,6 +229,13 @@ class DatasetGetter:
             raise ValueError(f"station.bracket_gauge 는 0 보다 커야 합니다: {value['bracket_gauge']}")
         if set(value['bracket']) != {'I', 'O'}:
             raise ValueError("station.bracket 은 I, O 두 인덱스여야 합니다.")
+        hanger = value['hanger']
+        if not isinstance(hanger, dict):        # 인덱스 하나면 모든 빔 형식에 같은 하수강
+            hanger = {b['type']: hanger for b in value['beam']}
+        missing = [b['type'] for b in value['beam'] if hanger.get(b['type']) is None]
+        if missing:
+            raise ValueError(f"station.hanger 에 빔 형식 {', '.join(missing)} 의 하수강 인덱스가 없습니다.")
+        value['hanger'] = {k: int(v) for k, v in hanger.items()}
         value['mast']['length'] = float(value['mast']['length'])
         if value['gauge'] <= 0:
             raise ValueError(f"station.gauge 는 0 보다 커야 합니다: {value['gauge']}")

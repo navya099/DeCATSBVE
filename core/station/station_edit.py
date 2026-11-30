@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import uuid
 
 from core.station.portal import compose_portal, merge_same_track, rail_offset, rails_at
+from core.station.station_processor import set_hanger_for_beam
 from core.tracks import MAIN, SUB, parse_rail_track, rail_index, rail_track, sort_tracks
 
 
@@ -221,5 +222,13 @@ def build_portals(runner):
         main_pole = by_pos[pos].get(MAIN)
         portal = compose_portal(pos, rails, settings, post_number=main_pole.post_number if main_pole else '')
         portals.append(portal)
+        # 하수강을 그 선로를 지지하는 빔 형식에 맞춤 (같은 위치라 합친 레일은 대표 레일의 빔)
+        representative = {k: rep for rep, others in portal.merged.items() for k in others}
+        beam_of = {key: beam.type for beam in portal.beams for key in beam.rails}
+        for track, pole in by_pos[pos].items():
+            key = rail_index(runner, track)
+            beam_type = beam_of.get(representative.get(key, key))
+            if beam_type is not None:
+                set_hanger_for_beam(pole, beam_type, settings, runner.idxlib)
     runner.station_portals = portals
     return portals
