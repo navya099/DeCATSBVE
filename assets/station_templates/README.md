@@ -18,4 +18,4 @@ H형강주·조립철주: 만들지 않음). 'CSV 저장' 결과의 정거장 �
 | `gausset_plate.csv`, `truss_rahmen_gausset_plate_L.csv`, `truss_rahmen_gausset_plate_R.csv` | 사용자 제공 (2026-11) |
 | `조립철주_L75X450X450.csv`, `조립철주_L90X450X450.csv`, `H빔250.csv`, `H빔350.csv`(H300x300), 텍스처 `조립철주사재.png` | 사용자 제공 |
 | `트러스라멘빔M.png` (756×756), `트러스라멘빔TOP.png` (844×474), `트러스라멘빔L.png` (1456×470) | 사용자 제공. 옆면(1m×1m 반복)·윗면(폭 0.45m, 1m 반복)·무릎 옆면(5m×1.6m) UV 비율로 이름을 붙임 |
-| 없음: `조립철주_L75X300X400.csv` | 받으면 추가 |
+| `조립철주_L75X300X400.csv` 없음 | 원도(KR DR E-03050-09) 치수로 코드에서 생성 (`mesh.drawn_steel_pole`). 템플릿을 넣으면 그것을 쓴다 |

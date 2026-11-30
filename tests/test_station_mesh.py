@@ -42,7 +42,7 @@ def test_pipe_pole():
     assert y0 == pytest.approx(-0.381) and y1 == pytest.approx(9.5 - 0.381)
     assert x1 == pytest.approx(0.65 / 2)                           # 강판이 가장 넓다
     assert result.textures == ['Metal_Corrogated_Shiny.jpg'] and result.problems == []
-    assert SETTINGS['pipe_diameter']['P12'] == 0.3185
+    assert SETTINGS['pipe_diameter']['P12'] == 0.3185 and SETTINGS['pipe_diameter']['P20'] == 0.508   # 원도 03050-17
     bad = mesh.column_mesh(StationColumn(x=0.0, spec='P99', length=9), SETTINGS)
     assert bad.lines is None and 'P99' in bad.problems[0]
 
@@ -84,7 +84,7 @@ def test_truss_rahmen(no_templates, tmp_path, monkeypatch):
 
 
 def test_h_beam_and_steel_need_templates(no_templates):
-    for kind, spec in (('H형강주', 'H250x250'), ('조립철주', 'L75x300x400')):
+    for kind, spec in (('H형강주', 'H250x250'), ('조립철주', 'L75x450x450')):
         result = mesh.column_mesh(StationColumn(x=0.0, kind=kind, spec=spec, length=9), SETTINGS)
         assert result.lines is None and '템플릿' in result.problems[0]
 
@@ -123,8 +123,15 @@ def test_bundled_templates():
     assert steel.problems == [] and (y0, y1) == (-0.6, 9.6) and n == 3          # 머리 8.6 → 길이 − 0.4
     assert {'조립철주사재.png', 'Aluminum.jpg', 'Metal_Corrogated_Shiny.jpg'} == set(steel.textures)
     assert bounds(mesh.steel_pole(9.0, 'L90x450x450').lines)[3] == 8.6
-    missing = mesh.column_mesh(StationColumn(x=0.0, kind='조립철주', spec='L75x300x400', length=9), SETTINGS)
-    assert missing.lines is None and '조립철주_L75X300X400' in missing.problems[0]
+    # L75x300x400 은 템플릿 없이 원도 치수(KR DR E-03050-09)로 생성: 정면 400, 측면 300
+    drawn = mesh.column_mesh(StationColumn(x=0.0, kind='조립철주', spec='L75x300x400', length=9.0), SETTINGS)
+    obj = CSVObjectParser([line + '\n' for line in drawn.lines]).parse()
+    pts = [v for m in obj.meshes for v in m.vertices]
+    assert drawn.problems == [] and len(obj.meshes) == 3
+    assert (min(p.x for p in pts), max(p.x for p in pts)) == (-0.2, 0.2)
+    assert (min(p.z for p in pts), max(p.z for p in pts)) == (-0.15, 0.15)
+    assert (min(p.y for p in pts), max(p.y for p in pts)) == (-0.6, pytest.approx(8.6))
+    assert set(drawn.textures) == {'Metal_Corrogated_Shiny.jpg', '조립철주사재.png', 'Aluminum.jpg'}
 
     for spec, half in (('H250x250', 0.125), ('H300x300', 0.15)):
         h = mesh.column_mesh(StationColumn(x=0.0, kind='H형강주', spec=spec, length=10.0), SETTINGS)

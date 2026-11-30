@@ -6,7 +6,8 @@
 원본과 달라진 점
     - 절대 경로(c:/temp 템플릿, D:/BVE 저장) 제거: 템플릿은 저장소 assets/station_templates/ (없으면 아래 대체)
     - 강관주 하부 강판 폭(cal_ring_width): 조건식이 항상 거짓이라 대부분 None 이던 버그 수정
-    - 기둥 지름은 데이터셋 station.pipe_diameter (P12 원본 0.3285 → KS 300A 0.3185 등, docs/decisions.md 보류)
+    - 기둥 지름은 데이터셋 station.pipe_diameter — 원도 KR DR E-03050-17 강관 규격 (원본 표의 P12 0.3285·P20 0.5 는 오기)
+    - 조립철주 L75x300x400 은 템플릿 없이 원도(KR DR E-03050-09) 치수로 생성
     - 템플릿이 없으면: 트러스빔은 본체만, 트러스라멘빔은 본체를 전체 길이로, H형강주·조립철주는 만들지 않음(목록에 남김)
 
 좌표: x 빔 길이 방향(0 = 시작 기둥), y 높이, z 선로 방향. 원점 = 기둥 중심·지면.
@@ -237,9 +238,77 @@ def h_beam_pole(length, spec):
                       template_textures(template))
 
 
+# 템플릿 없이 원도 치수로 만드는 조립철주 (KR DR E-03050-09·10): 규격 → (정면 폭, 측면 폭, 주재 ㄱ형강 변, 두께)
+STEEL_DRAWN = {'L75x300x400': (0.400, 0.300, 0.075, 0.009)}
+
+
+def _quad(lines, verts, start):
+    """사각형 하나 (정점 4개, 양면). start = 이 메시 안에서 첫 정점 번호"""
+    for x, y, z in verts:
+        _vertex(lines, x, y, z)
+    lines += [f'AddFace2, {start}, {start + 1}, {start + 2},', f'AddFace2, {start}, {start + 2}, {start + 3},']
+    return start + 4
+
+
+def drawn_steel_pole(length, spec):
+    """원도 치수 조립철주: 모서리 ㄱ형강 4개(바닥 −0.6 ~ 길이 −0.6) + 4면 사재(텍스처, −0.215 ~ 길이 −0.6)
+    + 철주갓(길이 −0.6 → 꼭지 길이 −0.4). 높이 규칙은 템플릿 조립철주와 같다"""
+    front, side, leg, t = STEEL_DRAWN[spec]
+    hx, hz = front / 2, side / 2
+    bottom, top, apex = -0.6, length - 0.6, length - 0.4
+    lines = [f';DeCATSBVE 조립철주 {spec} (원도 KR DR E-03050-09 치수로 생성)']
+    # 주재: 모서리마다 ㄱ형강 = 두 판
+    _header(lines, '주재 ㄱ형강')
+    n = 0
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            x_out, z_out = sx * hx, sz * hz
+            x_in, z_in = sx * (hx - leg), sz * (hz - leg)
+            x_t, z_t = sx * (hx - t), sz * (hz - t)
+            for a, b, c, d in (((x_out, z_out), (x_in, z_out), (x_in, z_t), (x_out, z_t)),     # x 방향 판
+                               ((x_out, z_out), (x_out, z_in), (x_t, z_in), (x_t, z_out))):    # z 방향 판
+                for (p0x, p0z), (p1x, p1z) in ((a, b), (b, c), (c, d), (d, a)):
+                    n = _quad(lines, [(p0x, bottom, p0z), (p1x, bottom, p1z), (p1x, top, p1z), (p0x, top, p0z)], n)
+    lines += ['LoadTexture, Metal_Corrogated_Shiny.jpg,', 'SetColor, 255, 255, 255, 255,']
+    # 사재: 네 면 (주재 안쪽), 텍스처는 0.5m 마다 반복
+    _header(lines, '사재')
+    lattice_bottom = -0.215
+    v0, v1 = 2.0, 2.0 - (top - lattice_bottom) / 0.5
+    n, uv = 0, []
+    faces = [  # (정점 4개, 면 폭)
+        ([(-hx + leg, lattice_bottom, hz - t), (hx - leg, lattice_bottom, hz - t), (hx - leg, top, hz - t),
+          (-hx + leg, top, hz - t)], front - 2 * leg),
+        ([(-hx + leg, lattice_bottom, -hz + t), (hx - leg, lattice_bottom, -hz + t), (hx - leg, top, -hz + t),
+          (-hx + leg, top, -hz + t)], front - 2 * leg),
+        ([(hx - t, lattice_bottom, -hz + leg), (hx - t, lattice_bottom, hz - leg), (hx - t, top, hz - leg),
+          (hx - t, top, -hz + leg)], side - 2 * leg),
+        ([(-hx + t, lattice_bottom, -hz + leg), (-hx + t, lattice_bottom, hz - leg), (-hx + t, top, hz - leg),
+          (-hx + t, top, -hz + leg)], side - 2 * leg),
+    ]
+    for verts, width in faces:
+        half_u = width * (0.6667 / 0.3) / 2       # 템플릿(폭 0.3m → u 0.167~0.833)과 같은 텍스처 밀도
+        uv += [(0.5 - half_u, v0), (0.5 + half_u, v0), (0.5 + half_u, v1), (0.5 - half_u, v1)]
+        n = _quad(lines, verts, n)
+    lines += ['LoadTexture, 조립철주사재.png,', 'SetColor, 255, 255, 255, 255,']
+    lines += [f'SetTextureCoordinates, {i}, {_num(u)}, {_num(v)},' for i, (u, v) in enumerate(uv)]
+    # 철주갓: 사각뿔
+    _header(lines, '철주갓')
+    corners = [(-hx, -hz), (hx, -hz), (hx, hz), (-hx, hz)]
+    for i in range(4):
+        (ax, az), (bx, bz) = corners[i], corners[(i + 1) % 4]
+        _vertex(lines, ax, top, az)
+        _vertex(lines, bx, top, bz)
+        _vertex(lines, 0, apex, 0)
+    lines += [f'AddFace2, {3 * i}, {3 * i + 1}, {3 * i + 2},' for i in range(4)]
+    lines += ['LoadTexture, Aluminum.jpg,', 'SetColor, 255, 255, 255, 255,']
+    return MeshResult(lines, ['Metal_Corrogated_Shiny.jpg', '조립철주사재.png', 'Aluminum.jpg'])
+
+
 def steel_pole(length, spec):
     name = STEEL_TEMPLATES.get(spec)
     template = load_template(name) if name else None
+    if template is None and spec in STEEL_DRAWN:
+        return drawn_steel_pole(length, spec)
     if template is None:
         return MeshResult(None, problems=[f'조립철주 {spec}: 템플릿 {name}.csv 없음'])
     return MeshResult([';DeCATSBVE 조립철주'] +
