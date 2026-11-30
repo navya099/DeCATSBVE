@@ -10,9 +10,9 @@ from core.model_rebuilder import rebuild
 from core.pole import pole_edit
 from core.wire import wire_overrides
 from event.events import MODEL_CHANGED, WIRE_SELECTED
+from core.tracks import track_label
 
 STATUS_TEXT = {'auto': '자동', 'edited': '편집', 'added': '추가', 'removed': '삭제됨'}
-TRACK_TEXT = {'main': '본선', 'sub': '상선'}
 COLUMNS = (("label", "전선", 110), ("index", "인덱스", 60),
            ("sx", "시작 x", 70), ("sy", "시작 높이", 70), ("ex", "끝 x", 70), ("ey", "끝 높이", 70),
            ("yaw", "평면각", 80), ("pitch", "종단각", 80), ("status", "상태", 60))
@@ -160,10 +160,10 @@ class WireEditor(tk.Toplevel):
         info = self._info()
         if info is None:
             self.span_var.set('편집기에서 전주를 선택하세요' if self.track is None
-                              else f'{TRACK_TEXT.get(self.track, self.track)} {self.pos}: 전선이 있는 경간이 아닙니다')
+                              else f'{track_label(self.track)} {self.pos}: 전선이 있는 경간이 아닙니다')
             self._update_buttons(None)
             return
-        self.span_var.set(f'[{TRACK_TEXT.get(info.track, info.track)}] {info.pole.post_number} ({info.pos}) → '
+        self.span_var.set(f'[{track_label(info.track)}] {info.pole.post_number} ({info.pos}) → '
                           f'{info.next_pole.post_number} ({info.next_pos}), 경간 {info.next_pos - info.pos}m')
         for row in info.wires:
             start = row.offset if row.offset else (None, None)

@@ -12,8 +12,8 @@ from core.pole import pole_edit
 from enums.section_type import section_label
 from core.pole import pole_units
 from event.events import MODEL_CHANGED, POLE_SELECTED
+from core.tracks import track_label
 
-TRACK_TEXT = {'main': '본선', 'sub': '상선'}
 ADD_KIND_TEXT = {'브래킷': 'br', '피팅 (선택한 브래킷에)': 'fit', '장비': 'eq', '밴드/부속': 'acc'}
 COLUMNS = (("kind", "종류", 90), ("role", "역할", 130), ("name", "이름", 230), ("index", "인덱스", 60),
            ("x", "x", 70), ("y", "y", 70), ("rot", "회전", 70), ("detail", "비고", 110))
@@ -167,7 +167,7 @@ class PoleEditor(tk.Toplevel):
         unit = pole_units.PoleUnit(pole, getattr(self, 'which', None) if pole.twin is not None else None)
         twin_text = (f'  복주 {pole_units.SIDE_TEXT[unit.which]} (지지점 {pole.pos}m, 구성품 행에 앞/뒤 표시)'
                      if unit.which is not None else '')
-        self.header_var.set(f'[{TRACK_TEXT.get(pole.track, pole.track)}] {unit.label} ({unit.station}m){twin_text}  '
+        self.header_var.set(f'[{track_label(pole.track)}] {unit.label} ({unit.station}m){twin_text}  '
                             f'{section_label(pole)} / {pole.structure} / {"곡선" if pole.radius else "직선"}  '
                             f'게이지 {pole.gauge}')
         for r in pole_edit.components(pole):

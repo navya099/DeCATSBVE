@@ -16,6 +16,7 @@ import pandas as pd
 from bve.bvecsv import BVECSV
 from core.manual_pole_runner import ManualRunner
 from core.runner import AutoRunner
+from core.tracks import csv_file_names, rail_index, track_keys, track_label
 from dataset.dataset_getter import DatasetGetter
 from dataset.dataset_manager import load_dataset
 from event.event_controller import EventController
@@ -787,34 +788,21 @@ class AutoPoleApp(tk.Tk):
             messagebox.showwarning('저장 오류', '저장할 데이터가 없습니다. 먼저 실행하세요.')
             return
         try:
-            # 원본 save 로직 동일
-            self.runner.polesaver_main = BVECSV(self.runner.poledata['main'], self.runner.wire_data['main'],
-                                                track_index=0)
-            t = self.runner.polesaver_main.create_pole_csv()  # 본선 저장
-            t2 = self.runner.polesaver_main.create_wire_csv()
             main_path = askdirectory(title='저장 경로 선택')
             if main_path:
-                # 선택한 폴더 기준으로 파일명 지정 (이전 저장 경로가 고정되지 않도록 매번 갱신)
-                self.runner.pole_path_main = os.path.join(main_path, '전주.txt')
-                self.runner.wire_path_main = os.path.join(main_path, '전차선.txt')
-                write_to_file(self.runner.pole_path_main, t)
-                write_to_file(self.runner.wire_path_main, t2)
-                if self.runner.track_mode == "double":
-                    self.runner.polesaver_sub = BVECSV(self.runner.poledata['sub'], self.runner.wire_data['sub'],
-                                                       track_index=1)
-                    s = self.runner.polesaver_sub.create_pole_csv()  # 상선 저장
-                    s2 = self.runner.polesaver_sub.create_wire_csv()
-                    self.runner.pole_path_sub = os.path.join(main_path, '상선전주.txt')
-                    self.runner.wire_path_sub = os.path.join(main_path, '상선전차선.txt')
-
-                    write_to_file(self.runner.pole_path_sub, s)
-                    write_to_file(self.runner.wire_path_sub, s2)
+                # 트랙마다 전주·전선 CSV (본선 전주.txt·전차선.txt, 상선 상선전주.txt…, 다선 선로 선로N전주.txt…)
+                errors = []
+                for track in track_keys(self.runner):
+                    saver = BVECSV(self.runner.poledata[track], self.runner.wire_data[track],
+                                   track_index=rail_index(self.runner, track))
+                    pole_name, wire_name = csv_file_names(track)
+                    write_to_file(os.path.join(main_path, pole_name), saver.create_pole_csv())
+                    write_to_file(os.path.join(main_path, wire_name), saver.create_wire_csv())
+                    prefix = '' if track == 'main' else f'[{track_label(track)}] '
+                    errors += [f'{prefix}{e}' for e in saver.errors]
                 self.runner.log("txt 저장 성공!")
                 if self.is_create_dxf.get():
                     self.save_drawings(main_path)
-                errors = list(self.runner.polesaver_main.errors)
-                if self.runner.track_mode == "double":
-                    errors += [f'[상선] {e}' for e in self.runner.polesaver_sub.errors]
                 errors = self.runner.processing_errors() + errors
                 if errors:
                     self._set_status(f"CSV 저장 — 누락 {len(errors)}건", "warning")
@@ -880,9 +868,6 @@ class AutoPoleApp(tk.Tk):
             self.custom_spandata = getattr(runner, 'custom_spandata', None) or self.custom_spandata
             self.refresh_library()
             self.load_dataset()
-            self.runner.polesaver_main = BVECSV(self.runner.poledata["main"], self.runner.wire_data["main"], 0)
-            if self.runner.track_mode == "double":
-                self.runner.polesaver_sub = BVECSV(self.runner.poledata["sub"], self.runner.wire_data["sub"], 1)
 
             self._show_new_runner()
         except Exception as e:

@@ -3,6 +3,7 @@ import os
 
 from core.alignment.alignment import BLOCK, Alignment
 from file_io.filemanager import load_structure_data
+from core.tracks import MAIN, SUB, configured_tracks
 from core.alignment.rail_alignment import RailAlignment, parse_rail_info, build_rail_alignment, visible_ranges
 
 class BaseRunner:
@@ -182,30 +183,15 @@ class BaseRunner:
             fallback = self.polyline_with_sta.offset(side * abs(self.track_distance))
             self.offset_line_with_25 = self._build_sub_alignment(fallback)
 
-        ######트랙별 처리###### todo
-        # 현재는 두 트랙이 동일하다고 가정(즉 pos와 모든 구조물을 공유함)
-        # 선형만 별도로 존재(offset 적용)
-        # 선형 오프셋
-
-        self.positions_by_track = {
-            "main": self.pole_positions,
-            "sub": self.pole_positions  # double일 때만
-        }
-        self.structure_list_by_track = {
-            "main": self.structure_list,
-            "sub": self.structure_list
-        }
-        self.curve_list_by_track = {
-            "main": self.curvelist,
-            "sub": self.curvelist
-        }
-        # 상선: rail_info 실제 레일이면 상선 자체 구배 (본선과 다른 구배로 오르내리는 구간), 오프셋이면 본선과 같음
-        sub_alignment = self.offset_line_with_25
+        # 트랙별 표: 전주 측점·구조물·곡선은 본선과 공유하고 선형만 트랙별 (core/tracks.py)
+        # 상선 선형 = offset_line_with_25 (기존 이름 유지, 구버전 .dat 호환)
+        alignments = {MAIN: self.polyline_with_sta, SUB: self.offset_line_with_25}
+        tracks = configured_tracks(self)
+        self.alignment_by_track = {t: alignments[t] for t in tracks}
+        self.positions_by_track = {t: self.pole_positions for t in tracks}
+        self.structure_list_by_track = {t: self.structure_list for t in tracks}
+        self.curve_list_by_track = {t: self.curvelist for t in tracks}
+        # 실제 레일 선형(rail_info)이면 그 레일 자체 구배 (본선과 다른 구배로 오르내리는 구간), 오프셋이면 본선과 같음
         self.pitchlist_by_track = {
-            "main": self.pitchlist,
-            "sub": sub_alignment.pitchlist if isinstance(sub_alignment, RailAlignment) else self.pitchlist
-        }
-        self.alignment_by_track = {
-            "main": self.polyline_with_sta,
-            "sub": self.offset_line_with_25
-        }
+            t: al.pitchlist if isinstance(al, RailAlignment) else self.pitchlist
+            for t, al in self.alignment_by_track.items()}

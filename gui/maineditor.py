@@ -5,6 +5,7 @@ from tkinter.filedialog import askopenfilename
 from core.model_rebuilder import alignment_for, rebuild
 from core.pole import pole_edit
 from core.pole import pole_units
+from core.tracks import sort_tracks, track_keys, track_label, track_sort_key
 from event.events import MODEL_CHANGED, POLE_SELECTED, POLES_SELECTED, WIRE_SELECTED
 from gui.pole_add_ui import PoleADDUI
 from gui.pole_assembler import PoleEditor
@@ -22,53 +23,19 @@ class AutoPoleEditor(tk.Frame):
         self.runner = runner
         self.events = events
 
-        self.editable_poles = {"main": [], "sub": []}
-        self.editable_wires = {"main": [], "sub": []}
+        self.editable_poles = {}
+        self.editable_wires = {}
         # 이벤트 바인딩
         self.selected_pole = None
         if self.events:
             self.events.bind(MODEL_CHANGED, self.on_model_changed)
 
-        # Notebook 생성 (본선/상선 탭)
+        # Notebook: 트랙마다 탭 (본선·상선은 항상, 다선 선로(railN)는 데이터에 있을 때 — core/tracks.py)
         self.notebook = ttk.Notebook(self)
         self.notebook.pack(fill="both", expand=True)
-
-        # 본선 탭
-        frame_main = tk.Frame(self.notebook)
-        self.notebook.add(frame_main, text="본선")
-        self.tree_main = ttk.Treeview(
-            frame_main,
-            columns=("전주번호", "측점", '경간', "건식게이지", "구조물", "구간",
-                     "기본 타입", '곡선반경', '구배', '캔트', '계획고'),
-            show="headings"
-        )
-        self.tree_main.pack(fill="both", expand=True)
-        for col in ("전주번호", "측점", '경간', "건식게이지", "구조물", "구간",
-                    "기본 타입", '곡선반경', '구배', '캔트', '계획고'):
-            self.tree_main.heading(col, text=col)
-            self.tree_main.column(col, width=100, anchor="center")
-
-        # 상선 탭
-        frame_sub = tk.Frame(self.notebook)
-        self.notebook.add(frame_sub, text="상선")
-        self.tree_sub = ttk.Treeview(
-            frame_sub,
-            columns=("전주번호", "측점", '경간', "건식게이지", "구조물", "구간",
-                     "기본 타입", '곡선반경', '구배', '캔트', '계획고'),
-            show="headings"
-        )
-        self.tree_sub.pack(fill="both", expand=True)
-        for col in ("전주번호", "측점", '경간', "건식게이지", "구조물", "구간",
-                    "기본 타입", '곡선반경', '구배', '캔트', '계획고'):
-            self.tree_sub.heading(col, text=col)
-            self.tree_sub.column(col, width=100, anchor="center")
-
-        self.tree_main.bind("<Double-1>", lambda e: self.edit_tree_cell(e, "main"))
-        self.tree_sub.bind("<Double-1>", lambda e: self.edit_tree_cell(e, "sub"))
-
-        # 트리뷰 생성 후 바인딩
-        self.tree_main.bind("<ButtonRelease-1>", lambda e: self.on_tree_click(e, "main"))
-        self.tree_sub.bind("<ButtonRelease-1>", lambda e: self.on_tree_click(e, "sub"))
+        self.trees = {}          # 트랙 → Treeview
+        self._tab_tracks = []    # 탭 순서의 트랙 키
+        self._ensure_tabs()
 
         # 데이터 로딩
         self.load_data()
@@ -116,8 +83,46 @@ class AutoPoleEditor(tk.Frame):
         tk.Button(self, text="파일에서 전주 추가", command=self.add_pole_with_file).pack(side="left")
         tk.Button(self, text="구간 편집 (에어조인트·에어섹션·흐름방지)", command=self.open_section_editor).pack(side="left")
 
+    # ── 트랙 탭 ─────────────────────────────────────
+    COLUMNS = ("전주번호", "측점", '경간', "건식게이지", "구조물", "구간",
+               "기본 타입", '곡선반경', '구배', '캔트', '계획고')
+
+    @property
+    def tree_main(self):
+        return self.trees['main']
+
+    @property
+    def tree_sub(self):
+        return self.trees['sub']
+
+    def _ensure_tabs(self):
+        """본선·상선 + 데이터에 있는 다선 선로 트랙마다 탭이 있게 (없는 것만 추가)"""
+        tracks = sort_tracks({'main', 'sub', *track_keys(self.runner)} if self.runner else {'main', 'sub'})
+        for track in tracks:
+            if track in self.trees:
+                continue
+            frame = tk.Frame(self.notebook)
+            tree = ttk.Treeview(frame, columns=self.COLUMNS, show="headings")
+            tree.pack(fill="both", expand=True)
+            for col in self.COLUMNS:
+                tree.heading(col, text=col)
+                tree.column(col, width=100, anchor="center")
+            tree.bind("<Double-1>", lambda e, t=track: self.edit_tree_cell(e, t))
+            tree.bind("<ButtonRelease-1>", lambda e, t=track: self.on_tree_click(e, t))
+            self.trees[track] = tree
+            # 탭 순서 = 트랙 순서
+            position = sum(1 for t in self._tab_tracks if track_sort_key(t) < track_sort_key(track))
+            if position >= len(self._tab_tracks):
+                self.notebook.add(frame, text=track_label(track))
+            else:
+                self.notebook.insert(position, frame, text=track_label(track))
+            self._tab_tracks.insert(position, track)
+
+    def _select_tab(self, track):
+        self.notebook.select(self._tab_tracks.index(track))
+
     def on_tree_click(self, event, track):
-        tree = self.tree_main if track == "main" else self.tree_sub
+        tree = self.trees[track]
         selected_item = tree.selection()
         if not selected_item:
             return
@@ -140,7 +145,7 @@ class AutoPoleEditor(tk.Frame):
     def _fill_tree(self, track):
         """트랙 테이블 채우기: 실제 전주 단위 (복주는 앞 '-F' / 뒤 '-B' 두 행, 측점도 각 전주 위치).
         행 iid = PoleUnit.key (전주 uid + 앞/뒤) → 선택·편집·삭제는 iid 로 전주를 찾는다."""
-        tree = self.tree_main if track == "main" else self.tree_sub
+        tree = self.trees[track]
         for row in tree.get_children():
             tree.delete(row)
         for unit in pole_units.track_units(self.runner.poledata.get(track, [])):
@@ -165,7 +170,7 @@ class AutoPoleEditor(tk.Frame):
 
     # ── 데이터 변경 공통 처리 ─────────────────────────
     def _current_track(self):
-        return 'main' if self.notebook.tab(self.notebook.select(), "text") == "본선" else 'sub'
+        return self._tab_tracks[self.notebook.index(self.notebook.select())]
 
     def commit_change(self, message=None):
         """runner.poledata 를 고친 뒤 호출: 파생 데이터 재계산 → MODEL_CHANGED 로 모든 화면 갱신.
@@ -218,46 +223,30 @@ class AutoPoleEditor(tk.Frame):
     def refresh_tree(self):
         if not self.runner.poledata:
             return
-        self._fill_tree("main")
-        self._fill_tree("sub")
+        self._ensure_tabs()
+        for track in self._tab_tracks:
+            self._fill_tree(track)
 
     def load_selected(self):
         selected_epoles = []
         selected_ewires = []
 
-        # 현재 탭 확인
-        current_tab = self.notebook.select()
-        tab_text = self.notebook.tab(current_tab, "text")
-
-        if tab_text == "본선":
-            for sel in self.tree_main.selection():
-                epole, ewire = self._handle_selection(sel, track="main")
-                if epole:
-                    self.selected_pole = epole
-                    selected_epoles.append(epole)
-                    # 같은 pos의 상선 전주도 찾기
-                    sub_epole = next((e for e in self.editable_poles.get("sub", []) if e.pole.pos == epole.pole.pos),
-                                     None)
-                    if sub_epole:
-                        selected_epoles.append(sub_epole)
-                if ewire:
-                    self.selected_wire = ewire
-                    selected_ewires.append(ewire)
-
-        elif tab_text == "상선":
-            for sel in self.tree_sub.selection():
-                epole, ewire = self._handle_selection(sel, track="sub")
-                if epole:
-                    self.selected_pole = epole
-                    selected_epoles.append(epole)
-                    # 같은 pos의 본선 전주도 찾기
-                    main_epole = next((e for e in self.editable_poles.get("main", []) if e.pole.pos == epole.pole.pos),
-                                      None)
-                    if main_epole:
-                        selected_epoles.append(main_epole)
-                if ewire:
-                    self.selected_wire = ewire
-                    selected_ewires.append(ewire)
+        track = self._current_track()
+        for sel in self.trees[track].selection():
+            epole, ewire = self._handle_selection(sel, track=track)
+            if epole:
+                self.selected_pole = epole
+                selected_epoles.append(epole)
+                # 다른 트랙의 같은 측점 전주도 함께 (본선 ↔ 상선 등)
+                for other, epoles in self.editable_poles.items():
+                    if other == track:
+                        continue
+                    same = next((e for e in epoles if e.pole.pos == epole.pole.pos), None)
+                    if same:
+                        selected_epoles.append(same)
+            if ewire:
+                self.selected_wire = ewire
+                selected_ewires.append(ewire)
 
         # 이벤트 발행
         if self.events and selected_epoles:
@@ -271,7 +260,7 @@ class AutoPoleEditor(tk.Frame):
 
     def _handle_selection(self, iid, track, fill_entry=True):
         """테이블 행(iid) → (EditablePole, EditableWire). 복주 행이면 EditablePole.which 에 앞(0)/뒤(1)"""
-        tree = self.tree_main if track == "main" else self.tree_sub
+        tree = self.trees[track]
         post_number, station, span, gauge, structure, section, base_type, radius, pitch, cant, z = \
             tree.item(iid)["values"]
         unit = self.unit_of_row(track, iid)
@@ -296,7 +285,7 @@ class AutoPoleEditor(tk.Frame):
 
     def create_epoles(self):
         # EditablePole 리스트 생성
-        self.editable_poles = {"main": [], "sub": []}
+        self.editable_poles = {track: [] for track in (self.runner.poledata or {})}
         if not self.runner.poledata:
             print('poledata is empty')
             return
@@ -319,7 +308,7 @@ class AutoPoleEditor(tk.Frame):
 
     def create_ewires(self):
         # EditableWire 리스트 생성
-        self.editable_wires = {"main": [], "sub": []}
+        self.editable_wires = {track: [] for track in (self.runner.wire_data or {})}
         if not self.runner.wire_data:
             print('wire_data is empty')
             return
@@ -366,10 +355,10 @@ class AutoPoleEditor(tk.Frame):
 
     def select_unit(self, track, key):
         """전주 단위 행(PoleUnit.key) 선택 — 배치도 클릭 선택에서 호출. 다른 화면에 선택 이벤트를 보냄"""
-        tree = self.tree_main if track == 'main' else self.tree_sub
-        if not tree.exists(key):
+        tree = self.trees.get(track)
+        if tree is None or not tree.exists(key):
             return False
-        self.notebook.select(0 if track == 'main' else 1)
+        self._select_tab(track)
         tree.selection_set(key)
         tree.see(key)
         self.load_selected()
@@ -377,8 +366,10 @@ class AutoPoleEditor(tk.Frame):
 
     def focus_pole(self, track, pos):
         """테이블에서 해당 전주를 선택하고 다른 화면에도 선택을 알림"""
-        tree = self.tree_main if track == 'main' else self.tree_sub
-        self.notebook.select(0 if track == 'main' else 1)
+        tree = self.trees.get(track)
+        if tree is None:
+            return False
+        self._select_tab(track)
         for item in tree.get_children():
             unit = self.unit_of_row(track, item)
             if unit is not None and float(unit.pole.pos) == float(pos):
@@ -414,17 +405,13 @@ class AutoPoleEditor(tk.Frame):
             messagebox.showwarning('전주 추가', '\n'.join(notices))
 
     def delete_pole(self):
-        current_tab = self.notebook.tab(self.notebook.select(), "text")
-        if current_tab == "본선":
-            tree = self.tree_main
-            poles = self.runner.poledata["main"]
-        else:
-            tree = self.tree_sub
-            poles = self.runner.poledata["sub"]
+        track = self._current_track()
+        tree = self.trees[track]
+        poles = self.runner.poledata.get(track, [])
 
         selected_item = tree.selection()
         if selected_item:
-            unit = self.unit_of_row(self._current_track(), selected_item[0])
+            unit = self.unit_of_row(track, selected_item[0])
             if unit is None:
                 return
             pole = unit.pole
@@ -442,7 +429,7 @@ class AutoPoleEditor(tk.Frame):
 
 
     def edit_tree_cell(self, event, track):
-        tree = self.tree_main if track == "main" else self.tree_sub
+        tree = self.trees[track]
         region = tree.identify("region", event.x, event.y)
         if region != "cell":
             return

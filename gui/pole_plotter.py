@@ -15,6 +15,7 @@ from core.pole import pole_units
 from xref_module.dxf_controller.dxf_controller import DXFController
 from xref_module.preview.preview_sevice import PreviewService
 from xref_module.preview.preview_viewer import PreviewViewer
+from core.tracks import track_keys, track_label
 
 
 class PlotPoleMap(tk.Frame):
@@ -188,24 +189,20 @@ class PlotPoleMap(tk.Frame):
         self.ax.legend()
         self.canvas.draw_idle()
 
+    # 트랙별 전주 표시 (본선 파랑 o, 상선 초록 ^, 다선 선로는 차례로 다른 색)
+    TRACK_STYLE = {'main': ('blue', 'o'), 'sub': ('green', '^')}
+    EXTRA_STYLES = [('purple', 's'), ('orange', 'D'), ('brown', 'v'), ('teal', 'P'), ('magenta', 'X')]
+
     def draw_poles(self):
-        # 본선 전주 좌표 배열
         if not self.runner.poledata:
             return
-        main_coords = np.array(self.unit_coords("main"))
-        if len(main_coords) > 0:
-            self.ax.scatter(
-                main_coords[:, 0], main_coords[:, 1],
-                c="blue", marker="o", label="본선 전주"
-            )
-
-        # 상선 전주 좌표 배열
-        sub_coords = np.array(self.unit_coords("sub"))
-        if len(sub_coords) > 0:
-            self.ax.scatter(
-                sub_coords[:, 0], sub_coords[:, 1],
-                c="green", marker="^", label="상선 전주"
-            )
+        extra = iter(self.EXTRA_STYLES * 10)
+        for track in track_keys(self.runner):
+            coords = np.array(self.unit_coords(track))
+            if len(coords) == 0:
+                continue
+            color, marker = self.TRACK_STYLE.get(track) or next(extra)
+            self.ax.scatter(coords[:, 0], coords[:, 1], c=color, marker=marker, label=f"{track_label(track)} 전주")
 
         self.ax.legend()
         self.canvas.draw_idle()

@@ -19,6 +19,16 @@
 
 `alignment_for(runner, track)` (`core/model_rebuilder.py`) 로 트랙 선형을 얻는다.
 
+### 트랙 (`core/tracks.py`)
+
+| 키 | 화면 이름 | BVE 레일 (`.freeobj` 첫 값) |
+|---|---|---|
+| `main` | 본선 | 0 |
+| `sub` | 상선 | 상선 레일번호(`sub_rail_key`), 지정하지 않으면 1 |
+| `railN` | 선로 N | N — 정거장구간 다선 선로 (BVE 에는 선로 이름이 없어 레일 인덱스가 이름) |
+
+트랙을 다루는 코드는 키를 직접 비교하지 말고 `track_keys`(있는 트랙, 정렬)·`track_label`·`rail_index`·`csv_file_names` 를 쓴다.
+
 ## PoleDATA (전주 = 지지점)
 
 `core/pole/poledata.py`. 필드는 성격별로 네 가지다.
