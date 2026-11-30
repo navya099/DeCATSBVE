@@ -141,7 +141,7 @@ def _summary(errs, prefix=''):
 
 
 def verify(out_dir, coord_path, rail_info_path=None, sub_rail=None):
-    """트랙별 {'wires', 'mean_cm', 'max_cm', 'worst', 'v_mean_cm', 'v_max_cm', 'v_worst'} (상선은 rail_info 있을 때만).
+    """트랙별 {'wires', 'mean_cm', 'max_cm', 'worst', 'v_mean_cm', 'v_max_cm', 'v_worst'} (상선·railN 은 rail_info 있을 때만).
     v_* 는 종단(높이) 오차 — 선형 파일에 높이가 있을 때만"""
     with open(os.path.join(out_dir, 'wires.json'), encoding='utf-8') as f:
         data = json.load(f)
@@ -150,10 +150,13 @@ def verify(out_dir, coord_path, rail_info_path=None, sub_rail=None):
     for track, rows in data.items():
         if track == 'main':
             line = main_line
-        elif rail_info_path and sub_rail is not None:
-            line = load_rail_line(rail_info_path, sub_rail, len(main_line), main_line.start, base=main_line)
         else:
-            continue  # 상선 기준 좌표 없음
+            # 상선 = sub_rail, 정거장 다선 선로 railN = 레일 N (예전에는 모두 상선 레일과 비교했음)
+            key = sub_rail if track == 'sub' else (int(track[4:]) if track.startswith('rail') and track[4:].isdigit()
+                                                   else None)
+            if not rail_info_path or key is None:
+                continue  # 기준 좌표 없음
+            line = load_rail_line(rail_info_path, key, len(main_line), main_line.start, base=main_line)
         errs = wire_errors(rows, line)
         result[track] = {'wires': len(errs), **_summary(errs)}
         if has_heights(line):

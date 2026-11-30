@@ -57,6 +57,29 @@ def rails_at(runner, pos, rail_keys=None):
     return result
 
 
+def connected_rails(rails, max_gap, anchor=0):
+    """본선(anchor)에서 이웃 레일 간격이 max_gap 이하로 이어지는 레일만 {레일: x}.
+    rail_info 에는 다른 노선처럼 수백 m~수 km 떨어진 레일도 있다 — 정거장 단면은 본선과 이어진 선로 무리만"""
+    if anchor not in rails:
+        return dict(rails)
+    order = sorted(rails.items(), key=lambda kv: kv[1])
+    i = next(k for k, (key, _) in enumerate(order) if key == anchor)
+    lo = hi = i
+    while lo > 0 and order[lo][1] - order[lo - 1][1] <= max_gap + 1e-9:
+        lo -= 1
+    while hi < len(order) - 1 and order[hi + 1][1] - order[hi][1] <= max_gap + 1e-9:
+        hi += 1
+    return dict(order[lo:hi + 1])
+
+
+def station_rails(runner, pos, max_gap, merge=True):
+    """정거장 단면에 넣을 선로 {레일: x} — 레일이 그려지고(rails_at), 본선과 이어진 무리만.
+    merge=True 면 같은 위치(0.5m 이내) 레일은 대표 하나로 합친다 (빔 측점 판정·단면용).
+    merge=False 는 합치지 않은 전체 (지지점용 — 분기 시작처럼 겹친 선로도 전선이 이어지도록)"""
+    rails = connected_rails(rails_at(runner, pos), max_gap)
+    return merge_same_track(rails)[0] if merge else rails
+
+
 def beam_table(settings):
     """빔 계열에 맞는 길이 상한 표: truss = station.beam, pipe = 강관빔 하나 (상한 = pipe_beam 의 가장 긴 것)"""
     if settings.get('beam_family') == 'pipe':
