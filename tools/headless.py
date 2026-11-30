@@ -25,6 +25,8 @@
     stations                         : 정거장 범위 [[시작, 끝], ...] (rail_info 필요). 브래킷 설치 규칙은 세 번째 항목
                                        {"pairing": "nearest"|"left", "single": "hanger"|"column", "feeder": "single"|"double"} (없으면 데이터셋). 실행 뒤 적용 →
                                        station.txt(기둥·빔), station_objects.txt(새 인덱스 오브젝트 목록)
+                                       자동 판정: "auto" 또는 {"auto": {"min_positions": 3, "merge_gap": 1, "pairing": …}}
+                                       → 노선 전체에서 찾은 후보 중 적용 가능한 것만 적용 (나머지는 plan_problems)
 """
 import argparse
 import contextlib
@@ -162,6 +164,20 @@ def apply_stations(runner, ranges):
     from core.model_rebuilder import alignment_for, rebuild
     from core.station.station_edit import apply_station, plan_station
     problems = []
+    if ranges == 'auto' or isinstance(ranges, dict):
+        from core.station.station_edit import detect_stations
+        opts = (ranges.get('auto') if isinstance(ranges, dict) else None) or {}
+        if opts is True:
+            opts = {}
+        found = detect_stations(runner, opts.get('min_positions'), opts.get('merge_gap'), opts.get('pairing', ''),
+                                opts.get('single', ''), opts.get('feeder', ''))
+        for plan in found.plans:
+            if plan.ok:
+                apply_station(runner, plan, alignment_for)
+            else:
+                problems += [f'정거장 {plan.start:g}~{plan.end:g}m: {m}' for m in plan.problems]
+        rebuild(runner)
+        return problems
     for item in ranges or []:
         start, end = item[0], item[1]                 # [시작, 끝] 또는 [시작, 끝, {"pairing":…, "single":…}]
         rules = item[2] if len(item) > 2 else {}

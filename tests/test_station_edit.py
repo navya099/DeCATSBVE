@@ -330,3 +330,83 @@ def test_station_feeder_double_falls_back_across_beams(cfg):
     for track in ('main', 'sub'):
         pole = _beam_pole(runner, track, pos)
         assert [e.index for e in pole.equipments if e.spec == '전주대용물'] == [feeder['frame']['트러스빔']]
+
+
+def test_detect_stations_matches_manual(cfg):
+    """자동 판정: 노선 전체에서 레일 3 이 그려지는 동안 → 수동 450~950 과 같은 빔 측점"""
+    from core.station.station_edit import detect_stations
+    runner = _run(cfg)
+    manual = plan_station(runner, 450, 950)
+    found = detect_stations(runner)
+    assert len(found.plans) == 1 and found.plans[0].ok
+    assert found.plans[0].positions == manual.positions
+    # 최소 빔 측점 수보다 짧으면 후보가 아니라 short
+    found = detect_stations(runner, min_positions=len(manual.positions) + 1)
+    assert not found.plans and found.short == [(manual.positions[0], manual.positions[-1], len(manual.positions))]
+    # 이미 지정한 범위는 건너뜀
+    apply_station(runner, manual, alignment_for)
+    assert not detect_stations(runner).plans
+    with pytest.raises(ValueError):
+        detect_stations(runner, min_positions=0)
+
+
+def test_detect_merge_gap(cfg, tmp_path):
+    """조건이 안 되는 전주가 merge_gap 개 이하로 끼어 있으면 한 정거장"""
+    from core.station.station_edit import detect_stations
+    runner = _run(cfg)
+    rail3 = runner.rail_alignments[3]
+    poles = [p.pos for p in runner.poledata['main'] if 540 <= p.pos <= 855]
+    hole = poles[1]                     # 두 번째 전주(레일 4 없는 곳)에서 레일 3 이 안 그려지게
+    rail3.visible_blocks = {b for b in rail3.visible_blocks if not (hole - 25 < b <= hole)}
+    assert len(detect_stations(runner, min_positions=1, merge_gap=0).plans) == 2
+    merged = detect_stations(runner, min_positions=1, merge_gap=1).plans
+    assert len(merged) == 1 and merged[0].start == poles[0] and merged[0].end == poles[-1]
+
+
+def test_far_rails_are_not_station_tracks(cfg):
+    """본선과 max_track_gap 넘게 떨어진 레일(다른 노선)은 정거장 선로가 아님"""
+    from core.station.portal import connected_rails
+    assert connected_rails({0: 0.0, 1: 4.4, 3: -5.0, 9: -1500.0, 7: 30.0}, 15) == {3: -5.0, 0: 0.0, 1: 4.4}
+    assert connected_rails({0: 0.0, 1: 4.4, 4: 16.0, 5: 25.0}, 15) == {0: 0.0, 1: 4.4, 4: 16.0, 5: 25.0}
+    runner = _run(cfg)
+    runner.dataprocessor.station_overrides = {'max_track_gap': 4.9}    # 레일 3(−5m) 이 끊김 → 정거장 아님
+    plan = plan_station(runner, 450, 950)
+    assert not plan.ok
+
+
+def test_rail_track_not_linked_across_stations(cfg):
+    """한 선로가 두 정거장에 걸쳐 그려져도 정거장 사이를 건너는 전선은 없음"""
+    runner = _run(cfg)
+    poles = [p.pos for p in runner.poledata['main'] if 540 <= p.pos <= 855]
+    mid = poles[len(poles) // 2]
+    a = apply_station(runner, plan_station(runner, 450, mid - 1), alignment_for)
+    b = apply_station(runner, plan_station(runner, mid, 950), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    rail3 = runner.poledata['rail3']
+    n_a = sum(a.positions[0] <= p.pos <= a.positions[-1] for p in rail3)
+    n_b = sum(b.positions[0] <= p.pos <= b.positions[-1] for p in rail3)
+    assert len(runner.wire_data['rail3']) == (n_a - 1) + (n_b - 1)
+    assert not runner.wire_errors
+
+
+def test_headless_auto_stations(cfg):
+    runner = _run(cfg)
+    assert headless.apply_stations(runner, 'auto') == []
+    assert len(runner.station_ranges) == 1 and runner.station_portals
+    runner = _run(cfg)
+    headless.apply_stations(runner, {'auto': {'min_positions': 99}})
+    assert not runner.station_ranges
+
+
+def test_verify_compares_rail_tracks_with_own_rail(cfg, tmp_path):
+    """tools.verify: 정거장 다선 선로(railN)는 자기 레일과 비교 (예전에는 상선 레일과 비교)"""
+    from tools.verify import verify
+    runner = _run(cfg)
+    headless.apply_stations(runner, [[450, 950]])
+    out = tmp_path / 'out'
+    headless.write_outputs(runner, str(out), '')
+    result = verify(str(out), cfg['coord'] or cfg['alignment'], cfg['rail_info'], 1)
+    assert {'rail3', 'rail4'} <= set(result)
+    for track in ('sub', 'rail3', 'rail4'):
+        assert result[track]['wires'] > 0 and result[track]['max_cm'] < 1.0, (track, result[track])

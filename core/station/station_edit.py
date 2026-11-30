@@ -10,6 +10,8 @@
     - 기둥·빔(StationPortal)은 지지점 위치에서 rebuild 마다 다시 구성한다 (station_portals)
     - 선로별 브래킷 지지점(짝 선로와 하수강 공유 / 혼자 하수강 / 기둥에 직접)은 범위마다 고른 브래킷 설치 규칙으로
       적용할 때 정한다 (core/station/bracket_rules.py, set_station_rules 로 나중에 바꿈)
+    - 자동 판정(detect_stations): 노선 전체 본선 전주 측점에서 위 빔 측점 조건을 보고, 이어진 측점을 한 정거장 후보로 묶는다.
+      빔 측점이 station.auto_min_positions(기본 3) 개 미만인 묶음은 건넘선 같은 짧은 선로로 보고 후보에서 뺀다
 편집 뒤에는 호출 측이 rebuild(runner) → MODEL_CHANGED.
 """
 from dataclasses import dataclass, field
@@ -17,7 +19,7 @@ import uuid
 
 from core.station.bracket_rules import (FEEDER_MODES, PAIRING_RULES, SINGLE_RULES, assign_mounts,
                                        check_feeder_mode, check_rules, describe_mounts)
-from core.station.portal import compose_portal, merge_same_track, rail_offset, rails_at
+from core.station.portal import compose_portal, rail_offset, station_rails
 from core.station.station_processor import set_hanger_for_beam
 from core.tracks import MAIN, SUB, parse_rail_track, rail_index, rail_track, sort_tracks
 
@@ -108,9 +110,10 @@ def plan_station(runner, start, end, pairing='', single='', feeder=''):
             plan.problems.append(f'{other.label} 과(와) 겹칩니다.')
     candidates = [p.pos for p in runner.poledata.get(MAIN, []) if start <= p.pos <= end]
     sub_key = sub_rail(runner)
+    max_gap = runner.dataprocessor.get_station_settings()['max_track_gap']
     qualified = []
     for pos in candidates:
-        rails, _ = merge_same_track(rails_at(runner, pos))
+        rails = station_rails(runner, pos, max_gap)
         plan.rails[pos] = rails
         if len([k for k in rails if k != sub_key]) >= 2:
             qualified.append(pos)
@@ -134,6 +137,62 @@ def plan_station(runner, start, end, pairing='', single='', feeder=''):
         plan.mounts[pos] = describe_mounts(portal, mounts)
         plan.notes += notes
     return plan
+
+
+def _qualifies(runner, pos, sub_key, max_gap):
+    """빔 측점 조건: 레일이 그려지는 선로(같은 위치는 합침, 본선과 이어진 무리)가 단선 2개 이상 /
+    복선은 상선 빼고 2개 이상"""
+    rails = station_rails(runner, pos, max_gap)
+    return len([k for k in rails if k != sub_key]) >= 2
+
+
+@dataclass
+class StationDetection:
+    """자동 판정 결과: 후보(StationPlan, 적용 가능 여부는 plan.ok) + 짧아서 뺀 묶음 [(시작, 끝, 빔 측점 수)]"""
+    plans: list[StationPlan] = field(default_factory=list)
+    short: list[tuple[float, float, int]] = field(default_factory=list)
+    min_positions: int = 3
+
+
+def detect_stations(runner, min_positions=None, merge_gap=None, pairing='', single='', feeder=''):
+    """노선 전체에서 정거장 구간 자동 판정 (runner 는 바꾸지 않음). 이미 지정한 정거장 범위 안은 건너뛴다.
+    min_positions: 정거장으로 볼 최소 빔 측점 수 (없으면 데이터셋 station.auto_min_positions)
+    merge_gap: 빔 측점 조건이 안 되는 전주가 이 개수 이하로 끼어 있으면 앞뒤를 한 정거장으로 (station.auto_merge_gap)"""
+    settings = runner.dataprocessor.get_station_settings()
+    if min_positions is None:
+        min_positions = settings['auto_min_positions']
+    if merge_gap is None:
+        merge_gap = settings['auto_merge_gap']
+    min_positions, merge_gap = int(min_positions), int(merge_gap)
+    if min_positions < 1:
+        raise ValueError(f'최소 빔 측점 수는 1 이상이어야 합니다: {min_positions}')
+    if merge_gap < 0:
+        raise ValueError(f'합칠 전주 수는 0 이상이어야 합니다: {merge_gap}')
+    result = StationDetection(min_positions=min_positions)
+    if not getattr(runner, 'rail_alignments', None):
+        return result
+    sub_key = sub_rail(runner)
+    taken = [(r.start, r.end) for r in station_ranges(runner)]
+    groups, current, gap = [], [], 0      # current: 빔 측점 조건이 되는 측점들 (사이에 낀 전주는 plan 이 채움)
+    for pole in sorted(runner.poledata.get(MAIN, []), key=lambda p: p.pos):
+        pos = pole.pos
+        inside = any(a <= pos <= b for a, b in taken)
+        if not inside and _qualifies(runner, pos, sub_key, settings['max_track_gap']):
+            current.append(pos)
+            gap = 0
+            continue
+        gap += 1
+        if current and (inside or gap > merge_gap):
+            groups.append(current)
+            current = []
+    if current:
+        groups.append(current)
+    for group in groups:
+        if len(group) < min_positions:
+            result.short.append((group[0], group[-1], len(group)))
+            continue
+        result.plans.append(plan_station(runner, group[0], group[-1], pairing, single, feeder))
+    return result
 
 
 def apply_station(runner, plan, alignment_for):
@@ -163,8 +222,10 @@ def apply_station(runner, plan, alignment_for):
     # 2) 다른 선로: 레일이 그려지는 빔 측점마다 지지점
     main_poles = {p.pos: p for p in runner.poledata.get(MAIN, [])}
     sub_key = sub_rail(runner)
+    max_gap = settings['max_track_gap']
     for pos in plan.positions:
-        rails = plan.rails[pos]
+        # 같은 위치라 합친 선로도 지지점을 둔다 (단면은 대표 선로로 구성, 브래킷 지지점은 대표와 같음)
+        rails = {**station_rails(runner, pos, max_gap, merge=False), **plan.rails[pos]}
         xs = list(rails.values())
         middle = (min(xs) + max(xs)) / 2
         for key, x in rails.items():
@@ -274,6 +335,18 @@ def set_station_rules(runner, uid, pairing, single, alignment_for, feeder=None):
     if feeder is not None:
         rng.feeder = feeder
     return rng, assign_station_mounts(runner, rng, alignment_for)
+
+
+def station_link_rule(runner, track):
+    """다선 선로(railN) 지지점은 같은 정거장 범위 안에서만 잇는다 — 한 선로가 두 정거장에 걸쳐 그려져도
+    정거장 사이(빔이 없는 구간)를 건너는 전선을 만들지 않는다. 본선·상선은 None (제한 없음)"""
+    if parse_rail_track(track) is None:
+        return None
+    ranges = [(r.positions[0], r.positions[-1]) for r in station_ranges(runner) if r.positions]
+
+    def same_station(pole, next_pole):
+        return any(a <= pole.pos <= b and a <= next_pole.pos <= b for a, b in ranges)
+    return same_station
 
 
 def remove_station(runner, uid, alignment_for):

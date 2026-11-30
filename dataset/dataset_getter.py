@@ -222,6 +222,13 @@ class DatasetGetter:
         'bracket_pairing': 'nearest',
         # 짝이 남는 선로: 'hanger'(자기 하수강) / 'column'(기둥 옆 선로는 기둥에 직접)
         'single_track_support': 'hanger',
+        # 정거장 자동 판정: 이어진 빔 측점이 이 개수 미만이면 건넘선 같은 짧은 선로로 보고 정거장으로 잡지 않음
+        'auto_min_positions': 3,
+        # 정거장 자동 판정: 조건이 안 되는 전주가 이 개수 이하로 끼어 있으면 앞뒤를 한 정거장으로
+        'auto_merge_gap': 1,
+        # 정거장 단면에 넣는 선로: 본선에서 이웃 선로 간격이 이 거리(m) 이하로 이어지는 선로만
+        # (rail_info 의 멀리 떨어진 다른 노선 레일 제외. 섬식 승강장 사이 선로간격도 들어가게)
+        'max_track_gap': 15.0,
         # 급전선(AF)·보호선(FPW) — 참고도면 KR DR E-03080 "B" 절연보호방식: 빔 위 전주대용물에 AF, 바깥 기둥에 FPW.
         # mode 'single': 본선·상선 빔 지지점마다 원래 전주 쪽(선로 중심 ± offset)에 전주대용물-1선용 (frame)
         #      'double': 본선·상선이 같은 빔에 있으면 두 선로 가운데에 전주대용물-2선용 하나 (frame_double),
@@ -266,6 +273,10 @@ class DatasetGetter:
             'single_track_support': str(over.get('single_track_support',
                                                  data.get('single_track_support', base['single_track_support']))),
             'feeder': {**base['feeder'], **(data.get('feeder') or {})},
+            'max_track_gap': float(over.get('max_track_gap', data.get('max_track_gap', base['max_track_gap']))),
+            'auto_merge_gap': int(over.get('auto_merge_gap', data.get('auto_merge_gap', base['auto_merge_gap']))),
+            'auto_min_positions': int(over.get('auto_min_positions',
+                                               data.get('auto_min_positions', base['auto_min_positions']))),
         }
         feeder = value['feeder']
         frame = feeder['frame']

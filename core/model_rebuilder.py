@@ -110,9 +110,10 @@ def rebuild(runner):
     # 1) 선형 값(좌표·계획고·곡선·구배)을 측점에서 다시 계산하고, 인접 전주를 이음 (next_* 는 이은 전주에서 계산).
     #    레일 단절 구간은 잇지 않음
     from core.pole.pole_geometry import place_track
+    from core.station.station_edit import station_link_rule
     for track, poles in runner.poledata.items():
         place_track(runner, track, alignment_for(runner, track))
-        PoleUpdator.update_all(poles, alignment_for(runner, track))
+        PoleUpdator.update_all(poles, alignment_for(runner, track), station_link_rule(runner, track))
 
     # 1-1) 정거장 단면(기둥·빔): 빔 지지 전주 위치에서 다시 구성
     from core.station.station_edit import build_portals

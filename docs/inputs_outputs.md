@@ -47,7 +47,7 @@ BVE `.freeobj(N)` 인덱스 ↔ 오브젝트 이름·경로 (`xref_module/index_
 | `wire.offset` / `system_height` | 전차선 높이(CW), AF·FPW 위치(x, y), 구조물별 가고 |
 | `airjoint` / `airsection` | `offset`(F형·AJ형/AS형 시점·중간·끝 x, y), `bracket_height` |
 | `airjoint.double_pole` | 복주 `spacing`(m), `feeder`(both/front). 실행 설정 입력이 우선 |
-| `station` | 정거장구간: `gauge`(3.5), `mast`(type·spec·length = 강관주·P12·9m), `middle_pole_min_spacing`(6), `beam`(형식별 `max_length`·`max_length_with_hanger`), `bracket_gauge`(2.1), `bracket`(I/O), `hanger`, `custom_index_start`(3000), `custom_object_dir`, `pipe_diameter`(강관주 규격 → 지름), `beam_family`(truss/pipe), `pipe_beam`(강관빔 종별표), `bracket_pairing`(nearest/left), `single_track_support`(hanger/column) — 브래킷 설치 규칙 기본값, `feeder`(빔 위 전주대용물 `mode` single/double, `frame`·`frame_double` 빔 형식별, `offset`·`frame_base`·`af_height`·`af_height_double`·`af_spacing`) |
+| `station` | 정거장구간: `gauge`(3.5), `mast`(type·spec·length = 강관주·P12·9m), `middle_pole_min_spacing`(6), `beam`(형식별 `max_length`·`max_length_with_hanger`), `bracket_gauge`(2.1), `bracket`(I/O), `hanger`, `custom_index_start`(3000), `custom_object_dir`, `pipe_diameter`(강관주 규격 → 지름), `beam_family`(truss/pipe), `pipe_beam`(강관빔 종별표), `bracket_pairing`(nearest/left), `single_track_support`(hanger/column) — 브래킷 설치 규칙 기본값, `max_track_gap`(15, 정거장 선로로 볼 이웃 선로 간격), `auto_min_positions`(3)·`auto_merge_gap`(1) — 자동 판정, `feeder`(빔 위 전주대용물 `mode` single/double, `frame`·`frame_double` 빔 형식별, `offset`·`frame_base`·`af_height`·`af_height_double`·`af_spacing`) |
 | spandata xlsx | 시트 `토공전차선`·`터널전차선`·`무효용조가선`·`무효용전차선`·`급전선`·`보호선`, 열 `이름·전선종류·길이·인덱스·가고` — 경간 길이 → 전선 오브젝트 |
 
 데이터셋 편집기(`core/dataset_edit.py`)의 검사가 필수 키·타입·경간표를 확인한다.
