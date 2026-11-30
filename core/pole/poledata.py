@@ -51,6 +51,8 @@ class PoleDATA:
     uid: str = field(default_factory=new_pole_uid)
     # 복주 에어조인트의 두 번째 전주 (없으면 None)
     twin: TwinPole | None = None
+    # 지지 방식: 'mast'(기둥에 브래킷) / 'beam'(정거장 빔에 하수강·브래킷 — core/station)
+    support: str = 'mast'
 
     @property
     def station_offsets(self):

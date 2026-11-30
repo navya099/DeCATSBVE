@@ -76,23 +76,32 @@ class PlotPoleMap(tk.Frame):
             return False
         return True
 
-    def show_preview(self):
-        if not self._require_selection('전주 미리보기'):
-            return
+    def _build_preview(self):
+        """선택한 측점의 미리보기 오브젝트 (선택 전주와 같은 측점의 모든 트랙 + 정거장이면 기둥·빔). 반환: 누락 목록.
+        트랙은 실제 레일 위치(본선 기준 x)에 놓는다 — 이전: 본선 0, 그 밖은 모두 선로중심간격 위치"""
+        from core.station.portal import track_offset
         self.viewer.objects.clear()
         missing_all = []
-        # 오프셋 적용
-        if self.runner.track_direction['main'] == -1:
-            direction = 1
-        else:
-            direction = -1
-
-        for i, lis in enumerate(self.selected_epoles):
-            result = self.service.build(lis.pole, i, self.runner.track_distance, direction, mode=self.runner.track_mode,
-                                            idxlib=self.runner.idxlib)
+        direction = 1 if self.runner.track_direction['main'] == -1 else -1
+        for epole in self.selected_epoles:
+            pole = epole.pole
+            offset = track_offset(self.runner, pole.track, pole.pos)
+            result = self.service.build(pole, 0 if pole.track == 'main' else 1, self.runner.track_distance, direction,
+                                        mode=self.runner.track_mode, idxlib=self.runner.idxlib, offset_x=offset)
             for obj in result.objects:
                 self.viewer.add_object(obj)
             missing_all.extend(result.missing)
+        positions = {e.pole.pos for e in self.selected_epoles if getattr(e.pole, 'support', 'mast') == 'beam'}
+        for portal in getattr(self.runner, 'station_portals', None) or []:
+            if portal.pos in positions:
+                result = self.service.build_portal(portal, idxlib=self.runner.idxlib)
+                for obj in result.objects:
+                    self.viewer.add_object(obj)
+                missing_all.extend(result.missing)
+        return missing_all
+
+    @staticmethod
+    def _warn_missing(missing_all):
         if missing_all:
             messagebox.showwarning(
                 '일부 파일 누락',
@@ -100,6 +109,11 @@ class PlotPoleMap(tk.Frame):
                 + (f'\n… 외 {len(missing_all) - 15}건' if len(missing_all) > 15 else '')
                 + "\n\n(BVE Object 폴더는 '유틸리티 > BVE Object 폴더 지정'에서 바꿀 수 있습니다)"
             )
+
+    def show_preview(self):
+        if not self._require_selection('전주 미리보기'):
+            return
+        self._warn_missing(self._build_preview())
         self.viewer.draw()
         self._pump_preview()
 
@@ -134,27 +148,7 @@ class PlotPoleMap(tk.Frame):
         if not filename:
             return
         try:
-            self.viewer.objects.clear()
-            missing_all = []
-            # 오프셋 적용
-            if self.runner.track_direction['main'] == -1:
-                direction = 1
-            else:
-                direction = -1
-
-            for i, lis in enumerate(self.selected_epoles):
-                result = self.service.build(lis.pole, i, self.runner.track_distance, direction, mode=self.runner.track_mode,
-                                            idxlib=self.runner.idxlib)
-                for obj in result.objects:
-                    self.viewer.add_object(obj)
-                missing_all.extend(result.missing)
-            if missing_all:
-                messagebox.showwarning(
-                    '일부 파일 누락',
-                    '다음 파일을 찾을 수 없습니다:\n\n' + '\n'.join(missing_all[:15])
-                    + (f'\n… 외 {len(missing_all) - 15}건' if len(missing_all) > 15 else '')
-                    + "\n\n(BVE Object 폴더는 '유틸리티 > BVE Object 폴더 지정'에서 바꿀 수 있습니다)"
-                )
+            self._warn_missing(self._build_preview())
         except Exception as e:
             messagebox.showwarning(
                 '예외 발생',
@@ -276,6 +270,9 @@ class PlotPoleMap(tk.Frame):
         # ax.clear() 로 기존 강조 표시가 지워졌으므로 새로 만든다
         self.selected_pole_scatter = None
         self.selected_pole_text = None
+        if self.selected_pole is not None and not any(
+                p is self.selected_pole for poles in (self.runner.poledata or {}).values() for p in poles):
+            self.selected_pole = self.selected_epole = None   # 삭제된 전주 (예: 정거장 삭제로 없어진 선로 지지점)
         if self.selected_pole is not None:
             self.highlight_pole(self.selected_pole.pos, getattr(self.selected_epole, 'which', None),
                                 pole=self.selected_pole)

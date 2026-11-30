@@ -1,0 +1,48 @@
+"""정거장 빔에 다는 선로별 지지 (하수강 + 가동브래킷) — 전주(PoleDATA, support='beam') 구성품 생성
+
+일반개소와 같은 규칙(직선 편위 ±0.2, 곡선 당김금구)으로 브래킷·금구를 만든 뒤 브래킷 오브젝트만 정거장용
+(데이터셋 station.bracket, 기본 G2.1-I/O)으로 바꾸고, 기둥 대신 빔에 매다는 하수강(station.hanger)을 둔다.
+건식게이지 = 선로 중심 → 하수강 거리 (station.bracket_gauge, 기본 2.1m). 급전선설비는 빔 쪽이라 만들지 않는다.
+하수강은 원점 중심 모델(H하수강)을 건식게이지 위치에 놓는다. 처음에는 첫 빔 형식(트러스빔)의 하수강이고,
+rebuild 의 단면 구성(build_portals)이 그 선로를 지지하는 빔 형식에 맞춰 바꾼다 (set_hanger_for_beam).
+"""
+from core.mast.mastdata import Mast
+from core.pole.curve_section_processor import CurveSectionProcessor
+from core.pole.straight_section_processor import StraightSectionProcessor
+from enums.component_role import ComponentRole
+
+
+class StationSectionProcessor:
+    @staticmethod
+    def process(pole, dataprocessor, idxlib):
+        settings = dataprocessor.get_station_settings()
+        flip = pole.side == 1
+        rotation = 180 if flip else 0
+        if pole.radius == 0:
+            StraightSectionProcessor.process(pole, dataprocessor, idxlib, rotation, stagger_flip=flip)
+        else:
+            CurveSectionProcessor.process(pole, dataprocessor, idxlib, rotation)
+        for bracket in pole.brackets:
+            kind = bracket.bracket_type if bracket.bracket_type in settings['bracket'] else pole.base_type
+            index = settings['bracket'].get(kind)
+            if index is not None:
+                bracket.index = index
+                bracket.bracket_name = idxlib.get_name(index) if idxlib is not None else ''
+        hanger = settings['hanger'][settings['beam'][0]['type']]
+        pole.mast = Mast(name=idxlib.get_name(hanger) if idxlib is not None else '', index=hanger,
+                         offset=(pole.gauge, 0), rotation=rotation, base=None,
+                         accessories=[], role=ComponentRole.HANGER, spec='빔하수강')
+
+
+def set_hanger_for_beam(pole, beam_type, settings, idxlib):
+    """빔 형식에 맞는 하수강으로. 자동으로 붙인 하수강(데이터셋 하수강 중 하나)만 바꾼다 — 사용자가 고친 것은 유지"""
+    mast = pole.mast
+    hangers = settings['hanger']
+    if mast is None or mast.index not in hangers.values() or beam_type not in hangers:
+        return False
+    index = hangers[beam_type]
+    if mast.index == index:
+        return False
+    mast.index = index
+    mast.name = idxlib.get_name(index) if idxlib is not None else ''
+    return True

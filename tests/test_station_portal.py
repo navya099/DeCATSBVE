@@ -29,8 +29,14 @@ def test_default_settings():
 
 def test_standard_datasets_have_station():
     from dataset.dataset_manager import load_dataset
+    hanger = {'트러스빔': 1318, '트러스라멘빔': 748}
+    expected = {150: ({'I': 1250, 'O': 1251}, hanger), 250: ({'I': 645, 'O': 646}, hanger),
+                350: ({'I': 645, 'O': 646}, hanger)}
     for speed in (150, 250, 350):
-        assert DatasetGetter(load_dataset(speed, False, None, None)).get_station_settings() == SETTINGS
+        s = DatasetGetter(load_dataset(speed, False, None, None)).get_station_settings()
+        assert {k: s[k] for k in ('gauge', 'mast', 'middle_pole_min_spacing', 'beam', 'bracket_gauge')} == \
+            {k: SETTINGS[k] for k in ('gauge', 'mast', 'middle_pole_min_spacing', 'beam', 'bracket_gauge')}
+        assert (s['bracket'], s['hanger']) == expected[speed]
 
 
 def test_overrides_and_validation():
@@ -41,6 +47,11 @@ def test_overrides_and_validation():
     assert s['middle_pole_min_spacing'] == 7.0
     with pytest.raises(ValueError):
         DatasetGetter({'station': {'gauge': 0}}).get_station_settings()
+    # 하수강 인덱스 하나(구버전 형식)면 모든 빔 형식에 같은 하수강, 빔 형식이 빠지면 오류
+    assert DatasetGetter({'station': {'hanger': 652}}).get_station_settings()['hanger'] == \
+        {'트러스빔': 652, '트러스라멘빔': 652}
+    with pytest.raises(ValueError):
+        DatasetGetter({'station': {'hanger': {'트러스빔': 1318}}}).get_station_settings()
     with pytest.raises(ValueError):
         DatasetGetter({'station': {'beam': [{'type': 'a', 'max_length': 30}, {'type': 'b', 'max_length': 20}]}}) \
             .get_station_settings()
@@ -116,3 +127,14 @@ def test_same_position_rails_merged():
     assert p.merged == {0: [1], 11: [12]}
     assert [round(c.x, 2) for c in p.columns] == [-14.9, -5.7, 3.5]
     assert [b.rails for b in p.beams] == [[11], [0]]
+
+
+def test_preview_portal_columns_and_placeholder_beams():
+    """미리보기: 기둥은 라이브러리 오브젝트, 길이별 빔 메시가 없으면 길이만큼 임시 상자"""
+    from xref_module.preview.preview_sevice import PreviewService, beam_box_lines
+    portal = compose_portal(0.0, {12: -10.5, 0: 0.0, 1: 4.4}, SETTINGS)
+    result = PreviewService().build_portal(portal)
+    assert result.missing == []
+    assert len(result.objects) == len(portal.columns) + len(portal.beams)
+    xs = [float(line.split(',')[1]) for line in beam_box_lines(8.75) if line.startswith('AddVertex')]
+    assert min(xs) == 0 and max(xs) == 8.75

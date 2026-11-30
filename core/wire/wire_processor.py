@@ -3,6 +3,7 @@ from core.wire.common_processor import CommonWireProcessor
 from core.wire.extra_wire.extra_wire_processor import ExtraWireProcessor
 from core.wire.fpw_wire.fpw_processor import FPWWireProcessor
 from core.wire.section_handler import WireSectionHandler
+from core.tracks import parse_rail_track
 from core.wire.wire_data import WireData
 from utils.math_util import change_permile_to_degree
 
@@ -38,6 +39,10 @@ class WireProcessor:
                     # 본선/에어조인트 구간 전차선 처리
                     wirehandler.run(pole, next_pole, wire, pitch_angle)
 
+                    if parse_rail_track(track_name) is not None:
+                        # 정거장 다선 선로(railN): 급전선·보호선은 본선·상선에만
+                        wires.append(wire)
+                        continue
                     # AF
                     wire.add_wire(self.afp.process(pole, self.polyline_by_track[track_name], pitch_angle))
                     # FPW

@@ -25,6 +25,22 @@ STRUCTURE_OBJECTS = {
 }
 
 
+# 빔 오브젝트 파일이 아직 없을 때(길이별 메시 생성 전) 그리는 임시 상자: 아래·위 높이, 두께의 절반 (m).
+# 표시용일 뿐 출력에는 쓰지 않는다 — 메시 생성기가 생기면 실제 빔 파일을 찾아 그린다.
+BEAM_PLACEHOLDER = (7.36, 7.96, 0.138)
+
+
+def beam_box_lines(length, bottom=BEAM_PLACEHOLDER[0], top=BEAM_PLACEHOLDER[1], half=BEAM_PLACEHOLDER[2]):
+    """x 0 ~ length 상자 (BVE CSV 오브젝트 줄)"""
+    v = [(0, bottom, -half), (length, bottom, -half), (length, top, -half), (0, top, -half),
+         (0, bottom, half), (length, bottom, half), (length, top, half), (0, top, half)]
+    lines = ['CreateMeshBuilder,']
+    lines += [f'AddVertex, {x}, {y}, {z},' for x, y, z in v]
+    for a, b, c, d in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (3, 2, 6, 7)):
+        lines += [f'AddFace, {a}, {b}, {c},', f'AddFace, {a}, {c}, {d},']
+    return lines
+
+
 class PreviewService:
     def __init__(self, idxlib=None):
         self.idxlib = idxlib          # 인덱스 → 경로 (정확한 오브젝트 파일, 같은 이름 파일이 여러 폴더에 있을 때)
@@ -90,16 +106,20 @@ class PreviewService:
             if acc:
                 self._component(items, missing, acc, acc.name, PreviewCategory.POLE, pivot, dy)
 
-    def build(self, pole, trackidx, distnace=4.3, direction=1, mode='single', idxlib=None):
+    def build(self, pole, trackidx, distnace=4.3, direction=1, mode='single', idxlib=None, offset_x=None):
         """전주 하나의 미리보기 오브젝트 (기둥·기초·밴드, 브래킷·피팅, 레일·건축한계·중심선, 설비, 노반).
-        복주 에어조인트는 앞 전주(측점 − 간격/2)와 뒤 전주(측점 + 간격/2)를 진행 방향으로 떼어 놓는다."""
+        복주 에어조인트는 앞 전주(측점 − 간격/2)와 뒤 전주(측점 + 간격/2)를 진행 방향으로 떼어 놓는다.
+        offset_x: 이 트랙의 본선 기준 x (우측 +). 주면 그 위치에, 없으면 본선 0 / 그 밖 선로중심간격 × 방향"""
         if idxlib is not None:
             self.idxlib = idxlib
         items = []
         missing = []
         if not pole:
             return PreviewBuildResult(objects=[], missing=["pole이 None입니다"])
-        pivot = Vector3(0, 0, 0) if trackidx == 0 else Vector3(distnace * direction, 0, 0)
+        if offset_x is not None:
+            pivot = Vector3(offset_x, 0, 0)
+        else:
+            pivot = Vector3(0, 0, 0) if trackidx == 0 else Vector3(distnace * direction, 0, 0)
         twin = getattr(pole, 'twin', None)
         front_dy, rear_dy = pole.station_offsets if twin is not None else (0.0, None)
 
@@ -154,4 +174,37 @@ class PreviewService:
         # 최종 조립
         objects = PreviewAssembler.load_items(items, failed=missing)
         return PreviewBuildResult(objects=objects, missing=missing)
+
+    def build_portal(self, portal, idxlib=None):
+        """정거장 단면: 기둥(라이브러리 오브젝트)·빔(오브젝트가 없으면 길이만큼 임시 상자). x 는 본선 기준"""
+        from bve.station_csv import beam_name, column_name
+        if idxlib is not None:
+            self.idxlib = idxlib
+        items, missing = [], []
+        origin = Vector3(0, 0, 0)
+        for column in portal.columns:
+            name = column_name(column)
+            path = self.find(name, self._library_index(name))
+            if path is None:
+                self._missing(missing, name)
+                continue
+            items.append(PreviewItem(path=path, category=PreviewCategory.POLE,
+                                     transform=Transform(x=column.x, y=0, z=0, rotation=0, pivot=origin)))
+        for beam in portal.beams:
+            name = beam_name(beam)
+            path = self.find(name, self._library_index(name))
+            transform = Transform(x=beam.x, y=0, z=0, rotation=0, pivot=origin)
+            if path is not None:
+                items.append(PreviewItem(path=path, transform=transform, category=PreviewCategory.POLE))
+            else:   # 길이별 빔 메시가 아직 없음 → 임시 상자
+                items.append(PreviewItem(path=f'<{name}>', transform=transform, category=PreviewCategory.POLE,
+                                         lines=beam_box_lines(beam.length)))
+        objects = PreviewAssembler.load_items(items, failed=missing)
+        return PreviewBuildResult(objects=objects, missing=missing)
+
+    def _library_index(self, name):
+        try:
+            return self.idxlib.get_index(name) if self.idxlib is not None else None
+        except Exception:  # noqa: BLE001 - 라이브러리 형식과 무관하게 없는 것으로
+            return None
 
