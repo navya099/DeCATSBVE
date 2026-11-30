@@ -12,6 +12,7 @@ class ComponentRole(_StrEnum):
     # 기둥
     MAST = '기둥'
     HANGER = '하수강'                    # 터널 하수강(기둥 대신 / 브래킷을 다는 H형강)
+    BEAM = '빔'                          # 정거장 빔 (spec 트러스빔/트러스라멘빔)
     FOUNDATION = '기초'
     BAND_BRACKET = '가동브래킷용밴드'
     BAND_ARM = '완철용밴드'

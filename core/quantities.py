@@ -14,7 +14,7 @@ from enums.component_role import ComponentRole, iter_components
 from core.tracks import track_label
 
 CATEGORY = {
-    ComponentRole.MAST: '전주', ComponentRole.HANGER: '전주', ComponentRole.FOUNDATION: '전주',
+    ComponentRole.MAST: '전주', ComponentRole.HANGER: '전주', ComponentRole.FOUNDATION: '전주', ComponentRole.BEAM: '전주',
     ComponentRole.BAND_BRACKET: '전주', ComponentRole.BAND_ARM: '전주', ComponentRole.BAND: '전주',
     ComponentRole.BRACKET: '브래킷', ComponentRole.BRACKET_F: '브래킷', ComponentRole.BRACKET_AJ: '브래킷',
     ComponentRole.FIT_CW: '금구', ComponentRole.FIT_MW: '금구', ComponentRole.FIT_STEADY: '금구',

@@ -43,6 +43,7 @@ ruff check --select F,E9 .                                # 미사용 import·�
 | 자동 배치 실행 | `core/runner.py` (`AutoRunner.run`), 전주 생성 `core/pole/pole_processor.py` |
 | 재계산 단일 진입점 | `core/model_rebuilder.py` (`rebuild`, `normalize`) |
 | 트랙 키·이름·BVE 레일 인덱스 | `core/tracks.py` (`main`/`sub`/`railN`) |
+| 정거장구간 (빔·기둥 단면) | `core/station/` (진행 중, `docs/station_plan.md`) |
 | 경간 길이 규칙 | `utils/comom_util.py` (`get_max_span_at`, `get_span_from`) |
 | 구간 종류 등록표 | `core/section_edit.py` (`SECTION_KINDS`, `register_kind`) |
 | 에어조인트·에어섹션 브래킷 / 전선 | `core/bracket/section_bracket_builder.py`, `core/wire/section_wire_base.py` |

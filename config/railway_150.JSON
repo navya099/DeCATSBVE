@@ -280,5 +280,25 @@
       }
     },
     "bracket_height": 0.37
+  },
+  "station": {
+    "gauge": 3.5,
+    "mast": {
+      "type": "강관주",
+      "spec": "P12",
+      "length": 9.0
+    },
+    "middle_pole_min_spacing": 6.0,
+    "beam": [
+      {
+        "type": "트러스빔",
+        "max_length": 22.0,
+        "max_length_with_hanger": 18.0
+      },
+      {
+        "type": "트러스라멘빔",
+        "max_length": 38.0
+      }
+    ]
   }
 }
