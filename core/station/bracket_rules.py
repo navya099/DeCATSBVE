@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 PAIRING_RULES = {'nearest': '선로간격이 가까운 쌍부터', 'left': '왼쪽부터 둘씩'}
 SINGLE_RULES = {'hanger': '하수강으로 지지', 'column': '기둥에 직접'}
+FEEDER_MODES = {'single': '선로마다 1선용', 'double': '본선·상선 2선용 하나'}
 DEFAULT_PAIRING = 'nearest'
 DEFAULT_SINGLE = 'hanger'
 GAUGE_WARNING = 0.3     # 짝 선로간격의 절반이 정거장 브래킷 기준(bracket_gauge)과 이만큼 넘게 다르면 알림 (m)
@@ -35,6 +36,11 @@ def check_rules(pairing, single):
         raise ValueError(f'브래킷 짝짓기 규칙은 {", ".join(PAIRING_RULES)} 중 하나: {pairing}')
     if single not in SINGLE_RULES:
         raise ValueError(f'남는 선로 규칙은 {", ".join(SINGLE_RULES)} 중 하나: {single}')
+
+
+def check_feeder_mode(mode):
+    if mode not in FEEDER_MODES:
+        raise ValueError(f'급전선 전주대용물 방식은 {", ".join(FEEDER_MODES)} 중 하나: {mode}')
 
 
 def pair_tracks(xs, pairing):
