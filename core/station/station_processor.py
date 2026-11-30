@@ -5,6 +5,10 @@
 건식게이지 = 선로 중심 → 하수강 거리 (station.bracket_gauge, 기본 2.1m). 급전선설비는 빔 쪽이라 만들지 않는다.
 하수강은 원점 중심 모델(H하수강)을 건식게이지 위치에 놓는다. 처음에는 첫 빔 형식(트러스빔)의 하수강이고,
 rebuild 의 단면 구성(build_portals)이 그 선로를 지지하는 빔 형식에 맞춰 바꾼다 (set_hanger_for_beam).
+
+브래킷 설치 규칙(core/station/bracket_rules.py)에 따라 PoleDATA.beam_mount 가
+    'hanger' 위와 같음 / 'shared' 짝 선로의 하수강에 정거장 브래킷만 (하수강 없음) /
+    'column' 정거장 기둥에 일반개소 브래킷 (기둥은 단면 출력이 내므로 없음)
 """
 from core.mast.mastdata import Mast
 from core.pole.curve_section_processor import CurveSectionProcessor
@@ -22,12 +26,19 @@ class StationSectionProcessor:
             StraightSectionProcessor.process(pole, dataprocessor, idxlib, rotation, stagger_flip=flip)
         else:
             CurveSectionProcessor.process(pole, dataprocessor, idxlib, rotation)
+        mount = getattr(pole, 'beam_mount', 'hanger')
+        if mount == 'column':
+            pole.mast = None
+            return
         for bracket in pole.brackets:
             kind = bracket.bracket_type if bracket.bracket_type in settings['bracket'] else pole.base_type
             index = settings['bracket'].get(kind)
             if index is not None:
                 bracket.index = index
                 bracket.bracket_name = idxlib.get_name(index) if idxlib is not None else ''
+        if mount == 'shared':
+            pole.mast = None
+            return
         hanger = settings['hanger'][settings['beam'][0]['type']]
         pole.mast = Mast(name=idxlib.get_name(hanger) if idxlib is not None else '', index=hanger,
                          offset=(pole.gauge, 0), rotation=rotation, base=None,

@@ -217,6 +217,11 @@ class DatasetGetter:
         'custom_object_dir': 'DeCATSBVE\\정거장',
         # 강관주 규격 → 지름 (m, KS 강관 바깥지름). 길이별 강관주 메시 생성에 사용
         'pipe_diameter': {'P10': 0.2674, 'P12': 0.3185, 'P14': 0.3556, 'P16': 0.4064, 'P18': 0.4572, 'P20': 0.508},
+        # 브래킷 설치 규칙 기본값 (정거장 편집기에서 범위마다 바꿈, core/station/bracket_rules.py)
+        # 짝짓기: 'nearest'(선로간격이 가까운 쌍부터) / 'left'(왼쪽부터 둘씩)
+        'bracket_pairing': 'nearest',
+        # 짝이 남는 선로: 'hanger'(자기 하수강) / 'column'(기둥 옆 선로는 기둥에 직접)
+        'single_track_support': 'hanger',
     }
     station_overrides = None   # {'gauge': .., 'mast': {...}, 'middle_pole_min_spacing': ..} 실행 설정 입력
 
@@ -241,7 +246,12 @@ class DatasetGetter:
             'pipe_beam': [dict(r) for r in (data.get('pipe_beam') or base['pipe_beam'])],
             'pipe_diameter': {k: float(v) for k, v in
                               {**base['pipe_diameter'], **(data.get('pipe_diameter') or {})}.items()},
+            'bracket_pairing': str(over.get('bracket_pairing', data.get('bracket_pairing', base['bracket_pairing']))),
+            'single_track_support': str(over.get('single_track_support',
+                                                 data.get('single_track_support', base['single_track_support']))),
         }
+        from core.station.bracket_rules import check_rules
+        check_rules(value['bracket_pairing'], value['single_track_support'])
         if value['bracket_gauge'] <= 0:
             raise ValueError(f"station.bracket_gauge 는 0 보다 커야 합니다: {value['bracket_gauge']}")
         if set(value['bracket']) != {'I', 'O'}:

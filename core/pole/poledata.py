@@ -53,6 +53,9 @@ class PoleDATA:
     twin: TwinPole | None = None
     # 지지 방식: 'mast'(기둥에 브래킷) / 'beam'(정거장 빔에 하수강·브래킷 — core/station)
     support: str = 'mast'
+    # 빔 지지일 때 브래킷을 다는 곳: 'hanger'(이 지지점이 하수강을 냄) / 'shared'(짝 선로의 하수강) /
+    # 'column'(정거장 기둥에 직접) — core/station/bracket_rules.py
+    beam_mount: str = 'hanger'
 
     @property
     def station_offsets(self):

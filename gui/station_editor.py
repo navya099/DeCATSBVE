@@ -1,9 +1,12 @@
-"""정거장 편집기 — 정거장 범위(수동) 추가·삭제. 코어 함수(core/station/station_edit.py) → rebuild → MODEL_CHANGED"""
+"""정거장 편집기 — 정거장 범위(수동) 추가·삭제, 브래킷 설치 규칙.
+코어 함수(core/station/station_edit.py) → rebuild → MODEL_CHANGED"""
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from core.model_rebuilder import alignment_for, rebuild
-from core.station.station_edit import apply_station, plan_station, remove_station, station_ranges
+from core.station.bracket_rules import PAIRING_RULES, SINGLE_RULES
+from core.station.station_edit import (apply_station, plan_station, remove_station, set_station_rules,
+                                       station_ranges)
 from event.events import MODEL_CHANGED
 
 
@@ -13,7 +16,7 @@ class StationEditor(tk.Toplevel):
         self.runner = runner
         self.event = event
         self.title('정거장 편집')
-        self.geometry('760x520')
+        self.geometry('820x580')
         if self.event:
             self.event.bind(MODEL_CHANGED, self.on_model_changed)
 
@@ -28,13 +31,32 @@ class StationEditor(tk.Toplevel):
         ttk.Button(form, text='미리보기', command=self.preview).pack(side='left', padx=6)
         ttk.Button(form, text='추가', command=self.add).pack(side='left')
 
+        # 브래킷 설치 규칙 (현장마다 달라 옵션 — core/station/bracket_rules.py). 기본값은 데이터셋
+        rules = ttk.LabelFrame(self, text='브래킷 설치 규칙 (추가할 때 적용, 선택한 정거장에 다시 적용 가능)')
+        rules.pack(fill='x', padx=8, pady=(0, 6))
+        try:
+            settings = runner.dataprocessor.get_station_settings()
+            default_pairing, default_single = settings['bracket_pairing'], settings['single_track_support']
+        except Exception:  # noqa: BLE001 - 데이터셋 오류는 적용할 때 알린다
+            default_pairing, default_single = 'nearest', 'hanger'
+        self.pairing_var = tk.StringVar(value=PAIRING_RULES[default_pairing])
+        self.single_var = tk.StringVar(value=SINGLE_RULES[default_single])
+        ttk.Label(rules, text='하수강 짝짓기').pack(side='left', padx=4)
+        ttk.Combobox(rules, textvariable=self.pairing_var, values=list(PAIRING_RULES.values()),
+                     state='readonly', width=22).pack(side='left')
+        ttk.Label(rules, text='짝이 남는 선로').pack(side='left', padx=(12, 4))
+        ttk.Combobox(rules, textvariable=self.single_var, values=list(SINGLE_RULES.values()),
+                     state='readonly', width=16).pack(side='left')
+        ttk.Button(rules, text='선택한 정거장에 적용', command=self.apply_rules).pack(side='left', padx=8)
+
         self.preview_text = tk.Text(self, height=12, wrap='none')
         self.preview_text.pack(fill='both', expand=True, padx=8)
 
         box = ttk.LabelFrame(self, text='정거장 범위')
         box.pack(fill='both', expand=True, padx=8, pady=6)
-        self.tree = ttk.Treeview(box, columns=('범위', '빔 측점', '첫 빔', '마지막 빔'), show='headings', height=5)
-        for col, width in (('범위', 200), ('빔 측점', 80), ('첫 빔', 100), ('마지막 빔', 100)):
+        self.tree = ttk.Treeview(box, columns=('범위', '빔 측점', '첫 빔', '마지막 빔', '브래킷 규칙'),
+                                 show='headings', height=5)
+        for col, width in (('범위', 180), ('빔 측점', 60), ('첫 빔', 80), ('마지막 빔', 80), ('브래킷 규칙', 260)):
             self.tree.heading(col, text=col)
             self.tree.column(col, width=width, anchor='center')
         self.tree.pack(fill='both', expand=True)
@@ -49,7 +71,8 @@ class StationEditor(tk.Toplevel):
         for rng in station_ranges(self.runner):
             first = rng.positions[0] if rng.positions else ''
             last = rng.positions[-1] if rng.positions else ''
-            self.tree.insert('', 'end', iid=rng.uid, values=(rng.label, len(rng.positions), first, last))
+            self.tree.insert('', 'end', iid=rng.uid, values=(rng.label, len(rng.positions), first, last,
+                                                             rng.rules_label))
 
     def on_model_changed(self):
         if self.winfo_exists():
@@ -61,9 +84,15 @@ class StationEditor(tk.Toplevel):
         except ValueError:
             raise ValueError('시작·끝 측점을 숫자로 입력하세요.')
 
+    def _rules(self):
+        """콤보 선택 → (pairing, single) 키"""
+        pairing = next(k for k, v in PAIRING_RULES.items() if v == self.pairing_var.get())
+        single = next(k for k, v in SINGLE_RULES.items() if v == self.single_var.get())
+        return pairing, single
+
     def _plan(self):
         start, end = self._range()
-        return plan_station(self.runner, start, end)
+        return plan_station(self.runner, start, end, *self._rules())
 
     def show_plan(self, plan):
         self.preview_text.delete('1.0', 'end')
@@ -72,7 +101,10 @@ class StationEditor(tk.Toplevel):
         for pos in plan.positions:
             rails = ', '.join(f'{k}({x:+.2f})' for k, x in sorted(plan.rails[pos].items(), key=lambda kv: kv[1]))
             lines.append(f'  {pos}m  레일 {rails}')
+            if plan.mounts.get(pos):
+                lines.append(f'          브래킷 {plan.mounts[pos]}')
         lines += [f'⚠ {m}' for m in plan.problems]
+        lines += [f'ℹ {m}' for m in plan.notes]
         self.preview_text.insert('1.0', '\n'.join(lines))
 
     # ── 동작 ─────────────────────────────────────
@@ -94,6 +126,17 @@ class StationEditor(tk.Toplevel):
             return
         rng = apply_station(self.runner, plan, alignment_for)
         self._commit(f'{rng.label} 추가: 빔 측점 {len(rng.positions)}개')
+
+    def apply_rules(self):
+        selected = self.tree.selection()
+        if not selected:
+            messagebox.showinfo('브래킷 설치 규칙', '규칙을 적용할 정거장을 선택하세요.', parent=self)
+            return
+        pairing, single = self._rules()
+        rng, notes = set_station_rules(self.runner, selected[0], pairing, single, alignment_for)
+        self.preview_text.delete('1.0', 'end')
+        self.preview_text.insert('1.0', '\n'.join(f'ℹ {m}' for m in notes))
+        self._commit(f'{rng.label} 브래킷 규칙: {rng.rules_label}')
 
     def remove(self):
         selected = self.tree.selection()
