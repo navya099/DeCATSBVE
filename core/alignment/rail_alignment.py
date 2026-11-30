@@ -92,6 +92,63 @@ def parse_rail_info(filepath, rail_key):
     return points, bool(has_visibility)
 
 
+def parse_all_rails(filepath):
+    """rail_info.txt 의 모든 레일 (한 번에 읽기).
+
+    :return: (rails, has_visibility)
+        rails: {rail_key: {sta: (x, y, z, visible)}}  — 본선(레일 0)이 기록돼 있으면 그것도 포함
+        has_visibility: 파일에 visible 열이 있었는지
+    """
+    rails = {}
+    has_visibility = None
+    with open(filepath, 'r', encoding='utf-8') as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            cols = line.split(',')
+            if has_visibility is None:
+                has_visibility = len(cols) >= 6
+            visible = int(float(cols[5])) == 1 if has_visibility else True
+            key = int(float(cols[1]))
+            rails.setdefault(key, {})[float(cols[0])] = (float(cols[2]), float(cols[3]), float(cols[4]), visible)
+    if not rails:
+        raise ValueError(f"rail_info 에 레일 데이터가 없습니다: {filepath}")
+    return rails, bool(has_visibility)
+
+
+def build_all_rail_alignments(main_alignment, rails, has_visibility=True, start=None, end=None):
+    """레일 키별 RailAlignment (본선 레일 0 제외). start~end 가 주어지면 그 안에서 한 번이라도 그려지는 레일만.
+    그려지지 않는 블록 좌표는 본선 좌표로 채운다 (보간이 끊기지 않게, 이 구간은 쓰지 않음)."""
+    result = {}
+    for key in sorted(rails):
+        if key == 0:
+            continue
+        alignment = build_rail_alignment(main_alignment, rails[key], main_alignment,
+                                         rail_key=key, has_visibility=has_visibility)
+        ranges = visible_ranges(alignment)
+        if start is not None and end is not None and ranges is not None:
+            if not any(a < end and b > start for a, b in ranges):
+                continue
+        result[key] = alignment
+    return result
+
+
+def rail_segments(rail_alignments, skip=()):
+    """배치도용 {레일 키: [((x1, y1), (x2, y2)), ...]} — 레일이 그려지는 블록만 (그 블록 시작점 → 다음 블록 점)"""
+    result = {}
+    for key, al in rail_alignments.items():
+        if key in skip:
+            continue
+        visible = getattr(al, 'visible_blocks', None)
+        points = list(al)
+        segments = [((a[1], a[2]), (b[1], b[2])) for a, b in zip(points, points[1:])
+                    if visible is None or a[0] in visible]
+        if segments:
+            result[key] = segments
+    return result
+
+
 def build_rail_alignment(main_alignment, rail_points, fallback_alignment, rail_key=None, has_visibility=True):
     """본선 측점마다 상선 좌표를 만든다.
 

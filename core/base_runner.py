@@ -4,7 +4,8 @@ import os
 from core.alignment.alignment import BLOCK, Alignment
 from file_io.filemanager import load_structure_data
 from core.tracks import MAIN, SUB, configured_tracks
-from core.alignment.rail_alignment import RailAlignment, parse_rail_info, build_rail_alignment, visible_ranges
+from core.alignment.rail_alignment import (RailAlignment, build_all_rail_alignments, build_rail_alignment,
+                                          parse_all_rails, parse_rail_info, visible_ranges)
 
 class BaseRunner:
     def __init__(self):
@@ -26,6 +27,7 @@ class BaseRunner:
         self.pole_path_main = None
         self.wire_path_main = None
         self.offset_line_with_25 = None
+        self.rail_alignments = {}   # rail_info 모든 레일 {레일 키: RailAlignment} (core/alignment/rail_alignment.py)
         self.pole_positions = None
         self.idxlib = None
         self.airjoint_list = None
@@ -172,9 +174,37 @@ class BaseRunner:
             self.log(f"상선 선형: rail_info 레일 {rail_key}, 표시 구간 {ranges}")
         return alignment
 
+    def _load_rail_alignments(self):
+        """rail_info.txt 의 모든 레일 선형 {레일 키: RailAlignment} (본선 제외, 시점~종점에서 그려지는 레일만).
+        정거장구간(다선 선로)·배치도 표시용. 파일이 없거나 읽지 못하면 빈 사전 (실행은 계속)"""
+        path = getattr(self, 'rail_info_file_path', None)
+        if not path or not os.path.isfile(path):
+            return {}
+        try:
+            rails, has_visibility = parse_all_rails(path)
+            result = build_all_rail_alignments(self.polyline_with_sta, rails, has_visibility,
+                                               float(self.start_station), float(self.end_station))
+        except Exception as e:
+            self.log(f"⚠️ rail_info 레일 목록을 읽지 못했습니다: {e}")
+            return {}
+        if result:
+            self.log(f"rail_info 레일 {len(result)}개: " + ", ".join(
+                f"{key}({self._ranges_text(al)})" for key, al in result.items()))
+        return result
+
+    def _ranges_text(self, alignment):
+        ranges = visible_ranges(alignment)
+        if ranges is None:
+            return '전 구간'
+        start, end = float(self.start_station), float(self.end_station)
+        inside = [(max(a, start), min(b, end)) for a, b in ranges if a < end and b > start]
+        return ' / '.join(f'{a:g}~{b:g}' for a, b in inside)
+
     def create_dictionary_by_track(self):
         # 본선 선형 = Alignment ([(측점, x, y, z)] 리스트 + 측점별 곡선·구배)
         self.polyline_with_sta = self.alignment
+        # rail_info 의 모든 레일 (정거장구간 다선 선로 후보, 배치도 표시)
+        self.rail_alignments = self._load_rail_alignments()
 
         if self.track_mode == 'double':
             # BVE 레일 오프셋과 같은 방식: 각 블록 진행방향의 수직으로 오프셋 (측점·고도 유지)

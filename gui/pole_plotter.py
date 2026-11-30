@@ -16,6 +16,7 @@ from xref_module.dxf_controller.dxf_controller import DXFController
 from xref_module.preview.preview_sevice import PreviewService
 from xref_module.preview.preview_viewer import PreviewViewer
 from core.tracks import track_keys, track_label
+from core.alignment.rail_alignment import rail_segments
 
 
 class PlotPoleMap(tk.Frame):
@@ -185,9 +186,23 @@ class PlotPoleMap(tk.Frame):
             lc_sub = LineCollection(segments_sub, colors="blue", linewidths=1, linestyles="--", label="상선 선형")
             self.ax.add_collection(lc_sub)
 
+        # rail_info 의 그 밖의 레일 (정거장 다선 선로 후보): 레일이 그려지는 블록만
+        self.draw_rails()
+
         self.ax.autoscale()  # 좌표 범위 자동 조정
         self.ax.legend()
         self.canvas.draw_idle()
+
+    RAIL_COLORS = ['tab:orange', 'tab:purple', 'tab:brown', 'tab:pink', 'tab:olive', 'tab:cyan', 'tab:red']
+
+    def draw_rails(self):
+        """rail_info 레일(본선·상선 제외)을 레일이 그려지는 블록만 점선으로. 레일마다 색·범례 '레일 N'"""
+        rails = getattr(self.runner, 'rail_alignments', None) or {}
+        sub_key = getattr(self.runner, 'sub_rail_key', None) if self.runner.track_mode == 'double' else None
+        colors = iter(self.RAIL_COLORS * 20)
+        for key, segments in rail_segments(rails, skip=(sub_key,)).items():
+            self.ax.add_collection(LineCollection(segments, colors=next(colors), linewidths=1,
+                                                  linestyles=":", label=f"레일 {key}"))
 
     # 트랙별 전주 표시 (본선 파랑 o, 상선 초록 ^, 다선 선로는 차례로 다른 색)
     TRACK_STYLE = {'main': ('blue', 'o'), 'sub': ('green', '^')}
