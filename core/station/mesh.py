@@ -233,7 +233,8 @@ def h_beam_pole(length, spec):
     template = load_template(name) if name else None
     if template is None:
         return MeshResult(None, problems=[f'H형강주 {spec}: 템플릿 {name}.csv 없음'])
-    return MeshResult([';DeCATSBVE H형강주'] + transform_template(template, y_map={top: length - cut}))
+    return MeshResult([';DeCATSBVE H형강주'] + transform_template(template, y_map={top: length - cut}),
+                      template_textures(template))
 
 
 def steel_pole(length, spec):
@@ -241,8 +242,9 @@ def steel_pole(length, spec):
     template = load_template(name) if name else None
     if template is None:
         return MeshResult(None, problems=[f'조립철주 {spec}: 템플릿 {name}.csv 없음'])
-    return MeshResult([';DeCATSBVE 조립철주', 'CreateMeshBuilder,'] +
-                      transform_template(template, y_map={8.4: length - 0.6, 8.6: length - 0.4}))
+    return MeshResult([';DeCATSBVE 조립철주'] +
+                      transform_template(template, y_map={8.4: length - 0.6, 8.6: length - 0.4}),
+                      template_textures(template))
 
 
 def column_mesh(column, settings):

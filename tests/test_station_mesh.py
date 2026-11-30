@@ -106,7 +106,7 @@ def test_write_station_files_meshes(tmp_path, no_templates):
 
 
 def test_bundled_templates():
-    """저장소 템플릿(assets/station_templates): 트러스빔 양끝 거셋, 트러스라멘빔 양끝 무릎(한 파일을 끝에서 180° 회전)"""
+    """저장소 템플릿(assets/station_templates): 트러스빔 양끝 거셋, 트러스라멘빔 양끝 무릎(L 시작, R 끝), 조립철주"""
     truss = mesh.truss_beam(12.0)
     x0, x1, y0, y1, n = bounds(truss.lines)
     assert truss.problems == [] and n == 3
@@ -117,3 +117,11 @@ def test_bundled_templates():
     assert rahmen.problems == [] and n == 4 + 2 * 4
     assert (x0, x1) == (pytest.approx(-0.231), pytest.approx(24.231)) and (y0, y1) == (6.715, 8.315)
     assert {'트러스라멘빔M.png', '트러스라멘빔TOP.png', '트러스라멘빔L.png'} <= set(rahmen.textures)
+
+    steel = mesh.column_mesh(StationColumn(x=0.0, kind='조립철주', spec='L75x450x450', length=10.0), SETTINGS)
+    x0, x1, y0, y1, n = bounds(steel.lines)
+    assert steel.problems == [] and (y0, y1) == (-0.6, 9.6) and n == 3          # 머리 8.6 → 길이 − 0.4
+    assert {'조립철주사재.png', 'Aluminum.jpg', 'Metal_Corrogated_Shiny.jpg'} == set(steel.textures)
+    assert bounds(mesh.steel_pole(9.0, 'L90x450x450').lines)[3] == 8.6
+    missing = mesh.column_mesh(StationColumn(x=0.0, kind='조립철주', spec='L75x300x400', length=9), SETTINGS)
+    assert missing.lines is None and '조립철주_L75X300X400' in missing.problems[0]
