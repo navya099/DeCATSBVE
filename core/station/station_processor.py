@@ -2,7 +2,8 @@
 
 일반개소와 같은 규칙(직선 편위 ±0.2, 곡선 당김금구)으로 브래킷·금구를 만든 뒤 브래킷 오브젝트만 정거장용
 (데이터셋 station.bracket, 기본 G2.1-I/O)으로 바꾸고, 기둥 대신 빔에 매다는 하수강(station.hanger)을 둔다.
-건식게이지 = 선로 중심 → 하수강 거리 (station.bracket_gauge, 기본 2.1m). 급전선설비는 빔 쪽이라 만들지 않는다.
+건식게이지 = 선로 중심 → 하수강 거리 (station.bracket_gauge, 기본 2.1m). 급전선설비(빔 위 전주대용물)와
+AF·FPW 위치는 rebuild 의 단면 구성(build_portals → set_station_feeder)이 넣는다.
 하수강은 원점 중심 모델(H하수강)을 건식게이지 위치에 놓는다. 처음에는 첫 빔 형식(트러스빔)의 하수강이고,
 rebuild 의 단면 구성(build_portals)이 그 선로를 지지하는 빔 형식에 맞춰 바꾼다 (set_hanger_for_beam).
 

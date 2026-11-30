@@ -56,6 +56,9 @@ class PoleDATA:
     # 빔 지지일 때 브래킷을 다는 곳: 'hanger'(이 지지점이 하수강을 냄) / 'shared'(짝 선로의 하수강) /
     # 'column'(정거장 기둥에 직접) — core/station/bracket_rules.py
     beam_mount: str = 'hanger'
+    # 급전선·보호선 위치를 데이터셋(wire.offset) 대신 직접 지정 {'AF': (x, y), 'FPW': (x, y)} — x 는 선로 중심 기준
+    # 부호 있는 값(우측 +). 정거장 빔 지지점(build_portals)이 넣는다. None 이면 데이터셋 × side
+    wire_offsets: dict | None = None
 
     @property
     def station_offsets(self):

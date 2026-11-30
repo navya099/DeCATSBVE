@@ -93,7 +93,6 @@ def test_apply_converts_poles_and_creates_tracks(cfg):
                 else:
                     assert pole.mast is None
                 assert pole.brackets[0].index in settings['bracket'].values()
-                assert not pole.equipments
             else:
                 assert pole.support == 'mast'
     assert sorted(t for t in runner.poledata if t.startswith('rail')) == ['rail3', 'rail4']
@@ -243,3 +242,48 @@ def test_set_station_rules_reassigns(cfg):
     remove_station(runner, rng.uid, alignment_for)
     sub = _beam_pole(runner, 'sub', pos)
     assert sub.support == 'mast' and sub.beam_mount == 'hanger' and sub.side == (1 if sub.gauge > 0 else -1)
+
+
+def test_station_feeder_frame_and_wires(cfg):
+    """본선·상선 빔 지지점: 원래 전주 쪽 빔 위 전주대용물 + AF, 그쪽 바깥 기둥에 FPW (참고도면 03080 "B")"""
+    from core.station.station_edit import FEEDER_FRAME_SPEC
+    runner = _run(cfg)
+    rng = apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    settings = runner.dataprocessor.get_station_settings()
+    feeder = settings['feeder']
+    fpw_y = runner.dataprocessor.get_fpw_offset('토공')['y']
+    pos = rng.positions[0]                       # 레일 3(−5)·본선(0)·상선(+4.4), 기둥 −8.5 / +7.9
+    main, sub = _beam_pole(runner, 'main', pos), _beam_pole(runner, 'sub', pos)
+    for pole, side, fpw_x in ((main, -1, -8.5), (sub, 1, 3.5)):
+        frames = [e for e in pole.equipments if e.spec == FEEDER_FRAME_SPEC]
+        assert len(frames) == 1 and frames[0].index == feeder['frame']['트러스빔']
+        assert frames[0].offset == (side * feeder['offset'], 0.0)
+        assert pole.wire_offsets['AF'] == (side * feeder['offset'], feeder['af_height'])
+        assert pole.wire_offsets['FPW'][0] == pytest.approx(fpw_x, abs=0.01) and pole.wire_offsets['FPW'][1] == fpw_y
+    # 전선: 빔 지지점에서 시작하는 AF·FPW 는 지정 위치에서
+    span = next(w for w in runner.wire_data['main'] if w.pos == pos)
+    af = next(w for w in span.wires if w.label == 'AF')
+    fpw = next(w for w in span.wires if w.label == 'FPW')
+    assert af.offset == (pytest.approx(-feeder['offset']), pytest.approx(feeder['af_height']))
+    assert fpw.offset[0] == pytest.approx(-8.5, abs=0.01)
+    # rebuild 해도 전주대용물이 쌓이지 않음, 사용자가 단 설비는 유지
+    from core.equipment.equipment_data import EquipmentDATA
+    main.equipments.append(EquipmentDATA(name='사용자', index=999))
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert [e.index for e in main.equipments].count(feeder['frame']['트러스빔']) == 1 and \
+        any(e.index == 999 for e in main.equipments)
+    # 트러스라멘빔(중간 기둥 없음 → 긴 빔)은 빔 윗면만큼 전주대용물·AF 를 올린다
+    runner.dataprocessor.station_overrides = {'middle_pole_min_spacing': 30}
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    rahmen = next(p for p in runner.station_portals if p.beams[0].type == '트러스라멘빔')
+    pole = _beam_pole(runner, 'main', rahmen.pos)
+    frame = next(e for e in pole.equipments if e.spec == FEEDER_FRAME_SPEC)
+    assert frame.offset[1] == pytest.approx(8.315 - feeder['frame_base'])
+    assert pole.wire_offsets['AF'][1] == pytest.approx(feeder['af_height'] + 8.315 - feeder['frame_base'])
+    # 삭제하면 데이터셋 위치로
+    remove_station(runner, rng.uid, alignment_for)
+    assert main.wire_offsets is None

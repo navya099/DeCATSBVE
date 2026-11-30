@@ -40,6 +40,7 @@
 | 이웃 값 | `next_pos`, `span`, `next_gauge`, `next_structure`, `next_z`, `next_base_type`, `next_side` | **속성** — `PoleUpdator` 가 이은 다음 전주(`next_pole`)에서 바로 계산. 잇지 않은 전주(레일 단절 직전·마지막)는 생성 때 값 |
 | 구성품 | `mast`(기둥·기초·밴드), `brackets`(브래킷·피팅), `equipments`, `twin`(복주 두 번째 전주) | 자동 배치가 만들고, 전주 상세 편집기로 고친다 |
 | 지지 방식 | `support`: `'mast'`(기둥) / `'beam'`(정거장 빔에 하수강·브래킷) | 정거장 편집(`core/station/station_edit.py`)이 바꾼다. `regenerate` 가 방식에 맞게 구성품을 만든다 |
+| 급전선·보호선 위치 | `wire_offsets`: `{'AF': (x, y), 'FPW': (x, y)}` 선로 중심 기준. 없으면 데이터셋 `wire.offset` × 방향 | 정거장 빔 지지점(`set_station_feeder`)이 넣는다 |
 | 빔 브래킷 지지점 | `beam_mount`: `'hanger'`(하수강을 냄) / `'shared'`(짝 선로의 하수강에 브래킷만) / `'column'`(정거장 기둥에 직접) | 브래킷 설치 규칙(`core/station/bracket_rules.py`)이 정한다 |
 
 - `uid`: 전주가 이동·재계산돼도 유지되는 고유 ID. 전선 편집은 `(트랙, 앞 전주 uid, 뒤 전주 uid)` 경간 키로 저장되어 전주를 옮겨도 따라간다.
