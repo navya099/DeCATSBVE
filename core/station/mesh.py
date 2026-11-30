@@ -51,7 +51,18 @@ def load_template(name):
     if not os.path.isfile(path):
         return None
     with open(path, encoding='utf-8-sig') as f:
-        return [line.rstrip('\n') for line in f]
+        return [line.rstrip('\r\n') for line in f]
+
+
+def template_textures(lines):
+    """템플릿이 쓰는 텍스처 파일 이름"""
+    names = []
+    for line in lines:
+        if line.strip().lower().startswith('loadtexture'):
+            name = line.split(',')[1].strip()
+            if name and name not in names:
+                names.append(name)
+    return names
 
 
 def transform_template(lines, dx=0.0, dy=0.0, dz=0.0, rotate_180=False, y_map=None):
@@ -135,10 +146,12 @@ def truss_beam(length):
     u = mid / t['texture_length'] - 1          # 텍스처 반복 (원본 calc_u_coord)
     lines, problems = [';DeCATSBVE 트러스빔 (BeamAssembler TRUSSBeamBuilder)'], []
     gusset = load_template('gausset_plate')
+    textures = ['4각트러스빔.png']
     if gusset is None:
         problems.append('템플릿 gausset_plate.csv 없음 → 거셋플레이트 없이 본체만')
     else:
         lines += transform_template(gusset)
+        textures += template_textures(gusset)
     _header(lines)
     for x1, end_normal in ((-g, 1), (length + g, -1)):    # 왼쪽 절반, 오른쪽 절반 (원본 정점 순서)
         quads = [  # (정점 4개, 법선)
@@ -164,20 +177,25 @@ def truss_beam(length):
     lines += [f'SetTextureCoordinates, {i}, {_num(a)}, {_num(b)},' for i, (a, b) in enumerate(half_uv * 2)]
     if gusset is not None:
         lines += transform_template(gusset, dx=length, rotate_180=True)
-    return MeshResult(lines, ['4각트러스빔.png'], problems)
+    return MeshResult(lines, textures, problems)
 
 
 def truss_rahmen_beam(length):
-    """4각 트러스라멘빔: 양끝 무릎(템플릿 truss_rahmen_gausset_plate_L/R, 길이 4.73m) + 그 사이 본체 4면"""
+    """4각 트러스라멘빔: 양끝 무릎(길이 4.73m) + 그 사이 본체 4면.
+    무릎 템플릿: truss_rahmen_gausset_plate_L/R, 또는 하나(truss_rahmen_gausset_plate = 시작 쪽)면 끝 쪽은 180° 돌려
+    빔 끝에 놓는다 (트러스빔 거셋과 같은 방식, 템플릿이 z 대칭이라 같은 모양)"""
     r = RAHMEN
     bottom, top, half = r['bottom'], r['bottom'] + r['height'], r['half']
     lines, problems = [';DeCATSBVE 트러스라멘빔 (BeamAssembler TrussRahmenBeamBuilder)'], []
-    knee_l, knee_r = load_template('truss_rahmen_gausset_plate_L'), load_template('truss_rahmen_gausset_plate_R')
-    if knee_l is None or knee_r is None:
-        problems.append('템플릿 truss_rahmen_gausset_plate_L/R.csv 없음 → 무릎 없이 본체를 전체 길이로')
+    textures = ['트러스라멘빔M.png', '트러스라멘빔TOP.png']
+    knee_l = load_template('truss_rahmen_gausset_plate_L') or load_template('truss_rahmen_gausset_plate')
+    knee_r = load_template('truss_rahmen_gausset_plate_R')
+    if knee_l is None:
+        problems.append('템플릿 truss_rahmen_gausset_plate.csv 없음 → 무릎 없이 본체를 전체 길이로')
         x0, x1 = 0.0, length
     else:
         lines += transform_template(knee_l)
+        textures += template_textures(knee_l) + (template_textures(knee_r) if knee_r else [])
         x0, x1 = r['knee'], length - r['knee']
     span = x1 - x0
     faces = [  # (정점, 법선, 텍스처)
@@ -197,9 +215,11 @@ def truss_rahmen_beam(length):
         else:
             uv = [(0.28 + span, 1), (-0.8, 0), (-0.8, 1), (0.28 + span, 0)]
         lines += [f'SetTextureCoordinates, {i}, {_num(a)}, {_num(b)},' for i, (a, b) in enumerate(uv)]
-    if knee_l is not None and knee_r is not None:
+    if knee_r is not None:
         lines += transform_template(knee_r, dx=length)
-    return MeshResult(lines, ['트러스라멘빔M.png', '트러스라멘빔TOP.png'], problems)
+    elif knee_l is not None:
+        lines += transform_template(knee_l, dx=length, rotate_180=True)
+    return MeshResult(lines, list(dict.fromkeys(textures)), problems)
 
 
 # ── H형강주·조립철주 (템플릿 필요) ─────────────────────

@@ -103,3 +103,17 @@ def test_write_station_files_meshes(tmp_path, no_templates):
     assert sorted(os.listdir(folder)) == ['4각트러스빔.png', 'Metal_Corrogated_Shiny.jpg',
                                           '강관주-P12-9.5m.csv', '트러스빔-11.4m.csv']
     assert len(info['mesh_problems']) == 1                        # 같은 템플릿 없음은 한 줄
+
+
+def test_bundled_templates():
+    """저장소 템플릿(assets/station_templates): 트러스빔 양끝 거셋, 트러스라멘빔 양끝 무릎(한 파일을 끝에서 180° 회전)"""
+    truss = mesh.truss_beam(12.0)
+    x0, x1, y0, y1, n = bounds(truss.lines)
+    assert truss.problems == [] and n == 3
+    assert (x0, x1) == (pytest.approx(-0.235), pytest.approx(12.235)) and y0 == pytest.approx(7.21)
+    assert 'Metal_Corrogated_Shiny.jpg' in truss.textures
+    rahmen = mesh.truss_rahmen_beam(24.0)
+    x0, x1, y0, y1, n = bounds(rahmen.lines)
+    assert rahmen.problems == [] and n == 4 + 2 * 4
+    assert (x0, x1) == (pytest.approx(-0.231), pytest.approx(24.231)) and (y0, y1) == (6.715, 8.315)
+    assert {'트러스라멘빔M.png', '트러스라멘빔TOP.png', '트러스라멘빔L.png'} <= set(rahmen.textures)

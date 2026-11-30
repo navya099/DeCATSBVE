@@ -104,10 +104,12 @@ _TEXTURES = {}
 
 
 def find_texture(name):
-    """텍스처 파일: BVE Object 폴더의 전철전력 라이브러리 → 저장소 assets/preview (이름, 대소문자 무시)"""
+    """텍스처 파일: 정거장 템플릿 폴더 → BVE Object 폴더의 전철전력 라이브러리 → 저장소 assets/preview
+    (이름, 대소문자 무시)"""
+    from core.station.mesh import TEMPLATE_DIR
     from xref_module.path_resolver import PathResolver
     key = name.lower()
-    for root in (PathResolver.library_root(), PathResolver.BUNDLED_LIBRARY):
+    for root in (TEMPLATE_DIR, PathResolver.library_root(), PathResolver.BUNDLED_LIBRARY):
         if root not in _TEXTURES:
             found = {}
             if os.path.isdir(root):
