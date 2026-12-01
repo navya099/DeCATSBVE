@@ -104,6 +104,9 @@ def find_crossovers(runner, start=None, end=None, settings=None):
                 continue
             try:
                 xa, xb = rail_offset(main, al, a), rail_offset(main, al, b)
+                from core.station.portal import track_blocks
+                if a not in track_blocks(main, al, settings['track_height_tolerance']):
+                    continue          # 본선과 높이가 다른 레일 (사면·지형) — 선로 아님
             except Exception:  # noqa: BLE001 - 끝점 좌표가 없는 레일 (rail_info 끝)
                 continue
             fa = _track_at(runner, a, xa, key, opts['match_tolerance'])

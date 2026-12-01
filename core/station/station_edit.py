@@ -257,7 +257,23 @@ def detect_stations(runner, min_positions=None, merge_gap=None, pairing='', sing
 
 
 def apply_station(runner, plan, alignment_for):
-    """계획대로 적용: 본선·상선 전주를 빔 지지로 바꾸고 다른 선로 트랙·지지점을 만든다. 반환: StationRange"""
+    """계획대로 적용: 본선·상선 전주를 빔 지지로 바꾸고 다른 선로 트랙·지지점을 만든다. 반환: StationRange.
+    중간에 실패하면(구간 이동 자리 없음, 건넘선 빔 전주를 세울 수 없음 등) 적용 전 상태로 되돌리고 ValueError"""
+    import copy
+    snapshot = copy.deepcopy(runner.poledata), dict(runner.alignment_by_track or {})
+    try:
+        return _apply_station(runner, plan, alignment_for)
+    except Exception:
+        # 다른 곳(전선 처리·흐름방지 등)이 같은 dict 를 참조하므로 내용만 되돌림
+        runner.poledata.clear()
+        runner.poledata.update(snapshot[0])
+        if runner.alignment_by_track is not None:
+            runner.alignment_by_track.clear()
+            runner.alignment_by_track.update(snapshot[1])
+        raise
+
+
+def _apply_station(runner, plan, alignment_for):
     from core.pole.manual_pole_processor import ManualPoleProcessor
     from core.pole.pole_edit import regenerate
     from core.pole.pole_geometry import place_on_alignment, track_lists
@@ -281,10 +297,12 @@ def apply_station(runner, plan, alignment_for):
         raise ValueError('정거장 밖으로 옮길 자리가 없는 구간이 있습니다:\n' + '\n'.join(m.describe() for m in failed))
 
     # 0-1) 건넘선 한가운데 빔: 본선·상선 전주를 그 측점으로 옮기거나 새로 세움
+    from core.alignment.rail_alignment import is_span_visible
     for mid in plan.crossover_beams:
         crossover = next(c for c in plan.crossovers if c.covers(mid))
         for track in (MAIN, SUB):
-            if runner.poledata.get(track):
+            # 상선은 그 측점에 레일이 그려질 때만 (정거장 안에서 상선 레일이 끊긴 노선 — 서해선 홍성)
+            if runner.poledata.get(track) and (track == MAIN or is_span_visible(alignment_for(runner, track), mid, None)):
                 note = _pole_at(runner, track, mid, crossover, alignment_for)
                 if note:
                     rng.moved += (note,)

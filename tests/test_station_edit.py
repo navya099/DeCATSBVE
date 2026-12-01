@@ -535,3 +535,38 @@ def test_crossover_wires_verify(cfg_xo, tmp_path):
     result = verify(str(out), cfg_xo['coord'] or cfg_xo['alignment'], cfg_xo['rail_info'], 1)
     for track in ('rail5', 'rail6'):
         assert result[track]['wires'] > 0 and result[track]['max_cm'] < 1.0, (track, result[track])
+
+
+def test_slope_rails_are_not_tracks(tmp_path):
+    """사면·지형을 레일로 그린 것(본선과 높이가 다른 레일, 서해선 레일 200·201)은 정거장 선로·건넘선이 아님"""
+    from core.station.portal import rails_at, track_blocks
+    cfg = _station_route(tmp_path)
+    with open(cfg['rail_info'], encoding='utf-8') as f:
+        lines = [line.rstrip('\n') for line in f if line.strip()]
+    rows = [c for c in (line.split(',') for line in lines) if c[1] == '3']
+    for c in rows:              # 레일 3 과 같은 평면 위치, 8m 아래 → 레일 9 (사면)
+        lines.append(','.join([c[0], '9', c[2], c[3], str(float(c[4]) - 8.0), c[5]]))
+    path = tmp_path / 'rail_info_slope.txt'
+    path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    runner = _run({**cfg, 'rail_info': str(path)})
+    main = runner.polyline_with_sta
+    assert track_blocks(main, runner.rail_alignments[3], 0.3) and not track_blocks(main, runner.rail_alignments[9], 0.3)
+    assert 9 not in rails_at(runner, 600) and 3 in rails_at(runner, 600)
+
+
+def test_apply_station_rolls_back_on_failure(cfg_xo, monkeypatch):
+    """적용 중 실패하면 전주 데이터를 적용 전으로 되돌린다"""
+    from core.station import station_edit
+    runner = _run(cfg_xo)
+    plan = next(p for p in station_edit.detect_stations(runner).plans if p.crossover_beams)
+    before = {t: [(p.pos, p.support, p.gauge) for p in ps] for t, ps in runner.poledata.items()}
+    poledata = runner.poledata
+
+    def fail(*a, **k):
+        raise ValueError('테스트 실패')
+    monkeypatch.setattr(station_edit, '_crossover_supports', fail)
+    with pytest.raises(ValueError):
+        apply_station(runner, plan, alignment_for)
+    assert runner.poledata is poledata
+    assert {t: [(p.pos, p.support, p.gauge) for p in ps] for t, ps in runner.poledata.items()} == before
+    assert not station_edit.station_ranges(runner)

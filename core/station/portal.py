@@ -42,15 +42,57 @@ def track_offset(runner, track, pos):
     return rail_offset(runner.polyline_with_sta, alignment_for(runner, track), pos)
 
 
+TRACK_GRADE_RUN = 100.0        # 본선과 같은 높이로 이 길이(m) 이상 이어지면 선로 (사면·지형 레일은 잠깐만 같은 높이)
+
+
+def track_blocks(main, al, tolerance):
+    """레일이 선로로 쓰이는 블록 집합: 본선과 높이 차가 tolerance 이내인 블록이 TRACK_GRADE_RUN 이상 이어지거나
+    그려지는 구간 전체(짧은 건넘선·연결 레일)일 때. 사면·지형을 레일로 그린 것(서해선 레일 200·201 — 대부분 수 m 아래,
+    성토·절토 경계에서만 50m 이하로 같은 높이)이나 다른 높이로 지나는 다른 노선 구간은 빠지고, 같은 높이로 정거장에
+    들어오는 다른 노선(한국쾌속철도 레일 38~43)은 그 구간만 들어간다. 결과는 레일 선형에 캐시"""
+    key = ('_track_blocks', tolerance)
+    cached = al.__dict__.get(key)
+    if cached is not None:
+        return cached
+    BLOCK = getattr(al, 'block', 25)
+    visible = sorted(getattr(al, 'visible_blocks', None) or [])
+    result = set()
+
+    def runs(blocks):
+        out = []
+        for b in blocks:
+            if out and b - out[-1][-1] <= BLOCK + 1e-6:
+                out[-1].append(b)
+            else:
+                out.append([b])
+        return out
+    for vrun in runs(visible):
+        level = []
+        for b in vrun:
+            try:
+                level.append(b if abs(al.elevation(b) - main.elevation(b)) <= tolerance else None)
+            except ValueError:
+                level.append(None)
+        for grade in runs([b for b in level if b is not None]):
+            if len(grade) == len(vrun) or (grade[-1] - grade[0] + BLOCK) >= TRACK_GRADE_RUN - 1e-6:
+                result.update(grade)
+    al.__dict__[key] = result
+    return result
+
+
 def rails_at(runner, pos, rail_keys=None):
-    """측점에서 레일이 그려지는 선로 {레일 인덱스: x} — 본선(0) + rail_info 레일 (runner.rail_alignments)"""
+    """측점에서 레일이 그려지는 선로 {레일 인덱스: x} — 본선(0) + rail_info 레일 (runner.rail_alignments).
+    본선과 같은 높이로 이어지는 블록만 선로 (track_blocks — 사면·지형 레일, 다른 높이로 지나는 다른 노선 제외)"""
     from core.alignment.rail_alignment import is_span_visible
     main = runner.polyline_with_sta
+    from utils.comom_util import get_block_index
+    tolerance = runner.dataprocessor.get_station_settings()['track_height_tolerance']
+    block = get_block_index(pos)
     result = {0: 0.0}
     for key, al in (getattr(runner, 'rail_alignments', None) or {}).items():
         if rail_keys is not None and key not in rail_keys:
             continue
-        if is_span_visible(al, pos, None):
+        if is_span_visible(al, pos, None) and block in track_blocks(main, al, tolerance):
             result[key] = rail_offset(main, al, pos)
     if rail_keys is not None and 0 not in rail_keys:
         result.pop(0)
