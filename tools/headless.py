@@ -14,8 +14,8 @@
     coord, curve, pitch              : alignment 가 없을 때 기존 3개 파일
     structure                        : 구조물 xlsx (필수)
     rail_info, sub_rail              : 상선을 rail_info.txt 실제 레일로 만들 때 (선택)
-    idxlib                           : 인덱스 라이브러리 CSV(인덱스,파일명,경로) 또는
-                                       .freeobj(N) 경로 목록 txt (선택, 없으면 이름 None)
+    idxlib                           : 인덱스 라이브러리 — CSV(인덱스,파일명,경로), 구글 드라이브 통합 인덱스 xlsx
+                                       ('freeobj' 시트) 또는 .freeobj(N) 경로 목록 txt (선택, 없으면 이름 None)
     speed, start, end, brokenchain   : 설계속도, 시점/종점 측점, 파정
     mode                             : "single" | "double"
     main_direction                   : 본선 전주 위치 "L" | "R" (복선이면 상선은 반대)
@@ -80,11 +80,14 @@ def load_config(path):
 
 
 def load_index_library(path):
-    """인덱스 라이브러리: CSV(인덱스,파일명,경로) 또는 BVE '.freeobj(N) 경로' 목록"""
+    """인덱스 라이브러리: CSV(인덱스,파일명,경로), 구글 드라이브에서 내려받은 통합 인덱스 xlsx('freeobj' 시트),
+    또는 BVE '.freeobj(N) 경로' 목록"""
     if not path:
         return IndexLibrary(pd.DataFrame(columns=['인덱스', '파일명', '경로']))
     if path.lower().endswith('.csv'):
         return IndexLibrary(pd.read_csv(path))
+    if path.lower().endswith(('.xlsx', '.xls')):
+        return IndexLibrary(index_sheet_frame(pd.read_excel(path, sheet_name='freeobj')))
     rows = []
     with open(path, encoding='utf-8', errors='replace') as f:
         for line in f:
@@ -94,6 +97,22 @@ def load_index_library(path):
                 name = os.path.splitext(os.path.basename(obj_path.replace('\\', '/')))[0]
                 rows.append({'인덱스': int(m.group(1)), '파일명': name, '경로': obj_path})
     return IndexLibrary(pd.DataFrame(rows, columns=['인덱스', '파일명', '경로']))
+
+
+def index_sheet_frame(df):
+    """통합 인덱스 시트(freeobj: 인덱스, 경로, 파일명, …) → IndexLibrary 형식 (인덱스, 파일명, 경로).
+    경로는 '.freeobj(N) …' 취합 열이 있으면 그 값(파일 확장자 포함), 없으면 경로\\파일명.csv"""
+    rows = []
+    for _, r in df.iterrows():
+        try:
+            index = int(r['인덱스'])
+        except (TypeError, ValueError):
+            continue
+        m = re.match(r'\s*\.freeobj\(\d+\)\s*(.+?)\s*$', str(r.get('취합', '')), re.I)
+        obj_path = m.group(1) if m else f"{r['경로']}\\{r['파일명']}.csv"
+        name = os.path.splitext(os.path.basename(obj_path.replace('\\', '/')))[0]
+        rows.append({'인덱스': index, '파일명': name, '경로': obj_path})
+    return pd.DataFrame(rows, columns=['인덱스', '파일명', '경로'])
 
 
 def last_station(path):
@@ -263,7 +282,7 @@ def main(argv=None):
                                        'bve_coordinates/curve_info/pitch_info.txt, 복선은 rail_info.txt)')
     ap.add_argument('--alignment', help='bve_alignment.txt 경로')
     ap.add_argument('--structure', help='구조물 xlsx (교량/터널 시트)')
-    ap.add_argument('--idxlib', help='인덱스 라이브러리 CSV 또는 .freeobj 목록 txt')
+    ap.add_argument('--idxlib', help='인덱스 라이브러리 CSV, 통합 인덱스 xlsx 또는 .freeobj 목록 txt')
     ap.add_argument('--speed', type=int)
     ap.add_argument('--start', type=float)
     ap.add_argument('--end', type=float)
