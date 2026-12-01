@@ -570,3 +570,32 @@ def test_apply_station_rolls_back_on_failure(cfg_xo, monkeypatch):
     assert runner.poledata is poledata
     assert {t: [(p.pos, p.support, p.gauge) for p in ps] for t, ps in runner.poledata.items()} == before
     assert not station_edit.station_ranges(runner)
+
+
+def test_close_rails_share_neighbor_bracket(tmp_path):
+    """분기 목처럼 이웃 선로에 붙은 레일(same_track_gap 2.5m 안)은 한 선로 — 자기 브래킷·하수강 없이 이웃 브래킷에서 지지
+    (서해선 홍성 480m: 본선 옆 1.3m 레일에 하수강을 같이 쓰는 브래킷이 생기던 문제)"""
+    cfg = _station_route(tmp_path)
+    runner0 = headless.build_runner(cfg)
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner0.base_info_load()
+    main = runner0.alignment
+    lines = [line.rstrip('\n') for line in open(cfg['rail_info'], encoding='utf-8') if line.strip()]
+    for sta, *_ in main:                       # 레일 8: 본선 오른쪽 1.3m, 500~900m
+        px, py = main.offset_point(sta, 1.3)
+        lines.append(f'{sta},8,{px},{py},{main.elevation(sta)},{1 if 500 <= sta < 900 else 0}')
+    path = tmp_path / 'rail_info_close.txt'
+    path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    runner = _run({**cfg, 'rail_info': str(path)})
+    plan = plan_station(runner, 450, 950)
+    assert plan.ok and all(8 not in rails for rails in plan.rails.values())     # 단면·빔 측점 판정에서 합침
+    rng = apply_station(runner, plan, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    rail8 = [p for p in runner.poledata['rail8'] if rng.positions[0] <= p.pos <= rng.positions[-1]]
+    assert rail8 and all(p.support == 'wire' and p.beam_mount == 'track' and not p.brackets and p.mast is None
+                         for p in rail8)
+    assert all(8 not in portal.rails for portal in runner.station_portals)
+    main_pole = _beam_pole(runner, 'main', rng.positions[0])
+    assert main_pole.beam_mount == 'hanger' and abs(main_pole.gauge) > 2.0     # 본선은 붙은 레일과 짝짓지 않음
+    assert len(runner.wire_data['rail8']) == len(runner.poledata['rail8']) - 1 and not runner.wire_errors

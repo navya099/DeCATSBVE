@@ -161,7 +161,7 @@ def plan_station(runner, start, end, pairing='', single='', feeder=''):
         if not any(p < mid for p in main_positions) or not any(p > mid for p in main_positions):
             plan.problems.append(f'건넘선 빔 {mid:g}m 앞뒤에 본선 전주가 없습니다 (전주 배치 범위 밖).')
     plan.all_rails = range_rails(runner, plan.beam_positions, max_gap, exclude)      # 지지점용 (합치지 않음)
-    plan.rails = {pos: merge_same_track(rails)[0] for pos, rails in plan.all_rails.items()}
+    plan.rails = {pos: merge_same_track(rails, settings['same_track_gap'])[0] for pos, rails in plan.all_rails.items()}
     first, last = plan.beam_positions[0], plan.beam_positions[-1]
     # 겹치는 에어조인트·에어섹션은 적용할 때 정거장 밖으로 옮긴다 (정거장 최우선, section_relocate)
     from core.station.section_relocate import overlapping_sections
@@ -470,8 +470,15 @@ def assign_station_mounts(runner, rng, alignment_for, regenerate_poles=True):
         portal = compose_portal(pos, rails, settings)
         mounts, n = assign_mounts(portal, *rules, settings['bracket_gauge'], barriers)
         notes += n
+        joined = {k for others in portal.merged.values() for k in others}
         for track, pole in tracks.items():
             key = rail_index(runner, track)
+            if key in joined:
+                # 분기 목처럼 이웃 선로에 붙은 선로: 자기 브래킷 없이 이웃 선로 브래킷에서 지지 (전선 지지점만)
+                pole.support, pole.beam_mount, pole.gauge, pole.side = 'wire', 'track', 0.0, -1
+                pole.wire_offsets = {'CW': (0.0, None)}
+                pole.brackets, pole.mast, pole.equipments = [], None, []
+                continue
             mount = mounts.get(key)
             if mount is None:
                 continue
