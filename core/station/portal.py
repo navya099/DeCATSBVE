@@ -72,20 +72,21 @@ def connected_rails(rails, max_gap, anchor=0):
     return dict(order[lo:hi + 1])
 
 
-def station_rails(runner, pos, max_gap, merge=True):
+def station_rails(runner, pos, max_gap, merge=True, exclude=()):
     """정거장 단면에 넣을 선로 {레일: x} — 레일이 그려지고(rails_at), 본선과 이어진 무리만.
     merge=True 면 같은 위치(0.5m 이내) 레일은 대표 하나로 합친다 (빔 측점 판정·단면용).
     merge=False 는 합치지 않은 전체 (지지점용 — 분기 시작처럼 겹친 선로도 전선이 이어지도록)"""
-    rails = connected_rails(rails_at(runner, pos), max_gap)
+    rails = connected_rails({k: x for k, x in rails_at(runner, pos).items() if k not in exclude}, max_gap)
     return merge_same_track(rails)[0] if merge else rails
 
 
-def range_rails(runner, positions, max_gap):
+def range_rails(runner, positions, max_gap, exclude=None):
     """정거장 범위의 측점별 선로 {측점: {레일: x}} (합치지 않음).
     정거장 선로 = 범위 안 어느 측점에서든 본선과 max_gap 이하로 이어진 선로. 측점마다 그 선로 중 레일이 그려지고
     간격 2 × max_gap 이하로 이어진 것을 넣는다 — 갈라지는 선로가 한 측점에서만 기준을 살짝 넘어 지지점이 빠지는 것을
     막는다 (빠지면 앞뒤 지지점이 이어져 긴 경간이 됨). 수 km 떨어진 다른 노선 레일은 어디서도 이어지지 않아 빠진다"""
-    visible = {pos: rails_at(runner, pos) for pos in positions}
+    visible = {pos: {k: x for k, x in rails_at(runner, pos).items() if not exclude or k not in exclude(pos)}
+               for pos in positions}
     tracks = set()
     for rails in visible.values():
         tracks.update(connected_rails(rails, max_gap))

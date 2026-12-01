@@ -25,8 +25,12 @@ CASE = os.path.join(ROOT, 'tests', 'regression_cases', 'synthetic_double_rail_15
 SIDINGS = {3: (-5.0, 500, 900), 4: (12.5, 650, 800)}
 
 
-def _station_route(tmp_path):
-    """합성 노선 rail_info + 측선 → case 설정"""
+# 건넘선 (crossovers=True): 레일 5 = 정거장 밖 본선(0)→상선 (1200~1300m), 레일 6 = 정거장 안 레일 3(−5)→본선 (700~775m)
+CROSSOVERS = {5: (1200, 1300), 6: (700, 775)}
+
+
+def _station_route(tmp_path, crossovers=False):
+    """합성 노선 rail_info + 측선 (+ 건넘선) → case 설정"""
     cfg = headless.load_config(CASE)
     runner = headless.build_runner(cfg)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -39,6 +43,18 @@ def _station_route(tmp_path):
             px, py = main.offset_point(sta, x)
             visible = 1 if start <= sta < end else 0
             lines.append(f'{sta},{key},{px},{py},{main.elevation(sta)},{visible}')
+    if crossovers:
+        sub = {float(c[0]): (float(c[2]), float(c[3])) for c in (line.split(',') for line in lines) if c[1] == '1'}
+        for key, (start, end) in CROSSOVERS.items():
+            for sta, *_ in main:
+                f = min(1.0, max(0.0, (sta - start) / (end - start)))
+                if key == 5:
+                    (ax, ay), (bx, by) = main.offset_point(sta, 0.0), sub[float(sta)]
+                    px, py = ax + (bx - ax) * f, ay + (by - ay) * f
+                else:
+                    px, py = main.offset_point(sta, -5.0 * (1 - f))
+                visible = 1 if start <= sta < end else 0
+                lines.append(f'{sta},{key},{px},{py},{main.elevation(sta)},{visible}')
     path = tmp_path / 'rail_info.txt'
     path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
     return {**cfg, 'rail_info': str(path)}
@@ -446,3 +462,76 @@ def test_flowstop_avoids_beam_poles():
     assert mid == 9
     assert AnticreepingDeviceProcessor._middle_index([P(support='mast')] * 7) == 3          # 정거장 없으면 그대로
     assert AnticreepingDeviceProcessor._middle_index([P(support='mast')] + [P(support='beam')] * 5) is None
+
+
+@pytest.fixture
+def cfg_xo(tmp_path):
+    return _station_route(tmp_path, crossovers=True)
+
+
+def test_find_crossovers(cfg_xo):
+    from core.station.crossover import find_crossovers
+    runner = _run(cfg_xo)
+    found = {c.rail: c for c in find_crossovers(runner)}
+    assert set(found) == {5, 6}                       # 측선 3·4 는 건넘선이 아님 (양 끝이 다른 선로 위가 아님)
+    c5, c6 = found[5], found[6]
+    assert (c5.start, c5.end, c5.from_rail, c5.to_rail, c5.mid) == (1200, 1300, 0, 1, 1250)
+    assert (c6.from_rail, c6.to_rail) == (3, 0) and 735 <= c6.mid <= 740
+    runner.dataprocessor.station_overrides = {}
+    assert not find_crossovers(runner, settings={**runner.dataprocessor.get_station_settings(),
+                                                 'crossover': {'max_length': 50, 'match_tolerance': 0.6,
+                                                               'join_distance': 100, 'insulator': 677,
+                                                               'fitting': None}})
+
+
+def test_crossover_station_beam_and_supports(cfg_xo):
+    """정거장 밖 건넘선 = 정거장 구내: 한가운데 빔, 건넘선 선로는 애자·지지금구 + 전선 끝점, 본선·상선은 하수강 따로"""
+    from core.station.station_edit import CROSSOVER_SPEC, detect_stations
+    from enums.component_role import ComponentRole
+    runner = _run(cfg_xo)
+    found = detect_stations(runner)
+    xo = next(p for p in found.plans if not p.positions)
+    assert (xo.start, xo.end, xo.crossover_beams) == (1200, 1300, [1250]) and xo.ok
+    assert xo.mounts[1250] == '0 하수강(-2.10) | 1 하수강(+6.50)'           # 건넘선을 사이에 두고 짝짓지 않음
+    for plan in found.plans:
+        apply_station(runner, plan, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert not runner.wire_errors and not runner.pole_errors
+    for track in ('main', 'sub'):
+        pole = _beam_pole(runner, track, 1250)
+        assert pole.support == 'beam' and pole.beam_mount == 'hanger'
+    portal = next(p for p in runner.station_portals if p.pos == 1250)
+    assert sorted(portal.rails) == [0, 1] and len(portal.columns) == 2
+    rail5 = runner.poledata['rail5']
+    kinds = [(p.pos, p.beam_mount) for p in rail5]
+    assert kinds[0] == (1200, 'end') and kinds[-1] == (1300, 'end') and (1250, 'crossover') in kinds
+    beam = next(p for p in rail5 if p.beam_mount == 'crossover')
+    roles = {e.role for e in beam.equipments if e.spec == CROSSOVER_SPEC}
+    assert roles == {ComponentRole.INSULATOR, ComponentRole.FIT_MW} and not beam.brackets and beam.mast is None
+    insulator = next(e for e in beam.equipments if e.role == ComponentRole.INSULATOR)
+    assert insulator.offset == (0.0, pytest.approx(7.36 - 0.082))       # 트러스빔 아랫면에 매담
+    assert all(not p.equipments and not p.brackets for p in rail5 if p.beam_mount in ('end', 'track'))
+    # 전선: 지지점 사이 모두, 편위 0
+    assert len(runner.wire_data['rail5']) == len(rail5) - 1
+    assert all(w.offset[0] == 0.0 for span in runner.wire_data['rail5'] for w in span.wires)
+    # 정거장 안 건넘선(레일 6)은 그 구간의 빔 측점(720·765)에서 지지 — 새 빔 없음
+    rail6 = runner.poledata['rail6']
+    assert [p.beam_mount for p in rail6] == ['end', 'crossover', 'crossover', 'end']
+    station = next(r for r in runner.station_ranges if r.positions[0] == 540)
+    assert 1250 not in station.positions and not [p for p in runner.poledata['rail6'] if p.pos == 738]
+    # 삭제하면 건넘선 지지점도 지움
+    xo_range = next(r for r in runner.station_ranges if r.positions == [1250])
+    remove_station(runner, xo_range.uid, alignment_for)
+    assert 'rail5' not in runner.poledata
+
+
+def test_crossover_wires_verify(cfg_xo, tmp_path):
+    from tools.verify import verify
+    runner = _run(cfg_xo)
+    assert headless.apply_stations(runner, 'auto') == []
+    out = tmp_path / 'out'
+    headless.write_outputs(runner, str(out), '')
+    result = verify(str(out), cfg_xo['coord'] or cfg_xo['alignment'], cfg_xo['rail_info'], 1)
+    for track in ('rail5', 'rail6'):
+        assert result[track]['wires'] > 0 and result[track]['max_cm'] < 1.0, (track, result[track])

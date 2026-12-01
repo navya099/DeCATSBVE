@@ -36,8 +36,14 @@ class WireSectionHandler:
             self.process_airsection(pole, next_pole,wire, pitch_angle, start_offset, cw_index)
 
     def process_normal_section(self, pole,next_pole,  wire, pitch_angle, offset1, offset2, index):
+        # 전주가 전차선 편위를 직접 지정 (PoleDATA.wire_offsets['CW'] — 정거장 건넘선 지지점)
+        own = (getattr(pole, 'wire_offsets', None) or {}).get('CW')
+        nxt = (getattr(next_pole, 'wire_offsets', None) or {}).get('CW')
         # 브래킷에서 stagger 직접 가져오기
-        if pole.brackets and hasattr(pole.brackets[0], "stagger"):
+        if own is not None:
+            start_offset = own[0]
+            start_cw_height = self.datapro.get_contact_wire_height(pole.structure)
+        elif pole.brackets and hasattr(pole.brackets[0], "stagger"):
             start_offset = pole.brackets[0].stagger
             start_cw_height = self.datapro.get_contact_wire_height(pole.structure)
         else:
@@ -46,7 +52,10 @@ class WireSectionHandler:
             start_offset = offset1
             start_cw_height = self.datapro.get_contact_wire_height(pole.structure)
         # 다음 pole도 동일하게 처리
-        if next_pole.brackets and hasattr(next_pole.brackets[0], "stagger"):
+        if nxt is not None:
+            end_offset = nxt[0]
+            end_cw_height = self.datapro.get_contact_wire_height(next_pole.structure)
+        elif next_pole.brackets and hasattr(next_pole.brackets[0], "stagger"):
             end_offset = next_pole.brackets[0].stagger
             end_cw_height = self.datapro.get_contact_wire_height(next_pole.structure)
         else:

@@ -222,8 +222,15 @@ class DatasetGetter:
         'bracket_pairing': 'nearest',
         # 짝이 남는 선로: 'hanger'(자기 하수강) / 'column'(기둥 옆 선로는 기둥에 직접)
         'single_track_support': 'hanger',
-        # 정거장 자동 판정: 이어진 빔 측점이 이 개수 미만이면 건넘선 같은 짧은 선로로 보고 정거장으로 잡지 않음
+        # 정거장 자동 판정: 이어진 빔 측점이 이 개수 미만이면 짧은 측선 토막으로 보고 정거장으로 잡지 않음
+        # (건넘선은 따로 판정해 정거장에 넣는다 — station.crossover)
         'auto_min_positions': 3,
+        # 건넘선 (core/station/crossover.py): 정거장 구내로 보고 한가운데에 빔, 건넘선 선로는 현수애자 + 조가선지지금구.
+        # max_length: 이보다 짧게 그려지고 두 선로를 잇는 레일을 건넘선으로, match_tolerance: 끝점이 선로 위인지(m),
+        # join_distance: 정거장 범위·다른 건넘선과 이 거리(m) 안이면 같은 정거장으로,
+        # insulator: 빔 아래 현수애자(T-s), fitting: 조가선지지금구 (None 이면 bracket.fitting 조가선지지금구 일반용)
+        'crossover': {'max_length': 400.0, 'match_tolerance': 0.6, 'join_distance': 100.0,
+                      'insulator': 677, 'fitting': None},
         # 정거장 자동 판정: 조건이 안 되는 전주가 이 개수 이하로 끼어 있으면 앞뒤를 한 정거장으로
         'auto_merge_gap': 1,
         # 정거장 단면에 넣는 선로: 본선에서 이웃 선로 간격이 이 거리(m) 이하로 이어지는 선로만
@@ -275,6 +282,7 @@ class DatasetGetter:
             'feeder': {**base['feeder'], **(data.get('feeder') or {})},
             'max_track_gap': float(over.get('max_track_gap', data.get('max_track_gap', base['max_track_gap']))),
             'auto_merge_gap': int(over.get('auto_merge_gap', data.get('auto_merge_gap', base['auto_merge_gap']))),
+            'crossover': {**base['crossover'], **(data.get('crossover') or {})},
             'auto_min_positions': int(over.get('auto_min_positions',
                                                data.get('auto_min_positions', base['auto_min_positions']))),
         }
