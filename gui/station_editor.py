@@ -131,12 +131,18 @@ class StationEditor(tk.Toplevel):
     def show_plan(self, plan):
         self.preview_text.delete('1.0', 'end')
         lines = [f'빔 측점 {len(plan.positions)}개' + (f' ({plan.positions[0]}~{plan.positions[-1]}m)'
-                                                     if plan.positions else '')]
-        for pos in plan.positions:
+                                                     if plan.positions else '')
+                 + (f', 건넘선 {len(plan.crossovers)}개' if getattr(plan, 'crossovers', None) else '')]
+        for pos in getattr(plan, 'beam_positions', plan.positions):
             rails = ', '.join(f'{k}({x:+.2f})' for k, x in sorted(plan.rails[pos].items(), key=lambda kv: kv[1]))
             lines.append(f'  {pos}m  레일 {rails}')
             if plan.mounts.get(pos):
                 lines.append(f'          브래킷 {plan.mounts[pos]}')
+        for c in getattr(plan, 'crossovers', []):
+            lines.append(f'  {c.label}')
+        if getattr(plan, 'crossover_beams', None):
+            lines.append(f'  건넘선 한가운데 새 빔: {", ".join(f"{p:g}m" for p in plan.crossover_beams)} '
+                         '(가까운 전주를 옮기거나 새로 세움)')
         lines += [f'↔ 정거장 밖으로 옮김: {m}' for m in getattr(plan, 'moves', [])]
         lines += [f'⚠ {m}' for m in plan.problems]
         lines += [f'ℹ {m}' for m in plan.notes]
@@ -192,8 +198,10 @@ class StationEditor(tk.Toplevel):
             rails = sorted({k for v in plan.rails.values() for k in v})
             state = '적용 가능' if plan.ok else f'⚠ {plan.problems[0]}' + (
                 f' 외 {len(plan.problems) - 1}건' if len(plan.problems) > 1 else '')
+            crossing = sorted({c.rail for c in plan.crossovers})
+            tracks = ', '.join(map(str, rails)) + (f' / 건넘선 {", ".join(map(str, crossing))}' if crossing else '')
             self.candidate_tree.insert('', 'end', iid=str(i), values=(
-                f'{plan.start:g}~{plan.end:g}m', len(plan.positions), ', '.join(map(str, rails)), state))
+                f'{plan.start:g}~{plan.end:g}m', len(plan.beam_positions), tracks, state))
         ok = sum(p.ok for p in found.plans)
         short = ', '.join(f'{a:g}~{b:g}m({n})' for a, b, n in found.short)
         self.message_var.set(f'후보 {len(found.plans)}개 (적용 가능 {ok}개)'

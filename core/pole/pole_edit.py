@@ -321,6 +321,8 @@ def regenerate(runner, pole, alignment):
     kind = kind_of_pole(runner, pole) if section is not None else None
     pole.brackets, pole.mast, pole.equipments = [], None, []
     pole.twin = None
+    if getattr(pole, 'support', 'mast') == 'wire':     # 전선 지지점만 (건넘선 끝점 등 — 오브젝트 없음)
+        return
     if getattr(pole, 'support', 'mast') == 'beam':     # 정거장 빔 지지 (하수강 + 정거장 브래킷)
         from core.station.station_processor import StationSectionProcessor
         StationSectionProcessor.process(pole, runner.dataprocessor, runner.idxlib)

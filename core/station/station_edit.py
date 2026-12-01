@@ -10,8 +10,12 @@
     - 기둥·빔(StationPortal)은 지지점 위치에서 rebuild 마다 다시 구성한다 (station_portals)
     - 선로별 브래킷 지지점(짝 선로와 하수강 공유 / 혼자 하수강 / 기둥에 직접)은 범위마다 고른 브래킷 설치 규칙으로
       적용할 때 정한다 (core/station/bracket_rules.py, set_station_rules 로 나중에 바꿈)
+    - 건넘선(core/station/crossover.py)은 정거장 구내: 범위와 겹치는 건넘선은 정거장에 넣고, 건넘선 구간 안에 빔 측점이
+      없으면 한가운데에 빔 (가까운 본선·상선 전주를 옮기거나 새로 세움). 건넘선 선로는 빔에서 현수애자 + 지지금구,
+      일반 전주 측점에서는 그 전주 쪽 지지, 양 끝은 전선 끝점. 건넘선은 빔 측점 판정·브래킷 짝짓기에서 뺀다
     - 자동 판정(detect_stations): 노선 전체 본선 전주 측점에서 위 빔 측점 조건을 보고, 이어진 측점을 한 정거장 후보로 묶는다.
-      빔 측점이 station.auto_min_positions(기본 3) 개 미만인 묶음은 건넘선 같은 짧은 선로로 보고 후보에서 뺀다
+      빔 측점이 station.auto_min_positions(기본 3) 개 미만인 묶음은 짧은 측선 토막으로 보고 후보에서 뺀다.
+      건넘선은 정거장 범위와 join_distance 안이면 그 정거장에, 아니면 건넘선끼리 묶어 따로 정거장 후보
 편집 뒤에는 호출 측이 rebuild(runner) → MODEL_CHANGED.
 """
 from dataclasses import dataclass, field
@@ -19,6 +23,7 @@ import uuid
 
 from core.station.bracket_rules import (FEEDER_MODES, PAIRING_RULES, SINGLE_RULES, assign_mounts,
                                        check_feeder_mode, check_rules, describe_mounts)
+from core.station.crossover import CROSSOVER_MOUNTS, cluster, crossover_keys_at, find_crossovers
 from core.station.portal import compose_portal, merge_same_track, rail_offset, range_rails, station_rails
 from core.station.station_processor import set_hanger_for_beam
 from core.tracks import MAIN, SUB, parse_rail_track, rail_index, rail_track, sort_tracks
@@ -41,6 +46,11 @@ class StationRange:
     @property
     def label(self):
         return f'정거장 {self.start:g}~{self.end:g}m'
+
+    @property
+    def bounds(self):
+        """정거장이 차지하는 측점 범위 (지정 범위·건넘선 끝점·빔 측점 모두 포함)"""
+        return (min([self.start] + list(self.positions[:1])), max([self.end] + list(self.positions[-1:])))
 
     def rules(self, settings):
         return self.pairing or settings['bracket_pairing'], self.single or settings['single_track_support']
@@ -68,10 +78,16 @@ class StationPlan:
     pairing: str = ''
     single: str = ''
     feeder: str = ''
+    crossovers: list = field(default_factory=list)            # 정거장에 넣는 건넘선 (Crossover)
+    crossover_beams: list = field(default_factory=list)       # 건넘선 한가운데에 새로 세울 빔 측점
 
     @property
     def ok(self):
-        return bool(self.positions) and not self.problems
+        return bool(self.positions or self.crossovers) and not self.problems
+
+    @property
+    def beam_positions(self):
+        return sorted(set(self.positions) | set(self.crossover_beams))
 
 
 def station_ranges(runner):
@@ -108,26 +124,45 @@ def plan_station(runner, start, end, pairing='', single='', feeder=''):
     if not getattr(runner, 'rail_alignments', None):
         plan.problems.append('rail_info 의 선로 정보가 없습니다 (info 폴더에 rail_info.txt 가 있어야 합니다).')
         return plan
+    settings = runner.dataprocessor.get_station_settings()
+    # 범위와 겹치는 건넘선은 정거장에 넣는다 (범위를 건넘선 끝까지 넓힘)
+    plan.crossovers = find_crossovers(runner, start, end, settings)
+    if plan.crossovers:
+        plan.start = min([start] + [c.start for c in plan.crossovers])
+        plan.end = max([end] + [c.end for c in plan.crossovers])
     for other in station_ranges(runner):
-        if other.start <= end and start <= other.end:
+        lo, hi = other.bounds
+        if lo <= plan.end and plan.start <= hi:
             plan.problems.append(f'{other.label} 과(와) 겹칩니다.')
+
+    def exclude(pos):
+        return crossover_keys_at(plan.crossovers, pos)
     candidates = [p.pos for p in runner.poledata.get(MAIN, []) if start <= p.pos <= end]
     sub_key = sub_rail(runner)
-    max_gap = runner.dataprocessor.get_station_settings()['max_track_gap']
+    max_gap = settings['max_track_gap']
     qualified = []
     for pos in candidates:
-        rails = station_rails(runner, pos, max_gap)
-        plan.rails[pos] = rails
+        rails = station_rails(runner, pos, max_gap, exclude=exclude(pos))
         if len([k for k in rails if k != sub_key]) >= 2:
             qualified.append(pos)
-    if not qualified:
+    if not qualified and not plan.crossovers:
         plan.problems.append('범위 안에 빔을 세울 측점이 없습니다 '
                              '(단선은 선로 2개 이상, 복선은 상선을 빼고 2개 이상이어야 합니다).')
         return plan
-    plan.positions = [pos for pos in candidates if qualified[0] <= pos <= qualified[-1]]
-    plan.all_rails = range_rails(runner, plan.positions, max_gap)      # 지지점용 (합치지 않음)
+    if qualified:
+        plan.positions = [pos for pos in candidates if qualified[0] <= pos <= qualified[-1]]
+    # 건넘선 구간 안에 빔 측점이 없으면 한가운데에 빔
+    for c in plan.crossovers:
+        if not any(c.start < p < c.end for p in plan.positions + plan.crossover_beams):
+            plan.crossover_beams.append(c.mid)
+    plan.crossover_beams.sort()
+    main_positions = [p.pos for p in runner.poledata.get(MAIN, [])]
+    for mid in plan.crossover_beams:
+        if not any(p < mid for p in main_positions) or not any(p > mid for p in main_positions):
+            plan.problems.append(f'건넘선 빔 {mid:g}m 앞뒤에 본선 전주가 없습니다 (전주 배치 범위 밖).')
+    plan.all_rails = range_rails(runner, plan.beam_positions, max_gap, exclude)      # 지지점용 (합치지 않음)
     plan.rails = {pos: merge_same_track(rails)[0] for pos, rails in plan.all_rails.items()}
-    first, last = plan.positions[0], plan.positions[-1]
+    first, last = plan.beam_positions[0], plan.beam_positions[-1]
     # 겹치는 에어조인트·에어섹션은 적용할 때 정거장 밖으로 옮긴다 (정거장 최우선, section_relocate)
     from core.station.section_relocate import overlapping_sections
     movable, broken = overlapping_sections(runner, (MAIN, SUB), first, last)
@@ -135,20 +170,24 @@ def plan_station(runner, start, end, pairing='', single='', feeder=''):
     for inst in broken:
         plan.problems.append(f'[{inst.track}] {inst.start_pos:g}~{inst.end_pos:g}m 은(는) {inst.label} 입니다. '
                              '먼저 구간 편집기에서 정리하세요.')
-    settings = runner.dataprocessor.get_station_settings()
     rules = (pairing or settings['bracket_pairing'], single or settings['single_track_support'])
-    for pos in plan.positions:
+    for pos in plan.beam_positions:
         portal = compose_portal(pos, plan.rails[pos], settings)
-        mounts, notes = assign_mounts(portal, *rules, settings['bracket_gauge'])
+        barriers = [_crossover_x(runner, c, pos) for c in plan.crossovers if c.covers(pos)]
+        mounts, notes = assign_mounts(portal, *rules, settings['bracket_gauge'], barriers)
         plan.mounts[pos] = describe_mounts(portal, mounts)
         plan.notes += notes
     return plan
 
 
-def _qualifies(runner, pos, sub_key, max_gap):
-    """빔 측점 조건: 레일이 그려지는 선로(같은 위치는 합침, 본선과 이어진 무리)가 단선 2개 이상 /
+def _crossover_x(runner, crossover, pos):
+    return rail_offset(runner.polyline_with_sta, runner.rail_alignments[crossover.rail], pos)
+
+
+def _qualifies(runner, pos, sub_key, max_gap, exclude=()):
+    """빔 측점 조건: 레일이 그려지는 선로(같은 위치는 합침, 본선과 이어진 무리, 건넘선 제외)가 단선 2개 이상 /
     복선은 상선 빼고 2개 이상"""
-    rails = station_rails(runner, pos, max_gap)
+    rails = station_rails(runner, pos, max_gap, exclude=exclude)
     return len([k for k in rails if k != sub_key]) >= 2
 
 
@@ -178,12 +217,15 @@ def detect_stations(runner, min_positions=None, merge_gap=None, pairing='', sing
     if not getattr(runner, 'rail_alignments', None):
         return result
     sub_key = sub_rail(runner)
-    taken = [(r.start, r.end) for r in station_ranges(runner)]
+    taken = [r.bounds for r in station_ranges(runner)]
+    crossovers = [c for c in find_crossovers(runner, settings=settings)
+                  if not any(a <= c.end and c.start <= b for a, b in taken)]
     groups, current, gap = [], [], 0      # current: 빔 측점 조건이 되는 측점들 (사이에 낀 전주는 plan 이 채움)
     for pole in sorted(runner.poledata.get(MAIN, []), key=lambda p: p.pos):
         pos = pole.pos
         inside = any(a <= pos <= b for a, b in taken)
-        if not inside and _qualifies(runner, pos, sub_key, settings['max_track_gap']):
+        if not inside and _qualifies(runner, pos, sub_key, settings['max_track_gap'],
+                                     crossover_keys_at(crossovers, pos)):
             current.append(pos)
             gap = 0
             continue
@@ -193,16 +235,45 @@ def detect_stations(runner, min_positions=None, merge_gap=None, pairing='', sing
             current = []
     if current:
         groups.append(current)
+    ranges = []
     for group in groups:
         if len(group) < min_positions:
             result.short.append((group[0], group[-1], len(group)))
             continue
-        result.plans.append(plan_station(runner, group[0], group[-1], pairing, single, feeder))
+        ranges.append([group[0], group[-1]])
+    # 건넘선: 정거장 범위와 join_distance 안이면 그 정거장에, 아니면 가까운 건넘선끼리 묶어 따로 정거장
+    join = settings['crossover']['join_distance']
+    alone = []
+    for c in crossovers:
+        near = next((r for r in ranges if r[0] - join <= c.end and c.start <= r[1] + join), None)
+        if near is None:
+            alone.append(c)
+        else:
+            near[0], near[1] = min(near[0], c.start), max(near[1], c.end)
+    ranges += [[min(c.start for c in g), max(c.end for c in g)] for g in cluster(alone, join)]
+    for a, b in sorted(ranges):
+        result.plans.append(plan_station(runner, a, b, pairing, single, feeder))
     return result
 
 
 def apply_station(runner, plan, alignment_for):
-    """계획대로 적용: 본선·상선 전주를 빔 지지로 바꾸고 다른 선로 트랙·지지점을 만든다. 반환: StationRange"""
+    """계획대로 적용: 본선·상선 전주를 빔 지지로 바꾸고 다른 선로 트랙·지지점을 만든다. 반환: StationRange.
+    중간에 실패하면(구간 이동 자리 없음, 건넘선 빔 전주를 세울 수 없음 등) 적용 전 상태로 되돌리고 ValueError"""
+    import copy
+    snapshot = copy.deepcopy(runner.poledata), dict(runner.alignment_by_track or {})
+    try:
+        return _apply_station(runner, plan, alignment_for)
+    except Exception:
+        # 다른 곳(전선 처리·흐름방지 등)이 같은 dict 를 참조하므로 내용만 되돌림
+        runner.poledata.clear()
+        runner.poledata.update(snapshot[0])
+        if runner.alignment_by_track is not None:
+            runner.alignment_by_track.clear()
+            runner.alignment_by_track.update(snapshot[1])
+        raise
+
+
+def _apply_station(runner, plan, alignment_for):
     from core.pole.manual_pole_processor import ManualPoleProcessor
     from core.pole.pole_edit import regenerate
     from core.pole.pole_geometry import place_on_alignment, track_lists
@@ -212,23 +283,38 @@ def apply_station(runner, plan, alignment_for):
         raise ValueError('\n'.join(plan.problems) or '적용할 빔 측점이 없습니다.')
     settings = runner.dataprocessor.get_station_settings()
     gauge = settings['bracket_gauge']
-    rng = StationRange(plan.start, plan.end, positions=list(plan.positions), pairing=plan.pairing, single=plan.single,
-                       feeder=plan.feeder)
-    first, last = plan.positions[0], plan.positions[-1]
+    rng = StationRange(plan.start, plan.end, positions=plan.beam_positions, pairing=plan.pairing,
+                       single=plan.single, feeder=plan.feeder)
+    first, last = plan.beam_positions[0], plan.beam_positions[-1]
 
     # 0) 겹치는 에어조인트·에어섹션을 정거장 밖으로 (정거장 최우선)
     from core.station.section_relocate import relocate_sections
-    others = [(r.positions[0], r.positions[-1]) for r in station_ranges(runner) if r.positions]
+    others = [r.bounds for r in station_ranges(runner)]
     moves = relocate_sections(runner, (MAIN, SUB), first, last, alignment_for, others)
     rng.moved = tuple(m.describe() for m in moves)
     failed = [m for m in moves if m.new_start is None]
     if failed:
         raise ValueError('정거장 밖으로 옮길 자리가 없는 구간이 있습니다:\n' + '\n'.join(m.describe() for m in failed))
 
-    # 1) 본선·상선: 첫~마지막 빔 측점 사이 전주를 빔 지지로
+    # 0-1) 건넘선 한가운데 빔: 본선·상선 전주를 그 측점으로 옮기거나 새로 세움
+    from core.alignment.rail_alignment import is_span_visible
+    for mid in plan.crossover_beams:
+        crossover = next(c for c in plan.crossovers if c.covers(mid))
+        for track in (MAIN, SUB):
+            # 상선은 그 측점에 레일이 그려질 때만 (정거장 안에서 상선 레일이 끊긴 노선 — 서해선 홍성)
+            if runner.poledata.get(track) and (track == MAIN or is_span_visible(alignment_for(runner, track), mid, None)):
+                note = _pole_at(runner, track, mid, crossover, alignment_for)
+                if note:
+                    rng.moved += (note,)
+
+    # 1) 본선·상선: 첫~마지막 빔 측점 사이(건넘선 빔은 그 측점) 전주를 빔 지지로
+    group = (plan.positions[0], plan.positions[-1]) if plan.positions else None
+
+    def is_beam(pos):
+        return (group is not None and group[0] <= pos <= group[1]) or pos in plan.crossover_beams
     for track in (MAIN, SUB):
         for pole in runner.poledata.get(track, []):
-            if not (first <= pole.pos <= last):
+            if not is_beam(pole.pos):
                 continue
             rng.saved_gauges[pole.uid] = pole.gauge
             pole.support = 'beam'
@@ -237,7 +323,7 @@ def apply_station(runner, plan, alignment_for):
     # 2) 다른 선로: 레일이 그려지는 빔 측점마다 지지점
     main_poles = {p.pos: p for p in runner.poledata.get(MAIN, [])}
     sub_key = sub_rail(runner)
-    for pos in plan.positions:
+    for pos in plan.beam_positions:
         # 같은 위치라 합친 선로도 지지점을 둔다 (단면은 대표 선로로 구성, 브래킷 지지점은 대표와 같음)
         rails = plan.all_rails.get(pos) or plan.rails[pos]
         xs = list(rails.values())
@@ -259,11 +345,14 @@ def apply_station(runner, plan, alignment_for):
                                                    side * gauge, None, 'I', track, side)
             pole.support = 'beam'
             poles.append(pole)
+    # 2-1) 건넘선 선로: 빔 측점(애자·지지금구), 구간 안 일반 전주 측점(그 전주 쪽), 양 끝(전선 끝점)
+    for crossover in plan.crossovers:
+        _crossover_supports(runner, crossover, set(rng.positions), main_poles)
     assign_station_mounts(runner, rng, alignment_for, regenerate_poles=False)
     for track in (MAIN, SUB):
         al = alignment_for(runner, track) if runner.poledata.get(track) else None
         for pole in runner.poledata.get(track, []):
-            if first <= pole.pos <= last:
+            if is_beam(pole.pos):
                 place_on_alignment(pole, al, *track_lists(runner, track))
                 regenerate(runner, pole, al)
     for track in sort_tracks(runner.poledata):
@@ -279,6 +368,60 @@ def apply_station(runner, plan, alignment_for):
         PoleUpdator.update_all(poles, al)
     station_ranges(runner).append(rng)
     return rng
+
+
+def _pole_at(runner, track, pos, crossover, alignment_for):
+    """트랙에 pos 전주가 있게 한다: 건넘선 구간 안 가장 가까운 일반 전주를 옮기고, 경간표 때문에 안 되면 새로 세움.
+    반환: 바꾼 내용 (없으면 None)"""
+    from core.pole.pole_edit import add_pole, move_pole
+    poles = runner.poledata[track]
+    if any(float(p.pos) == float(pos) for p in poles):
+        return None
+    al = alignment_for(runner, track)
+    near = sorted((p for p in poles if crossover.start < p.pos < crossover.end and p.section is None
+                   and getattr(p, 'support', 'mast') == 'mast'), key=lambda p: abs(p.pos - pos))
+    for pole in near[:1]:
+        old = pole.pos
+        try:
+            move_pole(runner, pole, pos, al)
+            return f'[{track}] 전주 {pole.post_number} {old:g}m → {pos:g}m (건넘선 빔)'
+        except ValueError:
+            pass
+    ref = min(poles, key=lambda p: abs(p.pos - pos))
+    number = f'{ref.post_number}X'
+    while any(p.post_number == number for p in poles):
+        number += 'X'
+    add_pole(runner, track, pos, number, ref.gauge, ref.base_type, al)
+    return f'[{track}] 전주 {number} {pos:g}m 추가 (건넘선 빔)'
+
+
+def _crossover_supports(runner, crossover, beam_positions, main_poles):
+    """건넘선 선로(railN) 지지점: 구간 안 본선 전주 측점마다 (빔이면 'crossover', 아니면 'track'), 양 끝 'end'"""
+    from core.pole.manual_pole_processor import ManualPoleProcessor
+    key = crossover.rail
+    track = rail_track(key)
+    al = runner.rail_alignments[key]
+    runner.alignment_by_track[track] = al
+    poles = runner.poledata.setdefault(track, [])
+    points = [(p, 'crossover' if p in beam_positions else 'track') for p in sorted(main_poles)
+              if crossover.start < p < crossover.end]
+    inner = [p for p, _ in points]
+    for end in (crossover.start, crossover.end):
+        if all(abs(end - p) >= 1 for p in inner):
+            points.append((end, 'end'))
+    for pos, kind in sorted(points):
+        if any(float(p.pos) == float(pos) for p in poles):
+            continue
+        main_pole = main_poles.get(pos)
+        number = f'{main_pole.post_number}-{key}' if main_pole else f'{pos:g}-{key}'
+        pole = ManualPoleProcessor.create_pole(al, runner.dataprocessor, runner.idxlib, runner.curvelist,
+                                               runner.pitchlist, runner.structure_list, pos, number,
+                                               0.0, None, 'I', track, -1)
+        pole.gauge = 0.0
+        pole.support = 'beam' if kind == 'crossover' else 'wire'
+        pole.beam_mount = kind
+        pole.wire_offsets = {'CW': (0.0, None)}     # 건넘선 전차선은 편위 없이 선로 중심
+        poles.append(pole)
 
 
 def _beam_poles(runner, first=None, last=None):
@@ -301,6 +444,12 @@ def _rails_of(runner, tracks, pos, alignment_for):
             for track in tracks}
 
 
+def _split_crossovers(tracks):
+    """{트랙: 전주} → (일반 선로, 건넘선 선로)"""
+    normal = {t: p for t, p in tracks.items() if getattr(p, 'beam_mount', 'hanger') not in CROSSOVER_MOUNTS}
+    return normal, {t: p for t, p in tracks.items() if t not in normal}
+
+
 def assign_station_mounts(runner, rng, alignment_for, regenerate_poles=True):
     """범위의 빔 측점마다 브래킷 설치 규칙으로 선로별 지지점(건식게이지·방향·beam_mount)을 정한다. 반환: 알림 목록"""
     from core.pole.pole_edit import regenerate
@@ -311,12 +460,15 @@ def assign_station_mounts(runner, rng, alignment_for, regenerate_poles=True):
     if not rng.positions:
         return []
     notes = []
-    by_pos = _beam_poles(runner, rng.positions[0], rng.positions[-1])
+    by_pos = _beam_poles(runner, *rng.bounds)
     for pos in sorted(by_pos):
-        tracks = by_pos[pos]
+        tracks, crossings = _split_crossovers(by_pos[pos])
+        if not tracks:
+            continue
         rails = _rails_of(runner, tracks, pos, alignment_for)
+        barriers = list(_rails_of(runner, crossings, pos, alignment_for).values())
         portal = compose_portal(pos, rails, settings)
-        mounts, n = assign_mounts(portal, *rules, settings['bracket_gauge'])
+        mounts, n = assign_mounts(portal, *rules, settings['bracket_gauge'], barriers)
         notes += n
         for track, pole in tracks.items():
             key = rail_index(runner, track)
@@ -356,7 +508,7 @@ def station_link_rule(runner, track):
     정거장 사이(빔이 없는 구간)를 건너는 전선을 만들지 않는다. 본선·상선은 None (제한 없음)"""
     if parse_rail_track(track) is None:
         return None
-    ranges = [(r.positions[0], r.positions[-1]) for r in station_ranges(runner) if r.positions]
+    ranges = [r.bounds for r in station_ranges(runner)]
 
     def same_station(pole, next_pole):
         return any(a <= pole.pos <= b and a <= next_pole.pos <= b for a, b in ranges)
@@ -385,7 +537,7 @@ def remove_station(runner, uid, alignment_for):
                 place_on_alignment(pole, al, *track_lists(runner, track))
                 regenerate(runner, pole, al)
     if rng.positions:
-        first, last = rng.positions[0], rng.positions[-1]
+        first, last = rng.bounds
         for track in list(runner.poledata):
             if parse_rail_track(track) is None:
                 continue
@@ -414,15 +566,24 @@ def build_portals(runner):
     sides = {uid: (1 if g > 0 else -1) for rng in ranges for uid, g in rng.saved_gauges.items()}
     modes = {uid: rng.feeder_mode(settings) for rng in ranges for uid in rng.saved_gauges}
     for pos in sorted(by_pos):
-        rails = _rails_of(runner, by_pos[pos], pos, alignment_for)
-        main_pole = by_pos[pos].get(MAIN)
+        tracks, crossings = _split_crossovers(by_pos[pos])
+        if not tracks:
+            continue
+        rails = _rails_of(runner, tracks, pos, alignment_for)
+        main_pole = tracks.get(MAIN)
         portal = compose_portal(pos, rails, settings, post_number=main_pole.post_number if main_pole else '')
         portals.append(portal)
+        # 건넘선: 그 위치를 지나는 빔에 현수애자 + 조가선지지금구
+        for track, pole in crossings.items():
+            x = _rails_of(runner, {track: pole}, pos, alignment_for)[rail_index(runner, track)]
+            beam = next((b for b in portal.beams if portal.columns[b.start].x <= x <= portal.columns[b.end].x),
+                        portal.beams[0])
+            set_crossover_support(pole, beam, settings, runner.dataprocessor, runner.idxlib)
         # 하수강을 그 선로를 지지하는 빔 형식에 맞춤 (같은 위치라 합친 레일은 대표 레일의 빔)
         representative = {k: rep for rep, others in portal.merged.items() for k in others}
         beam_by_rail = {key: beam for beam in portal.beams for key in beam.rails}
         feeders = {}                     # 본선·상선 {트랙: (전주, x, 빔)}
-        for track, pole in by_pos[pos].items():
+        for track, pole in tracks.items():
             key = rail_index(runner, track)
             beam = beam_by_rail.get(representative.get(key, key))
             if beam is not None:
@@ -443,6 +604,37 @@ def build_portals(runner):
 
 
 FEEDER_FRAME_SPEC = '전주대용물'
+CROSSOVER_SPEC = '건넘선'
+
+
+def set_crossover_support(pole, beam, settings, dataprocessor, idxlib):
+    """건넘선 빔 지지점: 빔 아래에 현수애자, 그 아래 조가선 높이에 조가선지지금구 (선로 중심, 편위 0).
+    자동으로 단 것만 바꾸고 사용자가 단 설비는 둔다"""
+    from core.equipment.equipment_data import EquipmentDATA
+    from core.station.mesh import beam_bottom
+    from enums.component_role import ComponentRole
+
+    opts = settings['crossover']
+    pole.equipments = [e for e in (pole.equipments or []) if getattr(e, 'spec', '') != CROSSOVER_SPEC]
+    pole.brackets, pole.mast = [], None
+
+    def add(index, y, role):
+        if index:
+            pole.equipments.append(EquipmentDATA(name=idxlib.get_name(index) if idxlib is not None else '',
+                                                 index=index, offset=(0.0, round(y, 6)), type='건넘선지지',
+                                                 role=role, spec=CROSSOVER_SPEC))
+    add(opts['insulator'], beam_bottom(beam.type, beam.length, settings) - INSULATOR_TOP, ComponentRole.INSULATOR)
+    fitting = opts['fitting']
+    if fitting is None:
+        try:
+            fitting = (dataprocessor.get_fittings()[1] or {}).get('일반용')
+        except Exception:  # noqa: BLE001 - 데이터셋에 금구 항목이 없음
+            fitting = None
+    system, cw = dataprocessor.get_contact_wire_and_massanger_wire_info(pole.structure)
+    add(fitting, cw + system, ComponentRole.FIT_MW)
+
+
+INSULATOR_TOP = 0.082       # 현수애자 T-s 오브젝트 원점 위 높이 (assets/preview/전철전력/공통/애자/현수애자T-s.csv)
 
 
 def _frame(index, x, dy, idxlib):

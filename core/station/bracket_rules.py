@@ -43,19 +43,29 @@ def check_feeder_mode(mode):
         raise ValueError(f'급전선 전주대용물 방식은 {", ".join(FEEDER_MODES)} 중 하나: {mode}')
 
 
-def pair_tracks(xs, pairing):
-    """정렬된 선로 x 목록 → 짝 [(i, i+1), ...] (이웃끼리만)"""
+def pair_tracks(xs, pairing, barriers=()):
+    """정렬된 선로 x 목록 → 짝 [(i, i+1), ...] (이웃끼리만). barriers: 사이에 있으면 짝짓지 않는 x (건넘선 —
+    가운데에 건넘선 애자가 오므로 하수강을 같이 쓸 수 없다)"""
+    def open_gap(i):
+        return not any(xs[i] < b < xs[i + 1] for b in barriers)
     if pairing == 'left':
-        return [(i, i + 1) for i in range(0, len(xs) - 1, 2)]
+        pairs, i = [], 0
+        while i < len(xs) - 1:
+            if open_gap(i):
+                pairs.append((i, i + 1))
+                i += 2
+            else:
+                i += 1
+        return pairs
     taken, pairs = set(), []
-    for gap, i in sorted((xs[i + 1] - xs[i], i) for i in range(len(xs) - 1)):
+    for gap, i in sorted((xs[i + 1] - xs[i], i) for i in range(len(xs) - 1) if open_gap(i)):
         if i not in taken and i + 1 not in taken:
             taken.update((i, i + 1))
             pairs.append((i, i + 1))
     return sorted(pairs)
 
 
-def assign_mounts(portal, pairing, single, bracket_gauge):
+def assign_mounts(portal, pairing, single, bracket_gauge, barriers=()):
     """단면의 선로별 브래킷 지지점 → ({레일: Mount}, [알림]). 같은 위치라 합친 레일은 대표 레일과 같은 지지점"""
     check_rules(pairing, single)
     mounts, notes = {}, []
@@ -63,7 +73,7 @@ def assign_mounts(portal, pairing, single, bracket_gauge):
         left, right = portal.columns[beam.start].x, portal.columns[beam.end].x
         keys = sorted(beam.rails, key=lambda k: portal.rails[k])
         xs = [portal.rails[k] for k in keys]
-        pairs = pair_tracks(xs, pairing)
+        pairs = pair_tracks(xs, pairing, barriers)
         paired = set()
         for i, j in pairs:
             mid = (xs[i] + xs[j]) / 2

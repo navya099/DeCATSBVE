@@ -27,6 +27,7 @@ class ComponentRole(_StrEnum):
     FIT_STEADY = '곡선당김금구'          # spec L/R
     # 설비
     FEEDER = '급전선설비'
+    INSULATOR = '애자'                   # 건넘선 빔 현수애자 등 (설비로 단 애자)
     SPREADER = '평행틀'
     TENSION = '장력장치'
     DEAD_END = '인류장치'

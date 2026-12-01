@@ -352,6 +352,15 @@ def pipe_beam_pole_length(row, length):
     return math.ceil(need / p['pole_step'] - 1e-9) * p['pole_step']
 
 
+def beam_bottom(beam_type, length, settings):
+    """빔 아랫면 높이 (레일면 기준 m) — 빔에 매다는 애자 높이"""
+    if beam_type == '트러스라멘빔':
+        return RAHMEN['bottom']
+    if beam_type == '강관빔':
+        return PIPE_BEAM['bottom']
+    return TRUSS['bottom']
+
+
 def beam_top(beam_type, length, settings):
     """빔 윗면 높이 (레일면 기준 m) — 빔 위에 얹는 전주대용물(급전선) 높이 보정에 쓴다"""
     if beam_type == '트러스라멘빔':

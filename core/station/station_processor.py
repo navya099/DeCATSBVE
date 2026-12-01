@@ -28,6 +28,9 @@ class StationSectionProcessor:
         else:
             CurveSectionProcessor.process(pole, dataprocessor, idxlib, rotation)
         mount = getattr(pole, 'beam_mount', 'hanger')
+        if mount in ('crossover', 'track', 'end'):   # 건넘선: 애자·지지금구는 build_portals 가 빔 높이에 맞춰 단다
+            pole.brackets, pole.mast = [], None
+            return
         if mount == 'column':
             pole.mast = None
             return
