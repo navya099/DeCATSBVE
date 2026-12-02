@@ -10,6 +10,7 @@ MIN_TENSION 이상 떨어진 자리를 먼저 고른다 (짧은 장력 구간 �
 from dataclasses import dataclass
 
 MAX_SHIFT = 20          # 정거장 앞뒤로 이 전주 수까지 자리를 찾음
+STATION_GAP = 20.0      # 옮긴 구간 전주는 정거장 첫·마지막 빔에서 이만큼(m) 떨어져야 함 (빔 옆에 붙은 짧은 경간 방지)
 MIN_TENSION = 800.0     # 옮긴 에어조인트와 이웃 에어조인트 시작 측점 간격이 이보다 짧은 자리는 뒤로 미룸 (자동 1600m 의 절반)
 
 
@@ -50,8 +51,8 @@ def _find_slot(runner, inst, first, last, ranges):
     from core.section_edit import plan_add
     poles = runner.poledata[inst.track]
     n = inst.kind.n_poles
-    before_end = max((i for i, p in enumerate(poles) if p.pos < first), default=None)
-    after_start = min((i for i, p in enumerate(poles) if p.pos > last), default=None)
+    before_end = max((i for i, p in enumerate(poles) if p.pos <= first - STATION_GAP), default=None)
+    after_start = min((i for i, p in enumerate(poles) if p.pos >= last + STATION_GAP), default=None)
     candidates = []
     for shift in range(MAX_SHIFT + 1):
         if before_end is not None and before_end - n + 1 - shift >= 0:

@@ -236,6 +236,8 @@ class DatasetGetter:
         # 정거장 단면에 넣는 선로: 본선에서 이웃 선로 간격이 이 거리(m) 이하로 이어지는 선로만
         # (rail_info 의 멀리 떨어진 다른 노선 레일 제외. 섬식 승강장 사이 선로간격도 들어가게)
         'max_track_gap': 15.0,
+        # 분기주축(이론교점) 전주끼리 이보다(m) 가까우면 한 빔을 같이 씀 (core/station/turnout.py)
+        'turnout_min_spacing': 10.0,
         # 선로 높이 허용차(m): 본선과 이 안에서 같은 높이로 이어지는 레일만 선로 (사면·지형을 레일로 그린 노선 —
         # core/station/portal.track_blocks)
         'track_height_tolerance': 0.3,
@@ -286,6 +288,8 @@ class DatasetGetter:
             'track_height_tolerance': float(over.get('track_height_tolerance',
                                                      data.get('track_height_tolerance',
                                                               base['track_height_tolerance']))),
+            'turnout_min_spacing': float(over.get('turnout_min_spacing',
+                                                  data.get('turnout_min_spacing', base['turnout_min_spacing']))),
             'max_track_gap': float(over.get('max_track_gap', data.get('max_track_gap', base['max_track_gap']))),
             'auto_merge_gap': int(over.get('auto_merge_gap', data.get('auto_merge_gap', base['auto_merge_gap']))),
             'crossover': {**base['crossover'], **(data.get('crossover') or {})},

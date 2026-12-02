@@ -140,6 +140,8 @@ class StationEditor(tk.Toplevel):
                 lines.append(f'          브래킷 {plan.mounts[pos]}')
         for c in getattr(plan, 'crossovers', []):
             lines.append(f'  {c.label}')
+        for pos, tol, group in getattr(plan, 'turnout_beams', []):
+            lines.append(f'  분기주축 빔 {pos:g}m: ' + ', '.join(t.label for t in group))
         if getattr(plan, 'crossover_beams', None):
             lines.append(f'  건넘선 한가운데 새 빔: {", ".join(f"{p:g}m" for p in plan.crossover_beams)} '
                          '(가까운 전주를 옮기거나 새로 세움)')

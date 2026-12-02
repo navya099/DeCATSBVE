@@ -374,9 +374,11 @@ def test_detect_merge_gap(cfg, tmp_path):
     poles = [p.pos for p in runner.poledata['main'] if 540 <= p.pos <= 855]
     hole = poles[1]                     # 두 번째 전주(레일 4 없는 곳)에서 레일 3 이 안 그려지게
     rail3.visible_blocks = {b for b in rail3.visible_blocks if not (hole - 25 < b <= hole)}
-    assert len(detect_stations(runner, min_positions=1, merge_gap=0).plans) == 2
     merged = detect_stations(runner, min_positions=1, merge_gap=1).plans
     assert len(merged) == 1 and merged[0].start == poles[0] and merged[0].end == poles[-1]
+    # merge_gap=0 이면 두 묶음이지만, 사이가 join_distance(100m) 안이라 한 정거장으로 합침
+    split = detect_stations(runner, min_positions=1, merge_gap=0).plans
+    assert len(split) == 1 and split[0].positions == merged[0].positions
 
 
 def test_far_rails_are_not_station_tracks(cfg):
@@ -515,13 +517,14 @@ def test_crossover_station_beam_and_supports(cfg_xo):
     # 전선: 지지점 사이 모두, 편위 0
     assert len(runner.wire_data['rail5']) == len(rail5) - 1
     assert all(w.offset[0] == 0.0 for span in runner.wire_data['rail5'] for w in span.wires)
-    # 정거장 안 건넘선(레일 6)은 그 구간의 빔 측점(720·765)에서 지지 — 새 빔 없음
+    # 정거장 안 건넘선(레일 6): 양 끝 분기주축(700·775) 빔과 그 사이 고르게 다시 놓은 빔(738)
     rail6 = runner.poledata['rail6']
-    assert [p.beam_mount for p in rail6] == ['end', 'crossover', 'crossover', 'end']
+    assert [(p.pos, p.beam_mount) for p in rail6] == [(700, 'end'), (738, 'crossover'), (775, 'end')]
     station = next(r for r in runner.station_ranges if r.positions[0] == 540)
-    assert 1250 not in station.positions and not [p for p in runner.poledata['rail6'] if p.pos == 738]
+    assert 1250 not in station.positions and {700, 738, 775} <= set(station.positions)
     # 삭제하면 건넘선 지지점도 지움
-    xo_range = next(r for r in runner.station_ranges if r.positions == [1250])
+    xo_range = next(r for r in runner.station_ranges if 1250 in r.positions)
+    assert xo_range.positions == [1200, 1250, 1300]          # 양 끝 분기주축(이론교점) + 가운데
     remove_station(runner, xo_range.uid, alignment_for)
     assert 'rail5' not in runner.poledata
 
@@ -570,3 +573,40 @@ def test_apply_station_rolls_back_on_failure(cfg_xo, monkeypatch):
     assert runner.poledata is poledata
     assert {t: [(p.pos, p.support, p.gauge) for p in ps] for t, ps in runner.poledata.items()} == before
     assert not station_edit.station_ranges(runner)
+
+
+
+def test_find_turnouts(cfg_xo):
+    """이론교점: 분기선 직선부를 모선까지 늘인 점, tg = 기울기, 허용오차 = 0.2/tg (KR DR E-03190-02)"""
+    from core.station.turnout import find_turnouts, turnout_positions
+    runner = _run(cfg_xo)
+    found = {(t.rail, t.parent): t for t in find_turnouts(runner)}
+    assert set(found) == {(5, 0), (5, 1), (6, 3), (6, 0)}          # 건넘선 양 끝 (측선 3·4 는 분기 아님)
+    t = found[(5, 0)]
+    assert t.center == 1200 and t.tan == pytest.approx(0.044, abs=0.002) and t.number == 23
+    assert t.tolerance == pytest.approx(0.2 / t.tan)
+    assert found[(5, 1)].center == 1300 and found[(6, 3)].center == 700 and found[(6, 0)].center == 775
+    assert [pos for pos, _ in turnout_positions(found.values())] == [700, 775, 1200, 1300]
+
+
+def test_turnout_pole_at_center(cfg_xo):
+    """정거장 적용: 이론교점 ± 허용오차 안에 전주가 없으면 가까운 전주를 옮기거나 세워 빔 (본선·상선 같은 측점)"""
+    runner = _run(cfg_xo)
+    before = [p.pos for p in runner.poledata['main'] if 1150 <= p.pos <= 1350]
+    assert 1200 not in before and 1300 not in before
+    plan = plan_station(runner, 1200, 1300)
+    assert [(pos, round(tol, 1)) for pos, tol, _ in plan.turnout_beams] == [(1200, 4.5), (1300, 4.5)]
+    rng = apply_station(runner, plan, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    for track in ('main', 'sub'):
+        for pos in (1200, 1300):
+            pole = _beam_pole(runner, track, pos)
+            assert pole.support == 'beam'
+    assert any('분기주축' in m for m in rng.moved)
+    assert {p.pos for p in runner.station_portals} >= {1200, 1250, 1300}
+    assert not runner.wire_errors and not runner.pole_errors
+    # 분기주축 사이·앞뒤 전주는 고르게 다시 놓아 20m 보다 짧은 경간이 없음, 상선은 본선과 같은 측점
+    main = [p.pos for p in runner.poledata['main'] if 1100 <= p.pos <= 1400]
+    assert min(b - a for a, b in zip(main, main[1:])) >= 20
+    assert [p.pos for p in runner.poledata['sub'] if 1150 <= p.pos <= 1350] == [p for p in main if 1150 <= p <= 1350]
