@@ -92,13 +92,13 @@ def test_plan_rejects_without_sidings(cfg):
 
 def test_apply_converts_poles_and_creates_tracks(cfg):
     runner = _run(cfg)
-    plan = plan_station(runner, 450, 950)
+    plan = plan_station(runner, 450, 950, pairing='nearest')
     rng = apply_station(runner, plan, alignment_for)
     with contextlib.redirect_stdout(io.StringIO()):
         rebuild(runner)
     settings = runner.dataprocessor.get_station_settings()
     first, last = rng.positions[0], rng.positions[-1]
-    # 기본 규칙(가까운 쌍부터): 본선(0)·상선(+4.4) 이 짝 → 가운데 하수강 하나를 본선 지지점이 내고 상선은 브래킷만
+    # 가까운 쌍부터: 본선(0)·상선(+4.4) 이 짝 → 가운데 하수강 하나를 본선 지지점이 내고 상선은 브래킷만
     for track, gauge, mount in (('main', 2.2, 'hanger'), ('sub', -2.2, 'shared')):
         for pole in runner.poledata[track]:
             if first <= pole.pos <= last:
@@ -189,7 +189,7 @@ def test_hanger_follows_beam_type(cfg):
     """하수강은 그 선로를 지지하는 빔 형식의 하수강 (트러스빔 H하수강 / 트러스라멘빔 H하수강-트러스라멘빔용).
     사용자가 바꾼 하수강은 rebuild 해도 유지"""
     runner = _run(cfg)
-    apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    apply_station(runner, plan_station(runner, 450, 950, pairing='nearest'), alignment_for)
     runner.dataprocessor.station_overrides = {'middle_pole_min_spacing': 30}   # 중간 기둥 없음 → 긴 빔은 라멘
     with contextlib.redirect_stdout(io.StringIO()):
         rebuild(runner)
@@ -244,7 +244,7 @@ def test_bracket_rules_left_pairing_and_column(cfg):
 
 def test_set_station_rules_reassigns(cfg):
     runner = _run(cfg)
-    rng = apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    rng = apply_station(runner, plan_station(runner, 450, 950, pairing='nearest'), alignment_for)
     pos = rng.positions[0]
     assert _beam_pole(runner, 'sub', pos).beam_mount == 'shared'
     _, notes = set_station_rules(runner, rng.uid, 'left', 'hanger', alignment_for)
@@ -497,7 +497,7 @@ def test_crossover_station_beam_and_supports(cfg_xo):
     found = detect_stations(runner)
     xo = next(p for p in found.plans if not p.positions)
     assert (xo.start, xo.end, xo.crossover_beams) == (1200, 1300, [1250]) and xo.ok
-    assert xo.mounts[1250] == '0 하수강(-2.10) | 1 하수강(+6.50)'           # 건넘선을 사이에 두고 짝짓지 않음
+    assert xo.mounts[1250] == '0 기둥(-3.50) | 1 기둥(+7.90)'               # 바깥 선로는 기둥에 직접 (기본 'outer')
     for plan in found.plans:
         apply_station(runner, plan, alignment_for)
     with contextlib.redirect_stdout(io.StringIO()):
@@ -505,7 +505,7 @@ def test_crossover_station_beam_and_supports(cfg_xo):
     assert not runner.wire_errors and not runner.pole_errors
     for track in ('main', 'sub'):
         pole = _beam_pole(runner, track, 1250)
-        assert pole.support == 'beam' and pole.beam_mount == 'hanger'
+        assert pole.support == 'beam' and pole.beam_mount == 'column'     # 바깥 선로 → 기둥 (건넘선 쪽 하수강 없음)
     portal = next(p for p in runner.station_portals if p.pos == 1250)
     assert sorted(portal.rails) == [0, 1] and len(portal.columns) == 2
     rail5 = runner.poledata['rail5']
@@ -750,6 +750,38 @@ def test_virtual_main_has_no_catenary(tmp_path):
         rebuild(runner)
     assert all(p.support == 'wire' for p in runner.poledata['main'] if p.pos < 1000)
     rail8 = [p for p in runner.poledata['rail8'] if p.pos in rng.positions]
-    assert rail8 and all(p.support == 'beam' and p.beam_mount in ('hanger', 'shared') for p in rail8)
+    assert rail8 and all(p.support == 'beam' and p.beam_mount in ('hanger', 'shared', 'column') for p in rail8)
     assert all(0 not in portal.rails for portal in runner.station_portals)
     assert len(runner.wire_data['rail8']) == len(runner.poledata['rail8']) - 1 and not runner.wire_errors
+
+
+def test_outer_tracks_on_columns(cfg):
+    """기본 규칙 'outer': 기둥 옆(건식게이지 안) 바깥 선로는 기둥에 직접, 안쪽 선로끼리 하수강 짝 (사용자 결정)"""
+    from core.station.bracket_rules import assign_mounts
+    from core.station.portal import compose_portal
+    settings = _station_settings()
+    portal = compose_portal(0, {3: -5.0, 0: 0.0, 1: 4.4, 4: 12.5}, settings)
+    mounts, _ = assign_mounts(portal, 'outer', 'hanger', settings['bracket_gauge'], (), settings['gauge'])
+    kinds = {k: m.kind for k, m in mounts.items()}
+    assert kinds[3] == 'column' and kinds[4] == 'column'          # 양 끝 바깥 선로
+    assert {kinds[0], kinds[1]} == {'hanger', 'shared'}           # 안쪽 두 선로는 하수강 하나를 같이
+    assert mounts[3].x == pytest.approx(-5.0 - settings['gauge'])
+    # 기둥과 선로 사이로 건넘선이 지나면 그 선로는 하수강
+    mounts, _ = assign_mounts(portal, 'outer', 'hanger', settings['bracket_gauge'], [-7.0], settings['gauge'])
+    assert mounts[3].kind == 'hanger'
+    # 기둥이 건식게이지보다 멀면(다른 선로를 피해 바깥으로 옮긴 기둥) 하수강
+    far = compose_portal(0, {0: 0.0, 1: 4.4}, settings, obstacles=[7.3])
+    mounts, _ = assign_mounts(far, 'outer', 'hanger', settings['bracket_gauge'], (), settings['gauge'])
+    assert mounts[0].kind == 'column' and mounts[1].kind == 'hanger'
+    runner = _run(cfg)
+    rng = apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert rng.rules(runner.dataprocessor.get_station_settings())[0] == 'outer'
+    col = [p for t in runner.poledata for p in runner.poledata[t] if p.support == 'beam' and p.beam_mount == 'column']
+    assert col and all(p.mast is None and p.brackets for p in col) and not runner.wire_errors
+
+
+def _station_settings():
+    from dataset.dataset_getter import DatasetGetter
+    return DatasetGetter({}).get_station_settings()

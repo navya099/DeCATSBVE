@@ -119,7 +119,7 @@ def plan_station(runner, start, end, pairing='', single='', feeder=''):
     pairing·single = 브래킷 설치 규칙, feeder = 급전선 전주대용물 방식 (빈 값이면 데이터셋 기본값)"""
     start, end = float(min(start, end)), float(max(start, end))
     if pairing or single:
-        check_rules(pairing or 'nearest', single or 'hanger')
+        check_rules(pairing or 'outer', single or 'hanger')
     if feeder:
         check_feeder_mode(feeder)
     plan = StationPlan(start, end, pairing=pairing, single=single, feeder=feeder)
@@ -190,7 +190,7 @@ def plan_station(runner, start, end, pairing='', single='', feeder=''):
     for pos in plan.beam_positions:
         barriers = [_crossover_x(runner, c, pos) for c in plan.crossovers if c.covers(pos)]
         portal = compose_portal(pos, plan.rails[pos], settings, obstacles=column_obstacles(runner, pos, plan.rails[pos]))
-        mounts, notes = assign_mounts(portal, *rules, settings['bracket_gauge'], barriers)
+        mounts, notes = assign_mounts(portal, *rules, settings['bracket_gauge'], barriers, settings['gauge'])
         plan.mounts[pos] = describe_mounts(portal, mounts)
         plan.notes += notes
     return plan
@@ -583,7 +583,7 @@ def assign_station_mounts(runner, rng, alignment_for, regenerate_poles=True):
         rails = _rails_of(runner, tracks, pos, alignment_for)
         barriers = list(_rails_of(runner, crossings, pos, alignment_for).values())
         portal = compose_portal(pos, rails, settings, obstacles=column_obstacles(runner, pos, rails))
-        mounts, n = assign_mounts(portal, *rules, settings['bracket_gauge'], barriers)
+        mounts, n = assign_mounts(portal, *rules, settings['bracket_gauge'], barriers, settings['gauge'])
         notes += n
         joined = {k: rep for rep, others in portal.merged.items() for k in others}
         for track, pole in tracks.items():
