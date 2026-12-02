@@ -24,7 +24,7 @@ import uuid
 from core.station.bracket_rules import (FEEDER_MODES, PAIRING_RULES, SINGLE_RULES, assign_mounts,
                                        check_feeder_mode, check_rules, describe_mounts)
 from core.station.crossover import CROSSOVER_MOUNTS, cluster, crossover_keys_at, find_crossovers
-from core.station.portal import compose_portal, merge_same_track, rail_offset, range_rails, station_rails
+from core.station.portal import compose_portal, merge_same_track, rail_offset, rails_at, range_rails, station_rails
 from core.station.station_processor import set_hanger_for_beam
 from core.tracks import MAIN, SUB, parse_rail_track, rail_index, rail_track, sort_tracks
 
@@ -188,12 +188,18 @@ def plan_station(runner, start, end, pairing='', single='', feeder=''):
                              '먼저 구간 편집기에서 정리하세요.')
     rules = (pairing or settings['bracket_pairing'], single or settings['single_track_support'])
     for pos in plan.beam_positions:
-        portal = compose_portal(pos, plan.rails[pos], settings)
         barriers = [_crossover_x(runner, c, pos) for c in plan.crossovers if c.covers(pos)]
+        portal = compose_portal(pos, plan.rails[pos], settings, obstacles=column_obstacles(runner, pos, plan.rails[pos]))
         mounts, notes = assign_mounts(portal, *rules, settings['bracket_gauge'], barriers)
         plan.mounts[pos] = describe_mounts(portal, mounts)
         plan.notes += notes
     return plan
+
+
+def column_obstacles(runner, pos, rails):
+    """기둥을 세우면 안 되는 선로 x: 측점에서 레일이 그려지는 선로(rails_at) 중 단면 선로(rails)가 아닌 것 —
+    건넘선(지지점이 없는 측점 포함), 분기 목에서 합친 레일, 정거장 선로가 아닌 이웃 선로"""
+    return [x for key, x in rails_at(runner, pos).items() if key not in rails]
 
 
 def _crossover_x(runner, crossover, pos):
@@ -576,7 +582,7 @@ def assign_station_mounts(runner, rng, alignment_for, regenerate_poles=True):
             continue
         rails = _rails_of(runner, tracks, pos, alignment_for)
         barriers = list(_rails_of(runner, crossings, pos, alignment_for).values())
-        portal = compose_portal(pos, rails, settings)
+        portal = compose_portal(pos, rails, settings, obstacles=column_obstacles(runner, pos, rails))
         mounts, n = assign_mounts(portal, *rules, settings['bracket_gauge'], barriers)
         notes += n
         joined = {k: rep for rep, others in portal.merged.items() for k in others}
@@ -729,7 +735,8 @@ def build_portals(runner):
             continue
         rails = _rails_of(runner, tracks, pos, alignment_for)
         main_pole = tracks.get(MAIN)
-        portal = compose_portal(pos, rails, settings, post_number=main_pole.post_number if main_pole else '')
+        portal = compose_portal(pos, rails, settings, post_number=main_pole.post_number if main_pole else '',
+                                obstacles=column_obstacles(runner, pos, rails))
         portals.append(portal)
         # 건넘선: 그 위치를 지나는 빔에 현수애자 + 조가선지지금구
         for track, pole in crossings.items():

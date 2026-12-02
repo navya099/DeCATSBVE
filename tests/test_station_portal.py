@@ -138,3 +138,23 @@ def test_preview_portal_columns_and_placeholder_beams():
     assert len(result.objects) == len(portal.columns) + len(portal.beams)
     xs = [float(line.split(',')[1]) for line in beam_box_lines(8.75) if line.startswith('AddVertex')]
     assert min(xs) == 0 and max(xs) == 8.75
+
+
+def test_columns_avoid_other_tracks():
+    """기둥은 단면에 넣지 않은 선로(건넘선·분기 목에서 합친 레일·이웃 선로) 위에 서지 않는다 (서해선 홍성 1020m —
+    레일 15·4 사이 가운데 기둥이 건넘선 레일 19 위에 섰다)"""
+    rails = {15: -4.3, 4: 6.8}
+    plain = compose_portal(1020, rails, SETTINGS)
+    assert [round(c.x, 2) for c in plain.columns] == [-7.8, 1.25, 10.3]       # 간격 11.1m → 가운데 기둥
+    crossed = compose_portal(1020, rails, SETTINGS, obstacles=[1.83])
+    middle = [c.x for c in crossed.columns if c.position == 'middle']
+    assert middle == [pytest.approx(1.83 - 3.0)]           # 가운데(1.25)에 가장 가까우면서 두 선로·건넘선에서 3m 이상
+    narrow = compose_portal(0, {0: 0.0, 1: 7.0}, SETTINGS, obstacles=[3.0])
+    assert not [c for c in narrow.columns if c.position == 'middle']   # 3m 떨어진 자리가 없음 → 중간 기둥 없음
+    shifted = compose_portal(0, {0: 0.0, 1: 14.0}, SETTINGS, obstacles=[5.0])
+    middle = [c.x for c in shifted.columns if c.position == 'middle']
+    assert middle == [pytest.approx(8.0)]                # 가운데(7.0)에 가장 가까우면서 건넘선에서 3m
+    # 분기 목에서 합친 레일(2.07m)과 정거장 선로가 아닌 이웃 선로(+2.95m): 바깥 기둥이 그 선로 바깥으로
+    throat = compose_portal(0, {0: 0.0, 4: -2.07, 1: 4.3}, SETTINGS, obstacles=[7.25])
+    xs = sorted(c.x for c in throat.columns)
+    assert xs[0] == pytest.approx(-2.07 - SETTINGS['gauge']) and xs[-1] == pytest.approx(7.25 + SETTINGS['gauge'])
