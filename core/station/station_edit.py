@@ -80,6 +80,8 @@ class StationPlan:
     feeder: str = ''
     crossovers: list = field(default_factory=list)            # 정거장에 넣는 건넘선 (Crossover)
     crossover_beams: list = field(default_factory=list)       # 건넘선 한가운데에 새로 세울 빔 측점
+    turnouts: list = field(default_factory=list)              # 범위 안 분기기 (Turnout)
+    turnout_beams: list = field(default_factory=list)         # 분기주축 빔 측점 [(측점, 허용오차, [Turnout])]
 
     @property
     def ok(self):
@@ -87,7 +89,7 @@ class StationPlan:
 
     @property
     def beam_positions(self):
-        return sorted(set(self.positions) | set(self.crossover_beams))
+        return sorted(set(self.positions) | set(self.crossover_beams) | {p for p, _, _ in self.turnout_beams})
 
 
 def station_ranges(runner):
@@ -157,6 +159,20 @@ def plan_station(runner, start, end, pairing='', single='', feeder=''):
             plan.crossover_beams.append(c.mid)
     plan.crossover_beams.sort()
     main_positions = [p.pos for p in runner.poledata.get(MAIN, [])]
+    # 분기주축: 이론교점 ± 허용오차 안에 본선 전주가 있으면 그 전주, 없으면 이론교점에 빔 (적용할 때 전주를 옮기거나 세움)
+    from core.station.turnout import find_turnouts, out_of_tolerance, turnout_positions
+    plan.turnouts = find_turnouts(runner, plan.start, plan.end, settings)
+    positions_ = turnout_positions(plan.turnouts, settings['turnout_min_spacing'])
+    # 분기주축 빔과 가까운 건넘선 가운데 빔은 분기주축 빔이 대신함
+    plan.crossover_beams = [m for m in plan.crossover_beams
+                            if all(abs(m - c) >= settings['turnout_min_spacing'] for c, _ in positions_)]
+    for center, group in positions_:
+        tol = min(t.tolerance for t in group)
+        near = [p for p in main_positions if abs(p - center) <= tol + 1e-9]
+        pos = min(near, key=lambda p: abs(p - center)) if near else center
+        plan.turnout_beams.append((center, tol, group))
+        plan.notes += [f'{t.label}: 가까운 분기와 빔을 같이 써서 분기주축 {center}m 가 허용오차를 넘음'
+                       for t in out_of_tolerance(pos, group)]
     for mid in plan.crossover_beams:
         if not any(p < mid for p in main_positions) or not any(p > mid for p in main_positions):
             plan.problems.append(f'건넘선 빔 {mid:g}m 앞뒤에 본선 전주가 없습니다 (전주 배치 범위 밖).')
@@ -251,7 +267,14 @@ def detect_stations(runner, min_positions=None, merge_gap=None, pairing='', sing
         else:
             near[0], near[1] = min(near[0], c.start), max(near[1], c.end)
     ranges += [[min(c.start for c in g), max(c.end for c in g)] for g in cluster(alone, join)]
+    # join_distance 안으로 붙은 후보는 한 정거장 (사이를 지나는 선로가 두 정거장으로 끊기지 않게)
+    merged = []
     for a, b in sorted(ranges):
+        if merged and a - merged[-1][1] <= join:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    for a, b in merged:
         result.plans.append(plan_station(runner, a, b, pairing, single, feeder))
     return result
 
@@ -307,11 +330,32 @@ def _apply_station(runner, plan, alignment_for):
                 if note:
                     rng.moved += (note,)
 
-    # 1) 본선·상선: 첫~마지막 빔 측점 사이(건넘선 빔은 그 측점) 전주를 빔 지지로
+    # 0-2) 분기주축: 이론교점(가까운 분기끼리는 가운데)에 본선 전주를 두고 그 사이 전주를 다시 배치, 상선은 같은 측점 → 빔
+    from core.station.turnout import mirror, relayout
+    extra = set(plan.crossover_beams)
+    required = {center for center, _, _ in plan.turnout_beams}
+    if required and runner.poledata.get(MAIN):
+        rng.moved += tuple(relayout(runner, MAIN, required | extra, alignment_for))
+        if runner.poledata.get(SUB):
+            lo = min(required | extra | set(plan.positions or []) | {relayout.last_range[0]})
+            hi = max(required | extra | set(plan.positions or []) | {relayout.last_range[1]})
+            sub_al = alignment_for(runner, SUB)
+            rng.moved += tuple(mirror(runner, SUB, MAIN, lo, hi, alignment_for,
+                                      lambda pos: is_span_visible(sub_al, pos, None)))
+        extra |= required
+
+    # 1) 본선·상선: 첫~마지막 빔 측점 사이(건넘선·분기주축 빔은 그 측점) 전주를 빔 지지로
+    # 전주를 옮기거나 다시 놓아 측점이 바뀌었으므로, 첫~마지막 빔 자리(정거장 무리·분기주축·건넘선 가운데) 사이 전주는 모두 빔
     group = (plan.positions[0], plan.positions[-1]) if plan.positions else None
+    marks = set(extra) | (set(group) if group else set())
+    span = (min(marks), max(marks)) if required else group
 
     def is_beam(pos):
-        return (group is not None and group[0] <= pos <= group[1]) or pos in plan.crossover_beams
+        return (span is not None and span[0] <= pos <= span[1]) or pos in extra
+    beam_positions = sorted({p.pos for p in runner.poledata.get(MAIN, []) if is_beam(p.pos)} | extra)
+    rng.positions = beam_positions
+    all_rails = range_rails(runner, beam_positions, settings['max_track_gap'],
+                            lambda pos: crossover_keys_at(plan.crossovers, pos))
     for track in (MAIN, SUB):
         for pole in runner.poledata.get(track, []):
             if not is_beam(pole.pos):
@@ -323,9 +367,11 @@ def _apply_station(runner, plan, alignment_for):
     # 2) 다른 선로: 레일이 그려지는 빔 측점마다 지지점
     main_poles = {p.pos: p for p in runner.poledata.get(MAIN, [])}
     sub_key = sub_rail(runner)
-    for pos in plan.beam_positions:
+    for pos in beam_positions:
         # 같은 위치라 합친 선로도 지지점을 둔다 (단면은 대표 선로로 구성, 브래킷 지지점은 대표와 같음)
-        rails = plan.all_rails.get(pos) or plan.rails[pos]
+        rails = all_rails[pos]
+        if not rails:
+            continue
         xs = list(rails.values())
         middle = (min(xs) + max(xs)) / 2
         for key, x in rails.items():
