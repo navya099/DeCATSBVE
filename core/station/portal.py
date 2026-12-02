@@ -88,14 +88,14 @@ def rails_at(runner, pos, rail_keys=None):
     from utils.comom_util import get_block_index
     tolerance = runner.dataprocessor.get_station_settings()['track_height_tolerance']
     block = get_block_index(pos)
-    result = {0: 0.0}
+    result = {0: 0.0} if is_span_visible(main, pos, None) else {}   # 본선이 보이지 않는 기준선이면 선로 아님
     for key, al in (getattr(runner, 'rail_alignments', None) or {}).items():
         if rail_keys is not None and key not in rail_keys:
             continue
         if is_span_visible(al, pos, None) and block in track_blocks(main, al, tolerance):
             result[key] = rail_offset(main, al, pos)
     if rail_keys is not None and 0 not in rail_keys:
-        result.pop(0)
+        result.pop(0, None)
     return result
 
 
@@ -103,7 +103,9 @@ def connected_rails(rails, max_gap, anchor=0):
     """본선(anchor)에서 이웃 레일 간격이 max_gap 이하로 이어지는 레일만 {레일: x}.
     rail_info 에는 다른 노선처럼 수백 m~수 km 떨어진 레일도 있다 — 정거장 단면은 본선과 이어진 선로 무리만"""
     if anchor not in rails:
-        return dict(rails)
+        if not rails:
+            return {}
+        anchor = min(rails, key=lambda k: abs(rails[k]))   # 본선이 보이지 않는 구간: 기준선에 가장 가까운 선로
     order = sorted(rails.items(), key=lambda kv: kv[1])
     i = next(k for k, (key, _) in enumerate(order) if key == anchor)
     lo = hi = i

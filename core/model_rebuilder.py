@@ -102,11 +102,29 @@ def _repair_mast_offset(runner, pole):
     mast.offset = (mast.offset, y)  # 자동 생성과 같은 값 형식 유지 (CSV 표기 동일)
 
 
+def hide_virtual_main(runner):
+    """본선 레일 0 이 보이지 않는 기준선(빈 레일)인 구간의 본선 전주 → 전주 자리만 (support='wire', 오브젝트 없음).
+    본선 선형 visible_blocks 때문에 이 구간 경간은 잇지 않으므로 전선도 없다. 반환: 바꾼 전주 수"""
+    from core.alignment.rail_alignment import main_hidden
+    from core.pole.pole_edit import regenerate
+    from core.tracks import MAIN
+    changed = 0
+    for pole in (runner.poledata or {}).get(MAIN, []):
+        if not main_hidden(runner, pole.pos) or getattr(pole, 'support', 'mast') == 'wire':
+            continue
+        pole.support = 'wire'
+        pole.beam_mount = None
+        regenerate(runner, pole, alignment_for(runner, MAIN))
+        changed += 1
+    return changed
+
+
 def rebuild(runner):
     """runner.poledata 기준으로 전주 연결 → 전선 → 흐름방지장치를 처음부터 다시 계산"""
     if not runner.poledata:
         return
     normalize(runner)
+    hide_virtual_main(runner)
     # 1) 선형 값(좌표·계획고·곡선·구배)을 측점에서 다시 계산하고, 인접 전주를 이음 (next_* 는 이은 전주에서 계산).
     #    레일 단절 구간은 잇지 않음
     from core.pole.pole_geometry import place_track

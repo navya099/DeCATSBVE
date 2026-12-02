@@ -1,9 +1,11 @@
 """BVEParser rail_info.txt 기반 상선(부본선) 선형
 
 rail_info.txt 형식 (BVEParser ApplyRouteData 출력):
-    sta,rail_key,x,y,z[,visible]
+    sta,rail_key,x,y,z[,visible[,drawn]]
     - x, y: 평면 좌표, z: 높이 (bve_coordinates.txt 와 같은 축 순서)
     - visible: 그 블록에서 레일이 그려지는지 (RailStarted, 1/0). 구버전 파서는 이 열이 없다.
+    - drawn: 레일 오브젝트(RailType)가 무언가를 그리는지 (null.csv 같은 빈 오브젝트면 0). 이 열이 있는 파서는
+      본선(레일 0)도 기록한다 — 본선이 길게 빈 레일인 구간은 보이지 않는 기준선 (virtual_main_blocks)
 
 BVE 파서는 .RailEnd 이후에도 레일 항목과 마지막 오프셋을 다음 블록으로 복사하므로,
 좌표는 레일이 보이지 않는 구간에도 계속 기록된다. 따라서 visible 열 없이는
@@ -90,6 +92,39 @@ def parse_rail_info(filepath, rail_key):
     if not points:
         raise ValueError(f"rail_info 에 레일 {rail_key} 데이터가 없습니다: {filepath}")
     return points, bool(has_visibility)
+
+
+VIRTUAL_MAIN_MIN_RUN = 200.0   # 본선 빈 레일(null)이 이 길이(m) 이상 이어져야 보이지 않는 기준선으로 본다
+                               # (분기기 오브젝트로 그리는 짧은 null 구간은 선로 — 고속 분기기도 200m 안)
+
+
+def virtual_main_blocks(filepath, min_run=VIRTUAL_MAIN_MIN_RUN):
+    """본선(레일 0)이 빈 레일(drawn=0)로 min_run 이상 이어지는 블록 집합. drawn 열·본선 행이 없으면 빈 집합.
+    예: 서해선 홍성 0~1825m — route.csv 가 .railtype 0;4(null.csv) 로 시작하고 실제 본선은 다른 레일"""
+    null = []
+    with open(filepath, 'r', encoding='utf-8') as f:
+        for line in f:
+            cols = line.strip().split(',')
+            if len(cols) < 7 or int(float(cols[1])) != 0:
+                continue
+            if int(float(cols[6])) == 0:
+                null.append(float(cols[0]))
+    result = set()
+    run = []
+    for b in sorted(set(null)) + [None]:
+        if b is not None and run and b - run[-1] <= BLOCK + 1e-6:
+            run.append(b)
+            continue
+        if run and run[-1] + BLOCK - run[0] >= min_run - 1e-6:
+            result.update(run)
+        run = [b] if b is not None else []
+    return result
+
+
+def main_hidden(runner, pos):
+    """측점에서 본선 레일 0 이 보이지 않는 기준선인지 (virtual_main_blocks → 본선 선형 visible_blocks 에서 빠짐)"""
+    visible = getattr(getattr(runner, 'polyline_with_sta', None), 'visible_blocks', None)
+    return visible is not None and get_block_index(pos) not in visible
 
 
 def parse_all_rails(filepath):

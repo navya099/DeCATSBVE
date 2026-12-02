@@ -26,8 +26,9 @@ class PoleProcessor:
 
         for i in range(len(positions) - 1):
             pos, next_pos = positions[i], positions[i + 1]
-            if not is_span_visible(polyline_with_sta, pos, next_pos):
+            if track_name != MAIN and not is_span_visible(polyline_with_sta, pos, next_pos):
                 continue  # 레일이 그려지지 않는 경간 (RailEnd 이후 등)
+            # 본선은 보이지 않는 기준선 구간에도 전주 자리를 둔다 (정거장·상선 측점의 기준) — rebuild 가 오브젝트를 뺌
             try:
                 currentspan = next_pos - pos
                 current_structure = isbridge_tunnel(pos, structure_list)

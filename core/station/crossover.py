@@ -89,8 +89,9 @@ def find_crossovers(runner, start=None, end=None, settings=None):
     from core.station.station_edit import sub_rail
     sub_key = sub_rail(runner)
     main = runner.polyline_with_sta
-    poles = [p.pos for p in (runner.poledata or {}).get('main', [])]
-    lo, hi = (min(poles), max(poles)) if poles else (main.start, main.end)   # 전주를 배치한 범위 안 건넘선만
+    # 전주를 배치한 범위 안 건넘선만 (본선이 보이지 않는 구간에는 본선 전주가 없으므로 배치 측점 목록으로)
+    poles = list(getattr(runner, 'pole_positions', None) or []) or [p.pos for p in (runner.poledata or {}).get('main', [])]
+    lo, hi = (min(poles), max(poles)) if poles else (main.start, main.end)
     out = []
     for key, al in sorted(runner.rail_alignments.items()):
         if key in (0, sub_key) or getattr(al, 'visible_blocks', None) is None:

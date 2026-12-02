@@ -10,7 +10,7 @@
 |---|---|
 | `bve_alignment.txt` | **권장.** 25m 블록마다 `측점,X,Y,Z,Bearing,Radius,Cant,Pitch,height` — 좌표·곡선·구배를 한 파일로 |
 | `bve_coordinates.txt`, `curve_info.txt`, `pitch_info.txt` | 예전 형식 (bve_alignment.txt 가 없을 때) |
-| `rail_info.txt` | 복선 상선: 레일별 실제 좌표와 `visible`(레일이 그려지는지). 상선 레일번호를 지정하면 이 좌표를 상선 선형으로 쓰고, 레일이 끊긴 경간은 잇지 않는다. 없으면 선로중심간격만큼 일정 오프셋 |
+| `rail_info.txt` | 복선 상선: 레일별 실제 좌표와 `visible`(레일이 그려지는지). 상선 레일번호를 지정하면 이 좌표를 상선 선형으로 쓰고, 레일이 끊긴 경간은 잇지 않는다. 없으면 선로중심간격만큼 일정 오프셋. 7번째 열 `drawn`(레일 오브젝트가 무언가를 그리는지, null 이면 0)이 있는 파서는 본선(레일 0)도 기록 — 본선이 200m 이상 null 인 구간은 보이지 않는 기준선으로 보고 본선 전주는 자리만(오브젝트·전선 없음), 정거장 단면에서도 뺀다 |
 
 - 25m 는 BVE 블록 단위다. 곡선·구배·구조물이 블록마다 정의되고, 측점→블록은 `get_block_index`.
 - `Alignment`(`core/alignment/alignment.py`): 측점 → 좌표(`point`)·계획고(`elevation`)·오프셋 점(`offset_point`)·방위, 곡선·구배 조회.

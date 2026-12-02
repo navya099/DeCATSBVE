@@ -700,3 +700,53 @@ def test_crossover_second_bracket_on_mast(cfg_xo):
     assert x + pole.gauge == pytest.approx(main_pole.gauge, abs=0.05)
     assert pole.base_type == main_pole.base_type
     del af
+
+
+def _virtual_main_route(tmp_path):
+    """본선 레일 0 이 0~1000m 빈 레일(null, 보이지 않는 기준선)이고 실제 선로는 오른쪽 1.3m 레일 8 인 노선
+    (서해선 홍성: route.csv 가 .railtype 0;4(null.csv) 로 시작, 1825m '본선시작'). 1500~1550m 는 짧은 null (분기기 오브젝트)"""
+    cfg = _station_route(tmp_path)
+    runner0 = headless.build_runner(cfg)
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner0.base_info_load()
+    main = runner0.alignment
+    lines = [line.rstrip('\n') + ',1' for line in open(cfg['rail_info'], encoding='utf-8') if line.strip()]
+    for sta, *_ in main:
+        px, py = main.offset_point(sta, 0.0)
+        drawn = 0 if sta < 1000 or 1500 <= sta < 1550 else 1
+        lines.append(f'{sta},0,{px},{py},{main.elevation(sta)},1,{drawn}')
+        px, py = main.offset_point(sta, 1.3)
+        lines.append(f'{sta},8,{px},{py},{main.elevation(sta)},{1 if 300 <= sta < 1000 else 0},1')
+    path = tmp_path / 'rail_info_virtual.txt'
+    path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    return {**cfg, 'rail_info': str(path)}
+
+
+def test_virtual_main_blocks(tmp_path):
+    from core.alignment.rail_alignment import virtual_main_blocks
+    cfg = _virtual_main_route(tmp_path)
+    blocks = virtual_main_blocks(cfg['rail_info'])
+    assert min(blocks) == 0 and max(blocks) == 975 and 1500 not in blocks     # 짧은 null(50m)은 선로 (분기기)
+    assert virtual_main_blocks(_station_route(tmp_path)['rail_info']) == set()  # drawn 열 없는 구버전 파서
+
+
+def test_virtual_main_has_no_catenary(tmp_path):
+    """본선이 보이지 않는 기준선인 구간: 본선 전주는 자리만(오브젝트·전선 없음), 정거장 단면에서 본선을 빼고 레일 8 을
+    자기 선로로 (본선과 합쳐 두 번째 브래킷을 달지 않음)"""
+    runner = _run(_virtual_main_route(tmp_path))
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    hidden = [p for p in runner.poledata['main'] if p.pos < 1000]
+    assert hidden and all(p.support == 'wire' and p.mast is None and not p.brackets for p in hidden)
+    assert all(p.support == 'mast' for p in runner.poledata['main'] if p.pos >= 1000)
+    assert all(w.pos >= 1000 for w in runner.wire_data['main']) and not runner.wire_errors
+    plan = plan_station(runner, 450, 950)
+    assert plan.ok and all(0 not in rails and 8 in rails for rails in plan.rails.values())
+    rng = apply_station(runner, plan, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert all(p.support == 'wire' for p in runner.poledata['main'] if p.pos < 1000)
+    rail8 = [p for p in runner.poledata['rail8'] if p.pos in rng.positions]
+    assert rail8 and all(p.support == 'beam' and p.beam_mount in ('hanger', 'shared') for p in rail8)
+    assert all(0 not in portal.rails for portal in runner.station_portals)
+    assert len(runner.wire_data['rail8']) == len(runner.poledata['rail8']) - 1 and not runner.wire_errors
