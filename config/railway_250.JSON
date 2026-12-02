@@ -310,6 +310,9 @@
       "트러스라멘빔": 748,
       "강관빔": 1318
     },
+    "hanger_y": {
+      "트러스라멘빔": 4.815
+    },
     "custom_index_start": 3000,
     "custom_object_dir": "DeCATSBVE\\정거장",
     "pipe_diameter": {

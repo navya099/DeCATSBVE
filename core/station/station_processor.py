@@ -43,21 +43,30 @@ class StationSectionProcessor:
         if mount == 'shared':
             pole.mast = None
             return
-        hanger = settings['hanger'][settings['beam'][0]['type']]
+        beam_type = settings['beam'][0]['type']
+        hanger = settings['hanger'][beam_type]
         pole.mast = Mast(name=idxlib.get_name(hanger) if idxlib is not None else '', index=hanger,
-                         offset=(pole.gauge, 0), rotation=rotation, base=None,
+                         offset=(pole.gauge, hanger_y(settings, beam_type)), rotation=rotation, base=None,
                          accessories=[], role=ComponentRole.HANGER, spec='빔하수강')
 
 
+def hanger_y(settings, beam_type):
+    """빔 형식별 하수강 높이 (station.hanger_y — 하수강 모델마다 그려진 높이가 달라 위끝을 빔에 맞춤)"""
+    return float((settings.get('hanger_y') or {}).get(beam_type, 0.0))
+
+
 def set_hanger_for_beam(pole, beam_type, settings, idxlib):
-    """빔 형식에 맞는 하수강으로. 자동으로 붙인 하수강(데이터셋 하수강 중 하나)만 바꾼다 — 사용자가 고친 것은 유지"""
+    """빔 형식에 맞는 하수강(인덱스·높이)으로. 자동으로 붙인 하수강(데이터셋 하수강 중 하나)만 바꾼다 — 사용자가 고친 것은 유지"""
     mast = pole.mast
     hangers = settings['hanger']
     if mast is None or mast.index not in hangers.values() or beam_type not in hangers:
         return False
     index = hangers[beam_type]
-    if mast.index == index:
+    y = hanger_y(settings, beam_type)
+    offset = tuple(mast.offset) if isinstance(mast.offset, (tuple, list)) else (mast.offset, 0)
+    if mast.index == index and abs(float(offset[1]) - y) < 1e-9:
         return False
     mast.index = index
     mast.name = idxlib.get_name(index) if idxlib is not None else ''
+    mast.offset = (offset[0], y)
     return True
