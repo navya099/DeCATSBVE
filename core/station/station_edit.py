@@ -42,6 +42,8 @@ class StationRange:
     pairing: str = ''
     single: str = ''
     feeder: str = ''            # 급전선 전주대용물 방식 single/double (빈 값 = 데이터셋 station.feeder.mode)
+    # 건넘선 전차선 인류 계획 (core/station/crossover_anchor.plan_anchors) — rebuild 가 모선 전주에 붙인다
+    anchors: list = field(default_factory=list)
 
     @property
     def label(self):
@@ -425,8 +427,21 @@ def _apply_station(runner, plan, alignment_for):
             pole.support = 'beam'
             poles.append(pole)
     # 2-1) 건넘선 선로: 빔 측점(애자·지지금구), 구간 안 일반 전주 측점(그 전주 쪽), 양 끝(전선 끝점)
+    from core.station.crossover_anchor import junction, plan_anchors
+    spans = settings['crossover'].get('anchor_spans', 3)
     for crossover in plan.crossovers:
         _crossover_supports(runner, crossover, set(rng.positions), main_poles)
+        track = rail_track(crossover.rail)
+        for anchor in plan_anchors(runner, crossover, plan.turnouts, spans):
+            joint = junction(runner.poledata.get(track, []), anchor['D'])
+            if joint is None:
+                continue              # 분기주축 가까이 건넘선 지지점이 없음 → 인류 없이 레일 끝에서 끝냄
+            # 인류하는 끝: 분기주축 바깥(모선 위에 겹친 곳)의 전선 끝점은 지운다 — 건넘선 전차선은 모선 전주를 따라 인류
+            # (그 건넘선의 레일 끝 ~ 분기주축 사이만 — 같은 레일 번호를 다른 곳에서 쓰는 건넘선의 끝점은 그대로)
+            beyond = (lambda p, a=anchor, j=joint: p is not j and p.beam_mount == 'end'
+                      and (p.pos - a['D']) * a['dir'] > 0 and abs(p.pos - a['end']) < 1e-6)
+            runner.poledata[track] = [p for p in runner.poledata[track] if not beyond(p)]
+            rng.anchors.append(anchor)
     assign_station_mounts(runner, rng, alignment_for, regenerate_poles=False)
     for track in (MAIN, SUB):
         al = alignment_for(runner, track) if runner.poledata.get(track) else None

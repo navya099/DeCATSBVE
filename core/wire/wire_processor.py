@@ -5,6 +5,7 @@ from core.wire.fpw_wire.fpw_processor import FPWWireProcessor
 from core.wire.section_handler import WireSectionHandler
 from core.tracks import parse_rail_track
 from core.alignment.rail_alignment import is_span_visible
+from core.wire.crossover_anchor_wire import add_xo_wires
 from core.wire.wire_data import WireData
 from utils.math_util import change_permile_to_degree
 
@@ -41,6 +42,9 @@ class WireProcessor:
                     pitch_angle = change_permile_to_degree(pole.pitch)
                     # 본선/에어조인트 구간 전차선 처리
                     wirehandler.run(pole, next_pole, wire, pitch_angle)
+                    # 건넘선 전차선 인류 구간 (모선 전주에 붙인 건넘선 전선 — core/station/crossover_anchor.py)
+                    add_xo_wires(self.pro, self.com, self.polyline_by_track[track_name], pole, next_pole, wire,
+                                 pitch_angle)
 
                     if parse_rail_track(track_name) is not None:
                         # 정거장 다선 선로(railN): 급전선·보호선은 본선·상선에만

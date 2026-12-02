@@ -136,6 +136,10 @@ def rebuild(runner):
     # 1-1) 정거장 단면(기둥·빔): 빔 지지 전주 위치에서 다시 구성
     from core.station.station_edit import build_portals
     build_portals(runner)
+    # 1-2) 건넘선 전차선 인류: 모선 전주에 두 번째 브래킷·장력장치·지선과 건넘선 전선 위치 (KR DR E-03190-02)
+    from core.station.crossover_anchor import attach_anchors
+    for note in attach_anchors(runner):
+        runner.log(f'⚠️ {note}')
 
     # 2) 전선 재생성
     runner.wire_processor = WireProcessor(runner.dataprocessor, runner.alignment_by_track,

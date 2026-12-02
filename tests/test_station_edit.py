@@ -803,3 +803,44 @@ def test_column_bracket_matches_column_gauge(cfg):
         for bracket in pole.brackets:
             assert bracket.index == dp.get_bracket_codes('일반개소', want, bracket.bracket_type)
     assert any(abs(abs(p.gauge) - 3.5) < 0.01 and p.structure == '토공' for p in col)   # 토공 위 3.5m 기둥이 있음
+
+
+def test_crossover_anchor(cfg_xo):
+    """건넘선 전차선 인류 (KR DR E-03190-02 평면교차): 분기주축전주(D)에서 분기기 앞쪽으로 모선을 따라 C(편위 0)·B(F형 무효선)
+    ·A(장력장치·지선) — 모선 전주에 붙이고 건넘선 전선은 모선 경간에 (건넘선 레일이 아직 없는 곳)"""
+    from core.station.crossover_anchor import XO_SPEC
+    from core.station.station_edit import detect_stations
+    runner = _run(cfg_xo)
+    for plan in detect_stations(runner).plans:
+        apply_station(runner, plan, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert not runner.wire_errors
+    anchors = [a for r in runner.station_ranges for a in r.anchors]
+    assert {(a['rail'], a['end']) for a in anchors} == {(5, 1200.0), (5, 1300.0), (6, 700.0), (6, 775.0)}
+    f = runner.dataprocessor.get_airjoint_offset('F형_시점')
+    for a in anchors:
+        by_pos = {p.pos: p for p in runner.poledata[a['parent']]}
+        key = f"XO{a['rail']}{'+' if a['dir'] > 0 else '-'}"
+        roles = [r for _, r in a['poles']]
+        assert roles == ['C', 'B', 'A']
+        assert [(p - a['D']) * a['dir'] > 0 for p, _ in a['poles']] == [True] * 3      # 분기기 앞쪽으로
+        c, b, anchor = (by_pos[p] for p, _ in a['poles'])
+        assert c.wire_offsets[key][:2] == (0.0, 0.0)
+        assert abs(b.wire_offsets[key][0]) == pytest.approx(f['x']) and b.wire_offsets[key][1] == pytest.approx(f['y'])
+        assert [x.spec for x in c.brackets].count(XO_SPEC) == 1 and [x.spec for x in b.brackets].count(XO_SPEC) == 1
+        kinds = sorted(e.role for e in anchor.equipments if e.spec == XO_SPEC)
+        assert kinds == sorted([ComponentRole.TENSION, ComponentRole.GUY])
+        assert key in by_pos[a['D']].wire_offsets
+        labels = [w.label for s in runner.wire_data[a['parent']] if (s.pos - a['D']) * a['dir'] >= 0
+                  and abs(s.pos - a['D']) <= 200 for w in s.wires if '건넘선' in (w.label or '')]
+        assert '건넘선 무효전차선' in labels and '건넘선 전차선' in labels
+    # 인류하는 끝의 건넘선 레일 끝점(분기주축 바깥)은 없음 — 분기주축과 같은 측점이면 그 지지점이 이음점
+    assert [(p.pos, p.beam_mount) for p in runner.poledata['rail6']] == [(700, 'end'), (738, 'crossover'), (775, 'end')]
+    # 정거장을 지우면 rebuild 때 인류 구성품도 사라짐
+    for rng in list(runner.station_ranges):
+        remove_station(runner, rng.uid, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert not any(x.spec == XO_SPEC for ps in runner.poledata.values() for p in ps for x in p.brackets + p.equipments)
+    assert not any(k.startswith('XO') for ps in runner.poledata.values() for p in ps for k in (p.wire_offsets or {}))
