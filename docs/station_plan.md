@@ -120,7 +120,8 @@
   가운데 하수강 하나를 같이 쓰고 양쪽으로 브래킷을 단다. 범위마다 고른 규칙으로 적용할 때 정하고
   (`StationRange.pairing`·`single`, 빈 값 = 데이터셋 `station.bracket_pairing`·`single_track_support`),
   정거장 편집기 '선택한 정거장에 적용'(`set_station_rules`)으로 다시 정한다
-  - 짝짓기 `nearest`: 이웃 선로간격이 가까운 쌍부터 / `left`: 왼쪽부터 둘씩
+  - 짝짓기 `outer`(기본): 기둥 옆 바깥 선로는 기둥에 직접 (기둥에서 건식게이지 `gauge` 안, 사이에 건넘선이 없을 때),
+    안쪽 선로끼리 가까운 쌍부터 하수강 / `nearest`: 이웃 선로간격이 가까운 쌍부터 / `left`: 왼쪽부터 둘씩
   - 남는 선로 `hanger`: 자기 하수강(같은 빔의 가까운 기둥 쪽 `bracket_gauge`) / `column`: 기둥 옆 선로면 그 기둥에
     일반개소 브래킷(건식게이지 = 기둥까지 거리), 기둥 옆이 아니면 하수강 (알림)
   - 전주 `beam_mount`: `hanger`(하수강을 냄) / `shared`(짝의 하수강에 브래킷만, 하수강 없음) / `column`(기둥은 단면 출력)

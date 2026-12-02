@@ -222,7 +222,7 @@ class DatasetGetter:
         'pipe_diameter': {'P10': 0.2674, 'P12': 0.3185, 'P14': 0.3556, 'P16': 0.4064, 'P18': 0.4572, 'P20': 0.508},
         # 브래킷 설치 규칙 기본값 (정거장 편집기에서 범위마다 바꿈, core/station/bracket_rules.py)
         # 짝짓기: 'nearest'(선로간격이 가까운 쌍부터) / 'left'(왼쪽부터 둘씩)
-        'bracket_pairing': 'nearest',
+        'bracket_pairing': 'outer',
         # 짝이 남는 선로: 'hanger'(자기 하수강) / 'column'(기둥 옆 선로는 기둥에 직접)
         'single_track_support': 'hanger',
         # 정거장 자동 판정: 이어진 빔 측점이 이 개수 미만이면 짧은 측선 토막으로 보고 정거장으로 잡지 않음

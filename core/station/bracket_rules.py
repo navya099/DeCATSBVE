@@ -3,7 +3,9 @@
 참고도면 KR DR E-03080-03·04·36 (역구내 트러스빔·트러스라멘빔·강관빔 + 하수강): 두 선로 가운데에 하수강 1개,
 양쪽으로 가동브래킷 2개를 등을 맞대어 단다. 실무는 현장마다 달라 표준이 없으므로 짝짓기·남는 선로 처리는 옵션.
 
-    pairing (짝짓기)        'nearest' 선로간격이 가까운 쌍부터 / 'left' 왼쪽부터 둘씩
+    pairing (짝짓기)        'outer' 바깥 선로(기둥 옆)는 기둥에 직접, 안쪽 선로끼리 가까운 쌍부터 (기본, 사용자 결정 —
+                            실무는 바깥 선로를 기둥 브래킷으로, 하수강은 안쪽 짝 선로만) /
+                            'nearest' 선로간격이 가까운 쌍부터 / 'left' 왼쪽부터 둘씩
     single  (남는 선로)     'hanger' 자기 하수강(가까운 기둥 쪽, station.bracket_gauge) /
                             'column' 이웃 기둥에 직접 (기둥 옆 선로만 — 아니면 하수강)
 
@@ -12,10 +14,11 @@
 """
 from dataclasses import dataclass
 
-PAIRING_RULES = {'nearest': '선로간격이 가까운 쌍부터', 'left': '왼쪽부터 둘씩'}
+PAIRING_RULES = {'outer': '바깥 선로는 기둥, 안쪽은 가까운 쌍부터', 'nearest': '선로간격이 가까운 쌍부터',
+                 'left': '왼쪽부터 둘씩'}
 SINGLE_RULES = {'hanger': '하수강으로 지지', 'column': '기둥에 직접'}
 FEEDER_MODES = {'single': '선로마다 1선용', 'double': '본선·상선 2선용 하나'}
-DEFAULT_PAIRING = 'nearest'
+DEFAULT_PAIRING = 'outer'
 DEFAULT_SINGLE = 'hanger'
 GAUGE_WARNING = 0.3     # 짝 선로간격의 절반이 정거장 브래킷 기준(bracket_gauge)과 이만큼 넘게 다르면 알림 (m)
 
@@ -65,16 +68,30 @@ def pair_tracks(xs, pairing, barriers=()):
     return sorted(pairs)
 
 
-def assign_mounts(portal, pairing, single, bracket_gauge, barriers=()):
-    """단면의 선로별 브래킷 지지점 → ({레일: Mount}, [알림]). 같은 위치라 합친 레일은 대표 레일과 같은 지지점"""
+def assign_mounts(portal, pairing, single, bracket_gauge, barriers=(), column_gauge=None):
+    """단면의 선로별 브래킷 지지점 → ({레일: Mount}, [알림]). 같은 위치라 합친 레일은 대표 레일과 같은 지지점.
+    column_gauge: 'outer' 에서 기둥에 직접 다는 선로의 최대 기둥 거리 (그보다 멀거나 사이에 건넘선이 지나면 하수강)"""
     check_rules(pairing, single)
     mounts, notes = {}, []
     for beam in portal.beams:
         left, right = portal.columns[beam.start].x, portal.columns[beam.end].x
         keys = sorted(beam.rails, key=lambda k: portal.rails[k])
         xs = [portal.rails[k] for k in keys]
-        pairs = pair_tracks(xs, pairing, barriers)
         paired = set()
+        if pairing == 'outer':
+            # 기둥 옆 선로: 기둥에서 column_gauge 안이고 사이에 건넘선이 없으면 기둥에 직접
+            limit = column_gauge if column_gauge is not None else float('inf')
+            for i, column in ((0, left), (len(xs) - 1, right)):
+                if i in paired or abs(xs[i] - column) > limit + 1e-6:
+                    continue
+                if any(min(xs[i], column) < b < max(xs[i], column) for b in barriers):
+                    continue
+                mounts[keys[i]] = Mount('column', column)
+                paired.add(i)
+            inner = [i for i in range(len(xs)) if i not in paired]
+            pairs = [(inner[a], inner[b]) for a, b in pair_tracks([xs[i] for i in inner], 'nearest', barriers)]
+        else:
+            pairs = pair_tracks(xs, pairing, barriers)
         for i, j in pairs:
             mid = (xs[i] + xs[j]) / 2
             mounts[keys[i]] = Mount('hanger', mid, keys[j])
