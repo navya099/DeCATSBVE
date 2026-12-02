@@ -323,6 +323,11 @@ def regenerate(runner, pole, alignment):
     pole.twin = None
     if getattr(pole, 'support', 'mast') == 'wire':     # 전선 지지점만 (건넘선 끝점 등 — 오브젝트 없음)
         return
+    if getattr(pole, 'support', 'mast') == 'bracket':  # 다른 선로 전주(기둥)에 단 두 번째 브래킷 — 브래킷·금구만
+        processor = TunnelSectionProcessor if pole.structure == '터널' else NormalSectionProcessor
+        processor.process(pole, runner.dataprocessor, runner.idxlib)
+        pole.mast, pole.equipments = None, []
+        return
     if getattr(pole, 'support', 'mast') == 'beam':     # 정거장 빔 지지 (하수강 + 정거장 브래킷)
         from core.station.station_processor import StationSectionProcessor
         StationSectionProcessor.process(pole, runner.dataprocessor, runner.idxlib)

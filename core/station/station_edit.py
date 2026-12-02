@@ -177,7 +177,7 @@ def plan_station(runner, start, end, pairing='', single='', feeder=''):
         if not any(p < mid for p in main_positions) or not any(p > mid for p in main_positions):
             plan.problems.append(f'건넘선 빔 {mid:g}m 앞뒤에 본선 전주가 없습니다 (전주 배치 범위 밖).')
     plan.all_rails = range_rails(runner, plan.beam_positions, max_gap, exclude)      # 지지점용 (합치지 않음)
-    plan.rails = {pos: merge_same_track(rails)[0] for pos, rails in plan.all_rails.items()}
+    plan.rails = {pos: merge_same_track(rails, settings['same_track_gap'])[0] for pos, rails in plan.all_rails.items()}
     first, last = plan.beam_positions[0], plan.beam_positions[-1]
     # 겹치는 에어조인트·에어섹션은 적용할 때 정거장 밖으로 옮긴다 (정거장 최우선, section_relocate)
     from core.station.section_relocate import overlapping_sections
@@ -267,10 +267,36 @@ def detect_stations(runner, min_positions=None, merge_gap=None, pairing='', sing
         else:
             near[0], near[1] = min(near[0], c.start), max(near[1], c.end)
     ranges += [[min(c.start for c in g), max(c.end for c in g)] for g in cluster(alone, join)]
+    # 정거장 목(분기기): 범위와 join_distance 안의 분기주축(이론교점)까지 범위를 넓힘 — 붙은 레일을 한 선로로 보므로
+    # 분기 목 측점은 빔 측점 조건이 안 되지만 분기주축 빔은 정거장 구내
+    from core.station.turnout import find_turnouts
+    for t in find_turnouts(runner, settings=settings):
+        if any(a <= t.center <= b for a, b in taken):
+            continue
+        near = next((r for r in ranges if r[0] - join <= t.center <= r[1] + join), None)
+        if near is not None:
+            near[0], near[1] = min(near[0], t.center), max(near[1], t.center)
     # join_distance 안으로 붙은 후보는 한 정거장 (사이를 지나는 선로가 두 정거장으로 끊기지 않게)
+    # 두 후보 사이를 정거장 선로(본선·상선 말고)가 끊기지 않고 지나면(400m 안) 역시 한 정거장 — 그 선로 지지점이
+    # 두 정거장으로 나뉘면 서로 잇지 않아 전선이 끊긴다
+    from core.alignment.rail_alignment import is_span_visible
+    from core.station.portal import track_blocks
+    main = runner.polyline_with_sta
+
+    def bridged(a_end, b_start):
+        if b_start - a_end > 400:
+            return False
+        for key, al in runner.rail_alignments.items():
+            if key in (0, sub_key) or not is_span_visible(al, a_end, b_start):
+                continue
+            blocks = track_blocks(main, al, settings['track_height_tolerance'])
+            b0 = a_end // 25 * 25
+            if all(b in blocks for b in range(int(b0), int(b_start), 25)):
+                return True
+        return False
     merged = []
     for a, b in sorted(ranges):
-        if merged and a - merged[-1][1] <= join:
+        if merged and (a - merged[-1][1] <= join or bridged(merged[-1][1], a)):
             merged[-1][1] = max(merged[-1][1], b)
         else:
             merged.append([a, b])
@@ -407,11 +433,14 @@ def _apply_station(runner, plan, alignment_for):
         poles = runner.poledata[track]
         poles.sort(key=lambda p: p.pos)
         al = alignment_for(runner, track)
-        for i, pole in enumerate(poles):          # 기본 타입 I/O 교대
+        lo, hi = rng.bounds
+        # 기본 타입 I/O 교대 — 이 정거장 지지점만 (같은 레일 번호를 쓰는 다른 정거장의 편위를 건드리지 않음)
+        for i, pole in enumerate(p for p in poles if lo <= p.pos <= hi):
             pole.base_type = 'I' if i % 2 == 0 else 'O'
             place_on_alignment(pole, al, *track_lists(runner, track))
             regenerate(runner, pole, al)
         PoleUpdator.update_all(poles, al)
+    set_turnout_staggers(runner, rng, alignment_for)
     station_ranges(runner).append(rng)
     return rng
 
@@ -467,7 +496,40 @@ def _crossover_supports(runner, crossover, beam_positions, main_poles):
         pole.support = 'beam' if kind == 'crossover' else 'wire'
         pole.beam_mount = kind
         pole.wire_offsets = {'CW': (0.0, None)}     # 건넘선 전차선은 편위 없이 선로 중심
+        if kind == 'track':
+            _second_bracket_on_mast(runner, pole, pos, al)
         poles.append(pole)
+
+
+def _second_bracket_on_mast(runner, pole, pos, alignment):
+    """빔이 아닌 전주 측점의 건넘선: 가장 가까운 본선·상선 전주(기둥)에 두 번째 브래킷 (support='bracket').
+    기둥 위치 = 그 선로 x + 그 전주 건식게이지. 가까운 기둥 전주가 없으면 전선 지지점만 (support='wire')"""
+    from core.pole.pole_geometry import place_on_alignment, track_lists
+    from core.pole.pole_edit import regenerate
+    main = runner.polyline_with_sta
+    x = rail_offset(main, alignment, pos)
+    near = []
+    for track in (MAIN, SUB):
+        other = next((p for p in runner.poledata.get(track, []) if p.pos == pos
+                      and getattr(p, 'support', 'mast') == 'mast'), None)
+        if other is not None:
+            tx = 0.0 if track == MAIN else rail_offset(main, alignment_for_track(runner, track), pos)
+            near.append((abs(tx - x), tx + other.gauge, other))
+    if not near:
+        return
+    _, mast_x, other = min(near, key=lambda n: n[0])
+    pole.gauge = mast_x - x
+    pole.side = 1 if pole.gauge > 0 else -1
+    pole.base_type = other.base_type
+    pole.support = 'bracket'
+    pole.wire_offsets = None                   # 편위는 브래킷대로
+    place_on_alignment(pole, alignment, *track_lists(runner, pole.track))
+    regenerate(runner, pole, alignment)
+
+
+def alignment_for_track(runner, track):
+    from core.model_rebuilder import alignment_for
+    return alignment_for(runner, track)
 
 
 def _beam_poles(runner, first=None, last=None):
@@ -516,8 +578,24 @@ def assign_station_mounts(runner, rng, alignment_for, regenerate_poles=True):
         portal = compose_portal(pos, rails, settings)
         mounts, n = assign_mounts(portal, *rules, settings['bracket_gauge'], barriers)
         notes += n
+        joined = {k: rep for rep, others in portal.merged.items() for k in others}
         for track, pole in tracks.items():
             key = rail_index(runner, track)
+            if key in joined:
+                # 분기 목처럼 이웃 선로에 붙은 선로: 이웃(대표) 선로 지지점(하수강·기둥)에 두 번째 브래킷
+                # (KR DR E-03190-02 평면교차 — 전차선마다 자기 브래킷, 하수강은 대표 선로 것 하나)
+                rep_mount = mounts.get(joined[key])
+                if rep_mount is None:
+                    continue
+                gauge = rep_mount.x - rails[key]
+                pole.gauge = gauge if abs(gauge) > 1e-6 else -settings['bracket_gauge']
+                pole.side = 1 if pole.gauge > 0 else -1
+                pole.beam_mount = 'column' if rep_mount.kind == 'column' else 'shared'
+                if regenerate_poles:
+                    al = alignment_for(runner, track)
+                    place_on_alignment(pole, al, *track_lists(runner, track))
+                    regenerate(runner, pole, al)
+                continue
             mount = mounts.get(key)
             if mount is None:
                 continue
@@ -534,6 +612,37 @@ def assign_station_mounts(runner, rng, alignment_for, regenerate_poles=True):
     return notes
 
 
+def set_turnout_staggers(runner, rng, alignment_for):
+    """분기 목(같은 지지점에 브래킷 두 개)의 두 전차선 편위를 두 궤도 중심 사이로 (KR DR E-03190-02 NOTE 1:
+    통과·분기 궤도 중심 사이, 서로 100mm 이상). 직선에서만 — 곡선은 곡선 당김 방향을 따른다.
+    대표 선로는 붙은 선로 쪽으로, 붙은 선로는 대표 선로 쪽으로 편위가 가도록 기본 타입(I/O)을 고른다. 반환: 바꾼 전주 수"""
+    from core.pole.pole_edit import regenerate
+    settings = runner.dataprocessor.get_station_settings()
+    changed = 0
+    for pos, tracks in sorted(_beam_poles(runner, *rng.bounds).items()):
+        tracks, _ = _split_crossovers(tracks)
+        if len(tracks) < 2:
+            continue
+        rails = _rails_of(runner, tracks, pos, alignment_for)
+        _, merged = merge_same_track(rails, settings['same_track_gap'])
+        by_key = {rail_index(runner, t): (t, p) for t, p in tracks.items()}
+        for rep, others in merged.items():
+            for other in others[:1]:
+                pair = ((rep, 1 if rails[other] > rails[rep] else -1), (other, 1 if rails[rep] > rails[other] else -1))
+                for key, want in pair:
+                    track, pole = by_key[key]
+                    if pole.radius != 0:
+                        continue
+                    al = alignment_for(runner, track)
+                    for base in (pole.base_type, 'O' if pole.base_type == 'I' else 'I'):
+                        pole.base_type = base
+                        regenerate(runner, pole, al)
+                        if pole.brackets and pole.brackets[0].stagger * want > 0:
+                            break
+                    changed += 1
+    return changed
+
+
 def set_station_rules(runner, uid, pairing, single, alignment_for, feeder=None):
     """정거장 범위의 브래킷 설치 규칙(과 급전선 전주대용물 방식)을 바꾸고 지지점을 다시 정한다.
     반환: (StationRange, 알림). 호출 측이 rebuild (전주대용물은 rebuild 의 build_portals 가 다시 단다)"""
@@ -546,7 +655,9 @@ def set_station_rules(runner, uid, pairing, single, alignment_for, feeder=None):
     rng.pairing, rng.single = pairing, single
     if feeder is not None:
         rng.feeder = feeder
-    return rng, assign_station_mounts(runner, rng, alignment_for)
+    notes = assign_station_mounts(runner, rng, alignment_for)
+    set_turnout_staggers(runner, rng, alignment_for)
+    return rng, notes
 
 
 def station_link_rule(runner, track):

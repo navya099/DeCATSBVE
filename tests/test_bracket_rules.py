@@ -65,12 +65,13 @@ def test_middle_leftover_falls_back_to_hanger():
 
 
 def test_pairs_only_within_beam_and_merged():
-    # 중간 기둥으로 나뉜 두 빔: 이웃이어도 다른 빔이면 짝 안 함. 합친 레일 5 는 대표 0 과 같은 지지점
+    # 중간 기둥으로 나뉜 두 빔: 이웃이어도 다른 빔이면 짝 안 함. 합친 레일 5 는 대표 0 지지점에 두 번째 브래킷
     portal = _portal({0: 0.0, 1: 6.4}, [-3.5, 3.2, 9.9], [(0, 1, [0]), (1, 2, [1])])
     portal.merged = {0: [5]}
     mounts, _ = assign_mounts(portal, 'nearest', 'hanger', 2.1)
     assert mounts[0].kind == mounts[1].kind == 'hanger' and mounts[0].partner is None
-    assert mounts[5] is mounts[0]
+    # 합친 레일 5: 대표 0 의 하수강 자리에 두 번째 브래킷 (하수강은 대표 것)
+    assert (mounts[5].kind, mounts[5].x, mounts[5].partner) == ('shared', mounts[0].x, 0)
 
 
 def test_gauge_warning():
