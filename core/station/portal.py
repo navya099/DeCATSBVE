@@ -172,27 +172,61 @@ def merge_same_track(rails, tolerance=SAME_TRACK_TOLERANCE):
     return kept, merged
 
 
-def compose_portal(pos, rails, settings, hanger=True, post_number=''):
+def _column_spot(lo, hi, obstacles, clearance):
+    """두 레일 lo·hi 사이 중간 기둥 자리: 가운데에 가장 가까우면서 모든 선로(lo·hi·obstacles)에서 clearance 이상
+    떨어진 x. 그런 자리가 없으면 (선로에서 가장 먼 x, False)"""
+    inside = sorted(o for o in obstacles if lo < o < hi)
+    mid = (lo + hi) / 2
+    edges = [lo, *inside, hi]
+    spots = []
+    for a, b in zip(edges, edges[1:]):
+        left, right = a + clearance, b - clearance
+        if left <= right + 1e-9:
+            spots.append(min(max(mid, left), right))
+    if spots:
+        return min(spots, key=lambda x: abs(x - mid)), True
+    a, b = max(zip(edges, edges[1:]), key=lambda e: e[1] - e[0])
+    return (a + b) / 2, False
+
+
+def compose_portal(pos, rails, settings, hanger=True, post_number='', obstacles=()):
     """레일 위치 {레일: x} → StationPortal (기둥·빔). settings = DatasetGetter.get_station_settings().
-    station.same_track_gap(2.5m) 안에 붙은 레일은 한 선로로 합친다 (StationPortal.merged)"""
+    station.same_track_gap(2.5m) 안에 붙은 레일은 한 선로로 합친다 (StationPortal.merged).
+    obstacles: 단면 선로는 아니지만 기둥을 세우면 안 되는 선로의 x (건넘선 — 서해선 홍성 1020m 에서 레일 15·4 사이
+    가운데 기둥이 그 사이를 지나는 건넘선 레일 19 위에 섰다)"""
     if not rails:
         raise ValueError(f'{pos}m: 지지할 선로가 없습니다.')
+    all_x = list(rails.values())
     rails, merged = merge_same_track(rails, settings.get('same_track_gap', SAME_TRACK_TOLERANCE))
     order = sorted(rails.items(), key=lambda kv: kv[1])
     xs = [x for _, x in order]
+    # 합친 레일(분기 목에서 아직 덜 벌어진 선로)도 기둥 자리를 피한다: 바깥 기둥은 가장 바깥 레일에서, 중간 기둥은 장애물로
+    obstacles = list(obstacles) + [x for x in all_x if x not in xs]
+    outer_lo, outer_hi = min(all_x), max(all_x)
     gauge = settings['gauge']
     min_gap = settings['middle_pole_min_spacing']
     table = beam_table(settings)
     max_beam = table[-1]['max_length']
     problems = []
 
-    # 중간 기둥: 이웃 레일 간격이 기준 이상인 곳 (가운데)
-    splits = {i for i in range(len(xs) - 1) if xs[i + 1] - xs[i] >= min_gap - 1e-9}
+    # 중간 기둥: 이웃 레일 간격이 기준 이상인 곳 (가운데 — 사이를 지나는 건넘선이 있으면 그 선로에서도
+    # 기준의 절반 이상 떨어진 가운데에 가장 가까운 자리, 그런 자리가 없으면 세우지 않음)
+    spot = {i: _column_spot(xs[i], xs[i + 1], obstacles, min_gap / 2) for i in range(len(xs) - 1)}
+
+    def outer_column(edge, side):
+        """바깥 기둥: 가장 바깥 레일에서 gauge. 그 자리 가까이(기준의 절반 안)에 다른 선로가 지나면 그 선로 바깥으로"""
+        x = edge + side * gauge
+        while True:
+            near = [o for o in obstacles if abs(o - x) < min_gap / 2 - 1e-9 and (o - edge) * side > 0]
+            if not near:
+                return x
+            x = (max(near) if side > 0 else min(near)) + side * gauge
+    splits = {i for i in range(len(xs) - 1) if xs[i + 1] - xs[i] >= min_gap - 1e-9 and spot[i][1]}
 
     def columns_x(split_set):
-        cols = [xs[0] - gauge]
-        cols += [(xs[i] + xs[i + 1]) / 2 for i in sorted(split_set)]
-        cols.append(xs[-1] + gauge)
+        cols = [outer_column(outer_lo, -1)]
+        cols += [spot[i][0] for i in sorted(split_set)]
+        cols.append(outer_column(outer_hi, 1))
         return cols
 
     # 가장 긴 빔 상한을 넘으면 그 빔 안에서 가장 넓은 레일 사이에 기둥을 더 세운다
@@ -212,10 +246,13 @@ def compose_portal(pos, rails, settings, hanger=True, post_number=''):
         left, right = cols[j], cols[j + 1]
 
         def longer_part(k):
-            mid = (xs[k] + xs[k + 1]) / 2
-            return max(mid - left, right - mid), -(xs[k + 1] - xs[k])
+            mid = spot[k][0]
+            return not spot[k][1], max(mid - left, right - mid), -(xs[k + 1] - xs[k])
 
         i = min(inner, key=longer_part)
+        if not spot[i][1] and xs[i + 1] - xs[i] >= min_gap:
+            problems.append(f'{pos}m: 빔 길이 상한({max_beam:g}m) 때문에 레일 {order[i][0]}·{order[i + 1][0]} 사이 '
+                            f'건넘선 옆({min_gap / 2:g}m 안)에 중간 기둥')
         if xs[i + 1] - xs[i] < min_gap:
             problems.append(f'{pos}m: 빔 길이 상한({max_beam:g}m) 때문에 간격 {xs[i + 1] - xs[i]:.2f}m 인 '
                             f'레일 {order[i][0]}·{order[i + 1][0]} 사이에 중간 기둥 (기준 {min_gap:g}m 미만)')
