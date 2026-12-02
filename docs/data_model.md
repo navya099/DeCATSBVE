@@ -39,7 +39,7 @@
 | 선형 값 | `coord`, `z`, `radius`, `cant`, `pitch` | `pole_geometry.place_on_alignment` 하나로 계산. rebuild 마다 다시 계산 |
 | 이웃 값 | `next_pos`, `span`, `next_gauge`, `next_structure`, `next_z`, `next_base_type`, `next_side` | **속성** — `PoleUpdator` 가 이은 다음 전주(`next_pole`)에서 바로 계산. 잇지 않은 전주(레일 단절 직전·마지막)는 생성 때 값 |
 | 구성품 | `mast`(기둥·기초·밴드), `brackets`(브래킷·피팅), `equipments`, `twin`(복주 두 번째 전주) | 자동 배치가 만들고, 전주 상세 편집기로 고친다 |
-| 지지 방식 | `support`: `'mast'`(기둥) / `'beam'`(정거장 빔에 하수강·브래킷) / `'bracket'`(다른 선로 기둥에 단 두 번째 브래킷) / `'wire'`(오브젝트 없는 전선 지지점) | 정거장 편집(`core/station/station_edit.py`)이 바꾼다. `regenerate` 가 방식에 맞게 구성품을 만든다 |
+| 지지 방식 | `support`: `'mast'`(기둥) / `'beam'`(정거장 빔에 하수강·브래킷) / `'bracket'`(다른 선로 기둥에 단 두 번째 브래킷) / `'wire'`(오브젝트 없는 전선 지지점 — 본선이 보이지 않는 기준선인 구간의 본선 전주는 측점 기준만, 전선도 없음) | 정거장 편집(`core/station/station_edit.py`)이 바꾼다. `regenerate` 가 방식에 맞게 구성품을 만든다 |
 | 급전선·보호선 위치 | `wire_offsets`: `{'AF': (x, y), 'FPW': (x, y)}` 선로 중심 기준. 없으면 데이터셋 `wire.offset` × 방향 | 정거장 빔 지지점(`set_station_feeder`)이 넣는다 |
 | 빔 브래킷 지지점 | `beam_mount`: `'hanger'`(하수강을 냄) / `'shared'`(짝 선로의 하수강에 브래킷만) / `'column'`(정거장 기둥에 직접) / 건넘선 `'crossover'`·`'track'`·`'end'` | 브래킷 설치 규칙(`core/station/bracket_rules.py`), 건넘선(`core/station/crossover.py`)이 정한다. `support='wire'` 는 오브젝트 없는 전선 지지점 |
 

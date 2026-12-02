@@ -382,10 +382,11 @@ def _apply_station(runner, plan, alignment_for):
     rng.positions = beam_positions
     all_rails = range_rails(runner, beam_positions, settings['max_track_gap'],
                             lambda pos: crossover_keys_at(plan.crossovers, pos))
+    from core.alignment.rail_alignment import main_hidden
     for track in (MAIN, SUB):
         for pole in runner.poledata.get(track, []):
-            if not is_beam(pole.pos):
-                continue
+            if not is_beam(pole.pos) or (track == MAIN and main_hidden(runner, pole.pos)):
+                continue          # 본선이 보이지 않는 기준선인 측점: 본선 지지점 없음 (전주 자리만)
             rng.saved_gauges[pole.uid] = pole.gauge
             pole.support = 'beam'
             pole.gauge = gauge * (1 if pole.gauge > 0 else -1)   # 지지점은 아래 브래킷 설치 규칙이 정함

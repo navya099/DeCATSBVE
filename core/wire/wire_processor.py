@@ -4,6 +4,7 @@ from core.wire.extra_wire.extra_wire_processor import ExtraWireProcessor
 from core.wire.fpw_wire.fpw_processor import FPWWireProcessor
 from core.wire.section_handler import WireSectionHandler
 from core.tracks import parse_rail_track
+from core.alignment.rail_alignment import is_span_visible
 from core.wire.wire_data import WireData
 from utils.math_util import change_permile_to_degree
 
@@ -34,6 +35,8 @@ class WireProcessor:
                     if next_pole.pos != pole.next_pos:
                         # 다음 전주가 이 전주의 경간 끝이 아님 → 레일 단절 구간이므로 전선 없음
                         continue
+                    if not is_span_visible(self.polyline_by_track[track_name], pole.pos, next_pole.pos):
+                        continue      # 레일이 그려지지 않는 경간 (본선이 보이지 않는 기준선인 구간 등)
                     wire = WireData(pole.pos, pole.span, wires=[], track_name=track_name)
                     pitch_angle = change_permile_to_degree(pole.pitch)
                     # 본선/에어조인트 구간 전차선 처리

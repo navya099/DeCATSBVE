@@ -192,6 +192,37 @@ class BaseRunner:
                 f"{key}({self._ranges_text(al)})" for key, al in result.items()))
         return result
 
+    def _mark_virtual_main(self):
+        """본선 레일 0 이 빈 레일(null)로 길게 이어지는 구간 → 본선 선형 visible_blocks 에서 뺀다.
+        그 구간에는 본선 전주·전선을 만들지 않고 정거장 단면에서도 본선을 선로로 보지 않는다 (실제 선로는 다른 레일).
+        drawn 열이 없는 rail_info(구버전 파서)면 그대로 (본선 전 구간 표시)"""
+        from core.alignment.rail_alignment import virtual_main_blocks
+        path = getattr(self, 'rail_info_file_path', None)
+        main = self.polyline_with_sta
+        if not path or not os.path.isfile(path) or main is None:
+            return
+        try:
+            virtual = virtual_main_blocks(path)
+        except Exception as e:  # noqa: BLE001 - 읽지 못하면 본선 전 구간 표시
+            self.log(f"⚠️ rail_info 본선 표시 정보를 읽지 못했습니다: {e}")
+            return
+        if not virtual:
+            return
+        main.visible_blocks = {float(sta) for sta, *_ in main} - virtual
+        self.log(f"본선 레일 0 이 빈 레일(null)인 구간 (보이지 않는 기준선 — 본선 전주·전선 없음): "
+                 f"{self._ranges_text_blocks(virtual)}")
+
+    @staticmethod
+    def _ranges_text_blocks(blocks):
+        from core.alignment.alignment import BLOCK
+        runs = []
+        for b in sorted(blocks):
+            if runs and b - runs[-1][1] <= 1e-6:
+                runs[-1][1] = b + BLOCK
+            else:
+                runs.append([b, b + BLOCK])
+        return ' / '.join(f'{a:g}~{b:g}m' for a, b in runs)
+
     def _ranges_text(self, alignment):
         ranges = visible_ranges(alignment)
         if ranges is None:
@@ -205,6 +236,7 @@ class BaseRunner:
         self.polyline_with_sta = self.alignment
         # rail_info 의 모든 레일 (정거장구간 다선 선로 후보, 배치도 표시)
         self.rail_alignments = self._load_rail_alignments()
+        self._mark_virtual_main()
 
         if self.track_mode == 'double':
             # BVE 레일 오프셋과 같은 방식: 각 블록 진행방향의 수직으로 오프셋 (측점·고도 유지)
