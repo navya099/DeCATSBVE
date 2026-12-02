@@ -201,6 +201,9 @@ class DatasetGetter:
         'bracket': {'I': 1250, 'O': 1251},              # G2.1-I / G2.1-O (일반철도)
         # 하수강 (빔 형식별, 원점 중심 모델 — 선로 중심에서 bracket_gauge 만큼 띄워 놓는다)
         'hanger': {'트러스빔': 1318, '트러스라멘빔': 748, '강관빔': 1318},   # H하수강 / H하수강-트러스라멘빔용
+        # 하수강을 놓는 높이 y(m, 빔 형식별, 없으면 0). H하수강은 모델이 높이 4.89~7.99m 로 그려져 0,
+        # H하수강-트러스라멘빔용은 0~3.5m 로 그려져 위끝을 트러스라멘빔 윗면(7.315 + 1.0)에 맞춘 4.815
+        'hanger_y': {'트러스라멘빔': 4.815},
         # 빔 계열: 'truss'(트러스빔·트러스라멘빔, 위 beam 표) / 'pipe'(강관빔, 아래 pipe_beam 표)
         'beam_family': 'truss',
         # 강관빔 (원도 KR DR E-03090-06 빔 종별): 길이 상한 → 강관 지름, 단수(1단/2단), 2단 강관 중심 간격(=클램프 높이)
@@ -278,6 +281,7 @@ class DatasetGetter:
             'bracket_gauge': float(over.get('bracket_gauge', data.get('bracket_gauge', base['bracket_gauge']))),
             'bracket': {**base['bracket'], **(data.get('bracket') or {})},
             'hanger': data.get('hanger', base['hanger']),
+            'hanger_y': {k: float(v) for k, v in (data.get('hanger_y', base['hanger_y']) or {}).items()},
             'custom_index_start': int(data.get('custom_index_start', base['custom_index_start'])),
             'custom_object_dir': str(data.get('custom_object_dir', base['custom_object_dir'])),
             'beam_family': str(over.get('beam_family', data.get('beam_family', base['beam_family']))),

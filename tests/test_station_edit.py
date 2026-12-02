@@ -203,8 +203,11 @@ def test_hanger_follows_beam_type(cfg):
                 assert pole.mast is None
                 continue
             assert pole.mast.index == settings['hanger'][beam_type]
+            # 높이: 트러스라멘빔용 모델은 0~3.5m 로 그려져 빔 윗면에 맞춰 올림 (레일면에 닿던 문제, 서해선 663m)
+            assert pole.mast.offset[1] == pytest.approx(settings['hanger_y'].get(beam_type, 0.0))
             checked.add(beam_type)
     assert checked == {'트러스빔', '트러스라멘빔'}
+    assert settings['hanger_y']['트러스라멘빔'] == pytest.approx(7.315 + 1.0 - 3.5)
     custom = next(p for p in runner.poledata['main'] if p.support == 'beam')
     custom.mast.index = 12345
     with contextlib.redirect_stdout(io.StringIO()):
