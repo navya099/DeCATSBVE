@@ -51,7 +51,8 @@ class PoleDATA:
     uid: str = field(default_factory=new_pole_uid)
     # 복주 에어조인트의 두 번째 전주 (없으면 None)
     twin: TwinPole | None = None
-    # 지지 방식: 'mast'(기둥에 브래킷) / 'beam'(정거장 빔에 하수강·브래킷 — core/station)
+    # 지지 방식: 'mast'(기둥에 브래킷) / 'beam'(정거장 빔에 하수강·브래킷 — core/station) /
+    # 'bracket'(다른 선로 전주 기둥에 단 두 번째 브래킷 — 건넘선) / 'wire'(오브젝트 없는 전선 지지점)
     support: str = 'mast'
     # 빔 지지일 때 브래킷을 다는 곳: 'hanger'(이 지지점이 하수강을 냄) / 'shared'(짝 선로의 하수강) /
     # 'column'(정거장 기둥에 직접) — core/station/bracket_rules.py

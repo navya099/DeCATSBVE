@@ -610,3 +610,93 @@ def test_turnout_pole_at_center(cfg_xo):
     main = [p.pos for p in runner.poledata['main'] if 1100 <= p.pos <= 1400]
     assert min(b - a for a, b in zip(main, main[1:])) >= 20
     assert [p.pos for p in runner.poledata['sub'] if 1150 <= p.pos <= 1350] == [p for p in main if 1150 <= p <= 1350]
+def test_close_rails_share_neighbor_bracket(tmp_path):
+    """분기 목처럼 이웃 선로에 붙은 레일(same_track_gap 2.5m 안)은 한 선로 — 단면·짝짓기에서 빼고, 대표 선로 지지점(하수강·기둥)에
+    두 번째 브래킷 (KR DR E-03190-02 평면교차). 서해선 홍성 480m: 본선 옆 1.3m 레일과 하수강을 같이 쓰는 짧은 브래킷이
+    빔 가운데 매달리던 문제"""
+    cfg = _station_route(tmp_path)
+    runner0 = headless.build_runner(cfg)
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner0.base_info_load()
+    main = runner0.alignment
+    lines = [line.rstrip('\n') for line in open(cfg['rail_info'], encoding='utf-8') if line.strip()]
+    for sta, *_ in main:                       # 레일 8: 본선 오른쪽 1.3m, 500~900m
+        px, py = main.offset_point(sta, 1.3)
+        lines.append(f'{sta},8,{px},{py},{main.elevation(sta)},{1 if 500 <= sta < 900 else 0}')
+    path = tmp_path / 'rail_info_close.txt'
+    path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    runner = _run({**cfg, 'rail_info': str(path)})
+    plan = plan_station(runner, 450, 950)
+    assert plan.ok and all(8 not in rails for rails in plan.rails.values())     # 단면·빔 측점 판정에서 합침
+    rng = apply_station(runner, plan, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    settings = runner.dataprocessor.get_station_settings()
+    for pos in rng.positions:
+        rail8 = next((p for p in runner.poledata['rail8'] if p.pos == pos), None)
+        if rail8 is None:
+            continue
+        main_pole = _beam_pole(runner, 'main', pos)
+        assert main_pole.beam_mount == 'hanger' and main_pole.mast is not None     # 하수강은 본선(대표) 것 하나
+        assert rail8.support == 'beam' and rail8.beam_mount == 'shared' and rail8.mast is None
+        assert rail8.brackets and rail8.brackets[0].index in settings['bracket'].values()
+        # 두 번째 브래킷은 대표 선로 하수강 자리에 (본선 x + 본선 건식게이지 = 레일 8 x + 레일 8 건식게이지)
+        assert rail8.gauge + 1.3 == pytest.approx(main_pole.gauge, abs=0.05)
+    assert all(8 not in portal.rails for portal in runner.station_portals)
+    assert len(runner.wire_data['rail8']) == len(runner.poledata['rail8']) - 1 and not runner.wire_errors
+
+
+def test_turnout_staggers_between_tracks():
+    """직선 분기 목: 두 전차선 편위가 두 궤도 중심 사이 (대표는 붙은 선로 쪽, 붙은 선로는 대표 쪽) — set_turnout_staggers"""
+    import pathlib
+    import tempfile
+    from core.station.station_edit import set_turnout_staggers
+    tmp = pathlib.Path(tempfile.mkdtemp())
+    cfg = headless.load_config(os.path.join(ROOT, 'tests', 'regression_cases', 'synthetic_single_250', 'case.json'))
+    runner0 = headless.build_runner(cfg)
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner0.base_info_load()
+    main = runner0.alignment
+    curves = [c for c in runner0.curvelist if c[1] != 0] if runner0.curvelist else []
+    lines = []
+    for key, x in ((3, -5.0), (8, 1.3)):
+        for sta, *_ in main:
+            px, py = main.offset_point(sta, x)
+            lines.append(f'{sta},{key},{px},{py},{main.elevation(sta)},{1 if 100 <= sta < 400 else 0}')
+    path = tmp / 'rail_info.txt'
+    path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    runner = _run({**cfg, 'rail_info': str(path)})
+    rng = apply_station(runner, plan_station(runner, 100, 400), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    checked = 0
+    for pos in rng.positions:
+        rail8 = next((p for p in runner.poledata.get('rail8', []) if p.pos == pos), None)
+        main_pole = _beam_pole(runner, 'main', pos)
+        if rail8 is None or main_pole.radius != 0 or rail8.radius != 0:
+            continue
+        assert main_pole.brackets[0].stagger > 0 and rail8.brackets[0].stagger < 0     # 서로 마주 보게
+        assert 1.3 + rail8.brackets[0].stagger - main_pole.brackets[0].stagger >= 0.1   # 100mm 이상
+        checked += 1
+    assert checked or curves
+    assert set_turnout_staggers(runner, rng, alignment_for) >= 0
+
+def test_crossover_second_bracket_on_mast(cfg_xo):
+    """빔이 아닌 일반 전주 측점의 건넘선: 가장 가까운 선로 전주 기둥에 두 번째 브래킷 (support='bracket', 기둥 없음)"""
+    from core.model_rebuilder import alignment_for as af
+    from core.pole.manual_pole_processor import ManualPoleProcessor
+    from core.station.station_edit import _second_bracket_on_mast
+    runner = _run(cfg_xo)
+    main_pole = next(p for p in runner.poledata['main'] if 1200 < p.pos < 1300)
+    al = runner.rail_alignments[5]
+    runner.alignment_by_track['rail5'] = al
+    pole = ManualPoleProcessor.create_pole(al, runner.dataprocessor, runner.idxlib, runner.curvelist, runner.pitchlist,
+                                           runner.structure_list, main_pole.pos, 'x', 0.0, None, 'I', 'rail5', -1)
+    _second_bracket_on_mast(runner, pole, main_pole.pos, al)
+    assert pole.support == 'bracket' and pole.brackets and pole.mast is None and not pole.equipments
+    # 브래킷이 붙는 기둥 = 본선 x + 본선 건식게이지
+    from core.station.portal import track_offset
+    x = track_offset(runner, 'rail5', main_pole.pos)
+    assert x + pole.gauge == pytest.approx(main_pole.gauge, abs=0.05)
+    assert pole.base_type == main_pole.base_type
+    del af

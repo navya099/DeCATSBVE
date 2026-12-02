@@ -238,6 +238,9 @@ class DatasetGetter:
         'max_track_gap': 15.0,
         # 분기주축(이론교점) 전주끼리 이보다(m) 가까우면 한 빔을 같이 씀 (core/station/turnout.py)
         'turnout_min_spacing': 10.0,
+        # 이 거리(m) 안에 붙은 레일은 한 선로 (분기 목) — 단면·짝짓기에서 빼고, 이웃 선로 지지점(하수강·기둥)에
+        # 두 번째 브래킷을 단다 (KR DR E-03190-02 평면교차: 두 전차선 편위는 두 궤도 중심 사이)
+        'same_track_gap': 2.5,
         # 선로 높이 허용차(m): 본선과 이 안에서 같은 높이로 이어지는 레일만 선로 (사면·지형을 레일로 그린 노선 —
         # core/station/portal.track_blocks)
         'track_height_tolerance': 0.3,
@@ -290,6 +293,7 @@ class DatasetGetter:
                                                               base['track_height_tolerance']))),
             'turnout_min_spacing': float(over.get('turnout_min_spacing',
                                                   data.get('turnout_min_spacing', base['turnout_min_spacing']))),
+            'same_track_gap': float(over.get('same_track_gap', data.get('same_track_gap', base['same_track_gap']))),
             'max_track_gap': float(over.get('max_track_gap', data.get('max_track_gap', base['max_track_gap']))),
             'auto_merge_gap': int(over.get('auto_merge_gap', data.get('auto_merge_gap', base['auto_merge_gap']))),
             'crossover': {**base['crossover'], **(data.get('crossover') or {})},

@@ -100,8 +100,9 @@ def assign_mounts(portal, pairing, single, bracket_gauge, barriers=()):
             mounts[key] = Mount('hanger', x - bracket_gauge if near_left else x + bracket_gauge)
     for rep, others in portal.merged.items():
         for key in others:
-            if rep in mounts:
-                mounts[key] = mounts[rep]
+            if rep in mounts:        # 붙은 선로: 대표 선로 지지점에 두 번째 브래킷 (하수강은 대표 것)
+                kind = 'column' if mounts[rep].kind == 'column' else 'shared'
+                mounts[key] = Mount(kind, mounts[rep].x, rep)
     return mounts, notes
 
 

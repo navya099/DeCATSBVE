@@ -119,7 +119,9 @@ def station_rails(runner, pos, max_gap, merge=True, exclude=()):
     merge=True 면 같은 위치(0.5m 이내) 레일은 대표 하나로 합친다 (빔 측점 판정·단면용).
     merge=False 는 합치지 않은 전체 (지지점용 — 분기 시작처럼 겹친 선로도 전선이 이어지도록)"""
     rails = connected_rails({k: x for k, x in rails_at(runner, pos).items() if k not in exclude}, max_gap)
-    return merge_same_track(rails)[0] if merge else rails
+    if not merge:
+        return rails
+    return merge_same_track(rails, runner.dataprocessor.get_station_settings()['same_track_gap'])[0]
 
 
 def range_rails(runner, positions, max_gap, exclude=None):
@@ -152,11 +154,12 @@ def beam_type_for(length, beam_table, hanger=True):
     return None
 
 
-SAME_TRACK_TOLERANCE = 0.5   # 이 거리(m) 안에 있는 레일은 같은 선로 (rail_info 에 같은 위치 레일이 겹쳐 있는 경우)
+SAME_TRACK_TOLERANCE = 0.5   # 기본값. 정거장은 station.same_track_gap (분기 목처럼 붙은 레일을 한 선로로)
 
 
 def merge_same_track(rails, tolerance=SAME_TRACK_TOLERANCE):
-    """같은 위치 레일 합치기 → ({대표 레일: x}, {대표 레일: [합친 레일]}). 대표는 번호가 작은 레일 (본선 0 우선)"""
+    """tolerance 안에 붙은 레일 합치기 → ({대표 레일: x}, {대표 레일: [합친 레일]}). 대표는 번호가 작은 레일 (본선 0 우선).
+    같은 위치에 겹친 레일과 분기 목처럼 아직 벌어지지 않은 레일 — 평행한 두 선로는 이렇게 가까울 수 없다"""
     kept, merged = {}, {}
     for key, x in sorted(rails.items()):
         same = next((k for k, kx in kept.items() if abs(kx - x) < tolerance), None)
@@ -169,10 +172,10 @@ def merge_same_track(rails, tolerance=SAME_TRACK_TOLERANCE):
 
 def compose_portal(pos, rails, settings, hanger=True, post_number=''):
     """레일 위치 {레일: x} → StationPortal (기둥·빔). settings = DatasetGetter.get_station_settings().
-    같은 위치(0.5m 이내) 레일은 한 선로로 합친다 (StationPortal.merged)"""
+    station.same_track_gap(2.5m) 안에 붙은 레일은 한 선로로 합친다 (StationPortal.merged)"""
     if not rails:
         raise ValueError(f'{pos}m: 지지할 선로가 없습니다.')
-    rails, merged = merge_same_track(rails)
+    rails, merged = merge_same_track(rails, settings.get('same_track_gap', SAME_TRACK_TOLERANCE))
     order = sorted(rails.items(), key=lambda kv: kv[1])
     xs = [x for _, x in order]
     gauge = settings['gauge']
