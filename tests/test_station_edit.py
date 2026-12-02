@@ -785,3 +785,21 @@ def test_outer_tracks_on_columns(cfg):
 def _station_settings():
     from dataset.dataset_getter import DatasetGetter
     return DatasetGetter({}).get_station_settings()
+
+
+def test_column_bracket_matches_column_gauge(cfg):
+    """기둥에 직접 단 브래킷은 기둥 거리에 맞는 브래킷 — 토공이라도 3.5m 정거장 기둥이면 3.5m(교량 표) 브래킷"""
+    runner = _run(cfg)
+    apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    dp = runner.dataprocessor
+    table = dp.dataset['mast']['gauge']
+    col = [p for t in runner.poledata for p in runner.poledata[t] if p.support == 'beam' and p.beam_mount == 'column']
+    assert col
+    for pole in col:
+        want = min((k for k, g in table.items() if k != '터널' and g >= abs(pole.gauge) - 0.1),
+                   key=lambda k: table[k], default=max((k for k in table if k != '터널'), key=lambda k: table[k]))
+        for bracket in pole.brackets:
+            assert bracket.index == dp.get_bracket_codes('일반개소', want, bracket.bracket_type)
+    assert any(abs(abs(p.gauge) - 3.5) < 0.01 and p.structure == '토공' for p in col)   # 토공 위 3.5m 기둥이 있음

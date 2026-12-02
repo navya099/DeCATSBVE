@@ -33,6 +33,7 @@ class StationSectionProcessor:
             return
         if mount == 'column':
             pole.mast = None
+            set_column_brackets(pole, dataprocessor, idxlib)
             return
         for bracket in pole.brackets:
             kind = bracket.bracket_type if bracket.bracket_type in settings['bracket'] else pole.base_type
@@ -48,6 +49,36 @@ class StationSectionProcessor:
         pole.mast = Mast(name=idxlib.get_name(hanger) if idxlib is not None else '', index=hanger,
                          offset=(pole.gauge, hanger_y(settings, beam_type)), rotation=rotation, base=None,
                          accessories=[], role=ComponentRole.HANGER, spec='빔하수강')
+
+
+GAUGE_TOLERANCE = 0.1   # 브래킷 설계 건식게이지가 실제 기둥 거리보다 이만큼까지 짧아도 그 브래킷 (조정 범위)
+
+
+def column_bracket_structure(dataprocessor, gauge, structure):
+    """기둥에 직접 다는 브래킷: 실제 기둥 거리 |gauge| 에 맞는 구조물 브래킷 (mast.gauge 표에서 거리 이상인 가장 짧은
+    설계 건식게이지, 없으면 가장 긴 것). 터널 브래킷은 터널에서만. 예: 정거장 기둥 3.5m → 교량 표(3.5) → OPG3.5"""
+    table = ((getattr(dataprocessor, 'dataset', None) or {}).get('mast') or {}).get('gauge') or {}
+    choices = {k: float(v) for k, v in table.items() if (k == '터널') == (structure == '터널')}
+    if not choices:
+        return structure
+    fits = [k for k, g in choices.items() if g >= abs(gauge) - GAUGE_TOLERANCE]
+    if fits:
+        return min(fits, key=lambda k: choices[k])
+    return max(choices, key=lambda k: choices[k])
+
+
+def set_column_brackets(pole, dataprocessor, idxlib):
+    """정거장 기둥에 직접 단 브래킷을 기둥 거리에 맞는 일반개소 브래킷으로 (구조물 기준이면 토공 3.0m 브래킷이
+    3.5m 떨어진 정거장 기둥에 달렸다 — 서해선 홍성 686m)"""
+    structure = column_bracket_structure(dataprocessor, pole.gauge, pole.structure)
+    for bracket in pole.brackets:
+        kind = bracket.bracket_type if bracket.bracket_type in ('I', 'O') else pole.base_type
+        try:
+            index = dataprocessor.get_bracket_codes('일반개소', structure, kind)
+        except (KeyError, ValueError):
+            continue
+        bracket.index = index
+        bracket.bracket_name = idxlib.get_name(index) if idxlib is not None else ''
 
 
 def hanger_y(settings, beam_type):
