@@ -92,3 +92,21 @@ def test_extra_rail_track_rebuild_and_output(tmp_path):
     assert list(summary['tracks']) == ['main', 'sub', 'rail3']
     with open(tmp_path / 'rail3_wire.txt', encoding='utf-8') as f:
         assert set(re.findall(r'\.freeobj (\d+);', f.read())) == {'3'}
+
+
+def test_index_sheet_xlsx(tmp_path):
+    """구글 드라이브 통합 인덱스 xlsx ('freeobj' 시트) 를 헤드리스 인덱스 라이브러리로"""
+    import pandas as pd
+    from tools.headless import load_index_library
+    path = tmp_path / 'index.xlsx'
+    with pd.ExcelWriter(path) as w:
+        pd.DataFrame({'인덱스': [0]}).to_excel(w, sheet_name='MAIN', index=False)
+        pd.DataFrame([
+            {'인덱스': 748, '경로': '철도표준라이브러리\\전철전력\\공통\\하수강', '파일명': 'H하수강-트러스라멘빔용',
+             '취합': '.freeobj(748) 철도표준라이브러리\\전철전력\\공통\\하수강\\H하수강-트러스라멘빔용.csv'},
+            {'인덱스': 1318, '경로': '철도표준라이브러리\\전철전력\\공통\\하수강', '파일명': 'H하수강', '취합': ''},
+            {'인덱스': '메모', '경로': 'x', '파일명': 'y', '취합': ''},
+        ]).to_excel(w, sheet_name='freeobj', index=False)
+    lib = load_index_library(str(path))
+    assert lib.get_name(748) == 'H하수강-트러스라멘빔용'
+    assert lib.get_name(1318) == 'H하수강'
