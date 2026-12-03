@@ -153,6 +153,8 @@ def attach_anchors(runner):
     dp = runner.dataprocessor
     f = dp.get_airjoint_offset('F형_시점')
     f_x, f_y = float(f['x']), float(f['y'])
+    # 두 번째 브래킷을 올리는 높이 (같은 원점·같은 높이면 첫 브래킷과 겹쳐 하나로 보임). 건넘선 전차선도 그만큼 올림
+    dy = float(dp.get_station_settings()['crossover'].get('second_bracket_y', 0.0))
     idxlib = getattr(runner, 'idxlib', None)
 
     def name(index):
@@ -180,11 +182,11 @@ def attach_anchors(runner):
             values = {}
             for pole, role in poles:
                 if role == 'C':
-                    values[pole.pos] = (0.0, 0.0)
+                    values[pole.pos] = (0.0, dy)
                 elif role == 'B':
-                    values[pole.pos] = (side * f_x, f_y)
+                    values[pole.pos] = (side * f_x, f_y + dy)
                 else:
-                    values[pole.pos] = (ax, f_y)
+                    values[pole.pos] = (ax, f_y + dy)
             for pole, role in poles:
                 x, lift = values[pole.pos]
                 _set_xo(pole, key, x, lift, role, direction)
@@ -193,7 +195,7 @@ def attach_anchors(runner):
                 if role in ('C', 'B'):
                     index = _bracket_index(runner, pole, kind, 'F' if role == 'B' else '')
                     if index is not None:
-                        pole.brackets.append(BracketDATA(bracket_type=kind, index=index, rotation=rotation,
+                        pole.brackets.append(BracketDATA(bracket_type=kind, index=index, rotation=rotation, offset=(0, dy),
                                                          bracket_name=name(index), stagger=x,
                                                          role=ComponentRole.BRACKET, spec=XO_SPEC))
                     continue

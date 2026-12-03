@@ -832,15 +832,20 @@ def test_crossover_anchor(cfg_xo):
         assert roles == ['C', 'B', 'A']
         assert [(p - a['D']) * a['dir'] > 0 for p, _ in a['poles']] == [True] * 3      # 분기기 앞쪽으로
         c, b, anchor = (by_pos[p] for p, _ in a['poles'])
-        assert c.wire_offsets[key][:2] == (0.0, 0.0)
-        assert abs(b.wire_offsets[key][0]) == pytest.approx(f['x']) and b.wire_offsets[key][1] == pytest.approx(f['y'])
+        dy = runner.dataprocessor.get_station_settings()['crossover']['second_bracket_y']
+        assert dy == pytest.approx(0.17)                     # 원도 건넘선 가고 1,130 − 960
+        assert c.wire_offsets[key][:2] == (0.0, pytest.approx(dy))
+        assert abs(b.wire_offsets[key][0]) == pytest.approx(f['x'])
+        assert b.wire_offsets[key][1] == pytest.approx(f['y'] + dy)
+        # 두 번째 브래킷은 dy 만큼 올려 단다 (같은 높이면 첫 브래킷과 겹쳐 하나로 보임 — 서해선 34395m)
+        assert all(x.offset == (0, pytest.approx(dy)) for p in (c, b) for x in p.brackets if x.spec == XO_SPEC)
         assert [x.spec for x in c.brackets].count(XO_SPEC) == 1 and [x.spec for x in b.brackets].count(XO_SPEC) == 1
         kinds = sorted(e.role for e in anchor.equipments if e.spec == XO_SPEC)
         assert kinds == sorted([ComponentRole.TENSION, ComponentRole.GUY])
         assert key in by_pos[a['D']].wire_offsets
         labels = [w.label for s in runner.wire_data[a['parent']] if (s.pos - a['D']) * a['dir'] >= 0
                   and abs(s.pos - a['D']) <= 200 for w in s.wires if '건넘선' in (w.label or '')]
-        assert '건넘선 무효전차선' in labels and '건넘선 전차선' in labels
+        assert '건넘선 무효전차선' in labels and '건넘선 무효조가선' in labels   # D→C 는 두 번째 브래킷 높이로 오름
     # 인류하는 끝의 건넘선 레일 끝점(분기주축 바깥)은 없음 — 분기주축과 같은 측점이면 그 지지점이 이음점
     rail6 = runner.poledata['rail6']
     assert [p.pos for p in rail6] == [700, 738, 775] and rail6[1].beam_mount == 'crossover'
