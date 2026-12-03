@@ -947,3 +947,31 @@ def test_platform_columns(cfg, tmp_path):
     with contextlib.redirect_stdout(io.StringIO()):
         lines = csv.create_pole_csv()
     assert any(f',;{masts[0].post_number} (홈겸용주)' in line for line in lines)
+
+
+def test_station_column_bands(cfg):
+    """정거장 기둥에 직접 단 브래킷 → 기둥마다 가동브래킷용밴드 상·하부 한 벌 (station.mast.spec, mast.band 높이)"""
+    from core.station.column_bands import BAND_SPEC
+    from core.station.crossover_anchor import _x_of
+    runner = _run(cfg)
+    apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    for _ in range(2):                         # rebuild 를 거듭해도 한 벌
+        with contextlib.redirect_stdout(io.StringIO()):
+            rebuild(runner)
+    dp = runner.dataprocessor
+    size = dp.get_station_settings()['mast']['spec']
+    want = set(dp.get_mast_band_index(band_type='가동브래킷용', size=size).values())
+    assert want and None not in want
+    columns = {}
+    for track, poles in runner.poledata.items():
+        for p in poles:
+            if p.support == 'beam' and p.beam_mount == 'column' and p.brackets:
+                key = (p.pos, round(_x_of(runner, track, p.pos) + p.gauge, 1))
+                columns.setdefault(key, []).extend(e for e in p.equipments if e.spec == BAND_SPEC)
+    assert columns
+    for bands in columns.values():
+        assert {e.index for e in bands} == want and len(bands) == len(want)
+        assert all(e.role == ComponentRole.BAND_BRACKET for e in bands)
+    # 하수강 지지(기둥 아님)에는 없음
+    assert not any(e.spec == BAND_SPEC for ps in runner.poledata.values() for p in ps
+                   if p.beam_mount in ('hanger', 'shared') for e in p.equipments)
