@@ -2,6 +2,8 @@ from core.mast.mast_accessory.mast_accessory import MastAccessory
 from enums.component_role import ComponentRole
 
 BAND_ROLE = {"가동브래킷용": ComponentRole.BAND_BRACKET, "완철용": ComponentRole.BAND_ARM}
+# 가동브래킷용 상·하부 밴드는 브래킷 상·하부 고리를 따른다 (core/parts/bands.py — 높이는 rebuild 에서 브래킷 포트로)
+BRACKET_HINGE = {"상부": "hinge_upper", "하부": "hinge_lower"}
 
 
 class AccessoryBuilder:
@@ -18,8 +20,9 @@ class AccessoryBuilder:
                         idx = band_dict[pos]
                         name = idxlib.get_name(idx)
                         offset = offset_dict[pos]
+                        attach = BRACKET_HINGE.get(str(pos), '') if band_type == "가동브래킷용" else ''
                         accessories.append(MastAccessory(name=name, index=idx, rotation=rotation, offset=(gauge, offset),
-                                                         role=BAND_ROLE[band_type], spec=str(pos)))
+                                                         role=BAND_ROLE[band_type], spec=str(pos), attach=attach))
                 else:  # 단일 밴드
                     idx = band_dict
                     name = idxlib.get_name(idx)

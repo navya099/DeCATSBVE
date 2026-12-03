@@ -254,5 +254,497 @@
     },
     "checked": false,
     "_note": "위 목록에 없는 강관주: 접합부만 (위끝 모름)"
+  },
+  "CaKo250-OpG3.0-I": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-09",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -2.766,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -2.766,
+        5.1,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.0,
+      "Gc": 2.766,
+      "H": 1.2,
+      "L": 1.2
+    },
+    "checked": true
+  },
+  "CaKo250-OpG3.0-O": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-10",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -2.766,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -2.766,
+        5.1,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.0,
+      "Gc": 2.766,
+      "H": 1.2,
+      "L": 1.2
+    },
+    "checked": true
+  },
+  "CaKo250-OpG2.1-I": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-13",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -1.925,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -1.925,
+        5.1,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 2.1,
+      "Gc": 1.925,
+      "H": 1.2,
+      "L": 1.2
+    },
+    "checked": true
+  },
+  "CaKo250-OpG2.1-O": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-14",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -1.925,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -1.925,
+        5.1,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 2.1,
+      "Gc": 1.925,
+      "H": 1.2,
+      "L": 1.2
+    },
+    "checked": true
+  },
+  "CaKo250-OpG3.0-F(S)": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-15",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -2.766,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -2.766,
+        5.1,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.0,
+      "Gc": 2.766,
+      "H": 1.2,
+      "L": 0.815
+    },
+    "checked": true
+  },
+  "CaKo250-OpG3.0-F(L)": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-16",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -2.766,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -2.766,
+        5.1,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.0,
+      "Gc": 2.766,
+      "H": 1.2,
+      "L": 0.815
+    },
+    "checked": true
+  },
+  "CaKo250-OpG3.0-AJ-I": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-17",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -2.766,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -2.766,
+        5.1,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.0,
+      "Gc": 2.766,
+      "H": 1.2,
+      "L": 1.24
+    },
+    "checked": true
+  },
+  "CaKo250-OpG3.0-AJ-O": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-18",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -2.766,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -2.766,
+        5.1,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.0,
+      "Gc": 2.766,
+      "H": 1.2,
+      "L": 1.24
+    },
+    "checked": true
+  },
+  "CaKo250-OpG3.5-F(S)": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-19",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -3.266,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -3.266,
+        4.9,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.5,
+      "Gc": 3.266,
+      "H": 1.4,
+      "L": 0.815
+    },
+    "checked": true
+  },
+  "CaKo250-OpG3.5-F(L)": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-20",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -3.266,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -3.266,
+        4.9,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.5,
+      "Gc": 3.266,
+      "H": 1.4,
+      "L": 0.815
+    },
+    "checked": true
+  },
+  "CaKo250-OpG3.5-AJ-I": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-21",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -3.266,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -3.266,
+        4.9,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.5,
+      "Gc": 3.266,
+      "H": 1.4,
+      "L": 1.24
+    },
+    "checked": true
+  },
+  "CaKo250-OpG3.5-AJ-O": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-22",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -3.266,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -3.266,
+        4.9,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.5,
+      "Gc": 3.266,
+      "H": 1.4,
+      "L": 1.24
+    },
+    "checked": true
+  },
+  "CaKo250-OpG2.1-F(S)": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-23",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -1.925,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -1.925,
+        5.1,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 2.1,
+      "Gc": 1.925,
+      "H": 1.2,
+      "L": 0.815
+    },
+    "checked": true
+  },
+  "CaKo250-OpG2.1-F(L)": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-24",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -1.925,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -1.925,
+        5.1,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 2.1,
+      "Gc": 1.925,
+      "H": 1.2,
+      "L": 0.815
+    },
+    "checked": true
+  },
+  "CaKo250-G2.1-AJ-I": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-25",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -1.925,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -1.925,
+        5.1,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 2.1,
+      "Gc": 1.925,
+      "H": 1.2,
+      "L": 1.24
+    },
+    "checked": true
+  },
+  "CaKo250-G2.1-AJ-O": {
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "KRSA-3073 Type-26",
+    "origin": "rail",
+    "ports": {
+      "hinge_upper": [
+        -1.925,
+        6.3,
+        0.0
+      ],
+      "hinge_lower": [
+        -1.925,
+        5.1,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 2.1,
+      "Gc": 1.925,
+      "H": 1.2,
+      "L": 1.24
+    },
+    "checked": true
+  },
+  "가동브래킷용밴드3호_P10": {
+    "kind": "band",
+    "source": "manual",
+    "origin": "local",
+    "ports": {
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ear": [
+        0.234,
+        0.0,
+        0.0
+      ]
+    },
+    "dims": {
+      "mast": "P10",
+      "hinge": "hinge_upper"
+    },
+    "checked": true,
+    "_note": "axis = 기둥 축(메시 원점), ear = 브래킷 고리 핀 (메시 x 최대). 조립도 G − Gc = 0.234 (P10)"
+  },
+  "가동브래킷용밴드4호_P10": {
+    "kind": "band",
+    "source": "manual",
+    "origin": "local",
+    "ports": {
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ear": [
+        0.234,
+        0.0,
+        0.0
+      ]
+    },
+    "dims": {
+      "mast": "P10",
+      "hinge": "hinge_lower"
+    },
+    "checked": true,
+    "_note": "axis = 기둥 축(메시 원점), ear = 브래킷 고리 핀 (메시 x 최대). 조립도 G − Gc = 0.234 (P10)"
+  },
+  "가동브래킷용밴드3호_P12": {
+    "kind": "band",
+    "source": "manual",
+    "origin": "local",
+    "ports": {
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ear": [
+        0.254,
+        0.0,
+        0.0
+      ]
+    },
+    "dims": {
+      "mast": "P12",
+      "hinge": "hinge_upper"
+    },
+    "checked": true,
+    "_note": "axis = 기둥 축(메시 원점), ear = 브래킷 고리 핀 (메시 x 최대). 조립도 G − Gc = 0.234 (P10)"
+  },
+  "가동브래킷용밴드4호_P12": {
+    "kind": "band",
+    "source": "manual",
+    "origin": "local",
+    "ports": {
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ear": [
+        0.254,
+        0.0,
+        0.0
+      ]
+    },
+    "dims": {
+      "mast": "P12",
+      "hinge": "hinge_lower"
+    },
+    "checked": true,
+    "_note": "axis = 기둥 축(메시 원점), ear = 브래킷 고리 핀 (메시 x 최대). 조립도 G − Gc = 0.234 (P10)"
   }
 }

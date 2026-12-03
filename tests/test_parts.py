@@ -148,3 +148,104 @@ def test_mast_range_blocks_unbuildable():
         rebuild(runner)
     assert len(runner.assembly_errors) == 1 and '시공 불가' in runner.assembly_errors[0]
     assert runner.assembly_errors[0] in runner.processing_errors()
+
+
+def test_catalog_name_ignores_case():
+    """프리오브젝트 목록은 CAKO250-OPG3.0-AJ-I, 카탈로그는 CaKo250-OpG3.0-AJ-I — BVE·Windows 파일 이름은 대소문자 무관"""
+    catalog = load_catalog(refresh=True)
+    assert catalog.get('CAKO250-OPG3.0-AJ-I') is catalog.get('CaKo250-OpG3.0-AJ-I') is not None
+    assert catalog.get('강관주-p12-8.5M').port('base') == (0.0, -0.381, 0.0)       # 패턴도
+
+
+def _synthetic_with_brackets():
+    import contextlib
+    import io
+    import pandas as pd
+    from core.model_rebuilder import rebuild
+    from tools import headless
+    from xref_module.index_libmgr import IndexLibrary
+    cfg = headless.load_config(os.path.join(ROOT, 'tests', 'regression_cases', 'synthetic_single_250', 'case.json'))
+    runner = headless.build_runner(cfg)
+    names = [(1370, '강관주-P10-9m'), (1371, '강관주-P10-8.5m'), (623, '원형기초'), (626, '교량기초'),
+             (685, '가동브래킷용밴드3호_P10'), (691, '가동브래킷용밴드4호_P10'), (790, '완철용밴드3호_P10'),
+             (1296, 'CAKO250-OPG3.0-AJ-I'), (1297, 'CAKO250-OPG3.0-AJ-O'),
+             (1298, 'CAKO250-OPG3.5-AJ-I'), (1299, 'CAKO250-OPG3.5-AJ-O')]
+    runner.idxlib = IndexLibrary(pd.DataFrame([{'인덱스': i, '파일명': n, '경로': n + '.csv'} for i, n in names]))
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner.run()
+        rebuild(runner)
+    return runner
+
+
+def _bands(pole):
+    return {a.attach: a for a in pole.mast.accessories if a.attach}
+
+
+def test_bands_follow_bracket_hinges():
+    """시공 순서 (사용자): 브래킷 → 전차선 높이 → 밴드. 밴드 높이 = 브래킷 고리 높이 (데이터셋 표와 같은 값),
+    브래킷을 올리면 밴드가 따라가고, 그 결과가 기둥을 넘으면 시공 불가로 되돌림. 사용자가 고친 밴드는 고정"""
+    from core.pole import pole_edit as pe
+    runner = _synthetic_with_brackets()
+    assert runner.assembly_errors == []                       # 고리·밴드 ear 맞물림 2cm 안, 기둥 범위 안
+    pole = next(p for p in runner.poledata['main'] if p.mast is not None and _bands(p) and p.brackets)
+    table = runner.dataprocessor.get_mast_band_offset(band_type='가동브래킷용', current_structure=pole.structure)
+    bands = _bands(pole)
+    assert bands['hinge_upper'].offset[1] == table['상부'] and bands['hinge_lower'].offset[1] == table['하부']
+    gauge = bands['hinge_upper'].offset[0]
+    up, low = table['상부'], table['하부']
+
+    pe.set_component(runner, pole, 'br:0', offset=(0, 0.3))                         # 브래킷을 0.3 올림
+    assert bands['hinge_upper'].offset == (gauge, round(up + 0.3, 6))
+    assert bands['hinge_lower'].offset == (gauge, round(low + 0.3, 6))
+
+    with pytest.raises(ValueError, match='시공 불가'):
+        pe.set_component(runner, pole, 'br:0', offset=(0, 3.0))                     # 상부 밴드가 기둥 위끝(8.619)을 넘음
+    assert pole.brackets[0].offset == (0.0, 0.3)
+    assert bands['hinge_upper'].offset == (gauge, round(up + 0.3, 6))                # 밴드도 되돌림
+
+    key = f'acc:{pole.mast.accessories.index(bands["hinge_lower"])}'
+    pe.set_component(runner, pole, key, offset=(gauge, 5.0))                        # 사용자가 하부 밴드 위치를 정함
+    assert bands['hinge_lower'].attach == ''
+    pe.set_component(runner, pole, 'br:0', offset=(0, 0))
+    assert bands['hinge_upper'].offset == (gauge, up) and bands['hinge_lower'].offset == (gauge, 5.0)
+
+
+def test_band_bracket_closure_reported():
+    """밴드 ear 와 브래킷 고리가 2cm 넘게 떨어지면 맞물림 오차로 보고 (예: 기둥 굵기가 다른 밴드)"""
+    from types import SimpleNamespace
+    from core.bracket.bracket_data import BracketDATA
+    from core.mast.mast_accessory.mast_accessory import MastAccessory
+    from core.parts.bands import closures, follow_pole
+    catalog = PartCatalog({
+        'B': {'kind': 'bracket', 'ports': {'hinge_upper': [-2.766, 6.3, 0], 'hinge_lower': [-2.766, 5.1, 0]}},
+        'E10': {'kind': 'band', 'ports': {'axis': [0, 0, 0], 'ear': [0.234, 0, 0]}},
+        'E16': {'kind': 'band', 'ports': {'axis': [0, 0, 0], 'ear': [0.31, 0, 0]}},
+    })
+    lib = _Lib({1: 'B', 10: 'E10', 16: 'E16'})
+    for gauge, rotation in ((-3.0, 0), (3.0, 180)):                                 # 왼쪽·오른쪽 (반전)
+        bracket = BracketDATA(bracket_type='I', index=1, offset=(0, 0), rotation=rotation)
+        up = MastAccessory(name='E10', index=10, offset=(gauge, 0), rotation=rotation, attach='hinge_upper')
+        low = MastAccessory(name='E16', index=16, offset=(gauge, 0), rotation=rotation, attach='hinge_lower')
+        pole = SimpleNamespace(brackets=[bracket], mast=SimpleNamespace(accessories=[up, low]), equipments=[])
+        assert follow_pole(pole, lib, catalog) == 2
+        assert up.offset == (gauge, 6.3) and low.offset == (gauge, 5.1)
+        found = closures(pole, lib, catalog, 0.02)
+        assert [(c[0], c[2]) for c in found] == [('E16', ('hinge_lower',))]
+        assert abs(abs(found[0][3]) - 0.076) < 1e-9
+
+
+def test_legacy_bands_follow_only_at_table_height():
+    """구버전 .dat (attach 없음): 표 높이 그대로인 밴드만 브래킷을 따르고, 고친 밴드는 고정"""
+    from types import SimpleNamespace
+    from core.mast.mast_accessory.mast_accessory import MastAccessory
+    from core.model_rebuilder import _mark_legacy_bands
+    from enums.component_role import ComponentRole
+    dp = _dataset(250)
+    same = MastAccessory(name='u', index=685, offset=(3.0, 6.3), role=ComponentRole.BAND_BRACKET, spec='상부')
+    moved = MastAccessory(name='l', index=691, offset=(3.0, 5.0), role=ComponentRole.BAND_BRACKET, spec='하부')
+    new = MastAccessory(name='l', index=691, offset=(3.0, 5.1), role=ComponentRole.BAND_BRACKET, spec='하부')
+    for band in (same, moved):
+        del band.__dict__['attach']
+    pole = SimpleNamespace(structure='토공', mast=SimpleNamespace(accessories=[same, moved, new]))
+    _mark_legacy_bands(SimpleNamespace(dataprocessor=dp), pole)
+    assert (same.attach, moved.attach, new.attach) == ('hinge_upper', '', '')

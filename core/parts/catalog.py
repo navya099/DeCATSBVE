@@ -2,6 +2,7 @@
 
 config/parts.json (저장소) 위에 사용자 파일 ~/.decatsbve/parts.json 을 덧씌운다 (환경변수 DECATSBVE_PARTS 로 위치 변경).
 키는 오브젝트 파일 이름(확장자 없이, idxlib.get_name 과 같음). '*'·'?' 가 든 키는 패턴 (정확한 이름이 먼저).
+이름은 대소문자를 가리지 않는다 (BVE·Windows 파일 이름 — 프리오브젝트 목록의 CAKO250-OPG3.0-AJ-I = CaKo250-OpG3.0-AJ-I).
 
 항목: {"kind": 종류, "source": 원도 코드 | "manual", "origin": "rail"|"local"|"mixed",
        "ports": {이름: [x, y, z]}, "dims": {...}, "family": 계열, "checked": bool}
@@ -57,14 +58,15 @@ class PartCatalog:
                 continue           # "_comment" 등
             spec = PartSpec.from_entry(key, value)
             if any(c in key for c in '*?['):
-                self.patterns.append((key, spec))
+                self.patterns.append((key.casefold(), spec))
             else:
-                self.exact[key] = spec
+                self.exact[key.casefold()] = spec
 
     def get(self, name):
         """오브젝트 이름 → PartSpec (없으면 None)"""
         if not name:
             return None
+        name = str(name).casefold()
         if name in self.exact:
             return self.exact[name]
         for key, spec in self.patterns:

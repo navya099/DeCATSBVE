@@ -10,3 +10,4 @@ class EquipmentDATA:
     type:  str = ''
     role: str = ''          # 역할 (enums.component_role.ComponentRole)
     spec: str = ''          # 형식·위치 등 세부 (I/O, L/R, P10 …)
+    attach: str = ''        # 따라가는 브래킷 포트 (정거장 기둥 밴드, core/parts/bands.py). '' = 위치 고정
