@@ -204,6 +204,8 @@ class DatasetGetter:
         # 하수강을 놓는 높이 y(m, 빔 형식별, 없으면 0). H하수강은 모델이 높이 4.89~7.99m 로 그려져 0,
         # H하수강-트러스라멘빔용은 0~3.5m 로 그려져 위끝을 트러스라멘빔 윗면(7.315 + 1.0)에 맞춘 4.815
         'hanger_y': {'트러스라멘빔': 4.815},
+        # 하수강에 같은 방향 브래킷 둘(분기 목 두 번째 브래킷 등)을 나눠 다는 평행틀 (일반철도용_평행틀-G2.1)
+        'hanger_spreader': {'1m': 537, '1.6m': 538},
         # 빔 계열: 'truss'(트러스빔·트러스라멘빔, 위 beam 표) / 'pipe'(강관빔, 아래 pipe_beam 표)
         'beam_family': 'truss',
         # 강관빔 (원도 KR DR E-03090-06 빔 종별): 길이 상한 → 강관 지름, 단수(1단/2단), 2단 강관 중심 간격(=클램프 높이)
@@ -232,8 +234,11 @@ class DatasetGetter:
         # max_length: 이보다 짧게 그려지고 두 선로를 잇는 레일을 건넘선으로, match_tolerance: 끝점이 선로 위인지(m),
         # join_distance: 정거장 범위·다른 건넘선과 이 거리(m) 안이면 같은 정거장으로,
         # insulator: 빔 아래 현수애자(T-s), fitting: 조가선지지금구 (None 이면 bracket.fitting 조가선지지금구 일반용)
+        # anchor_spans: 건넘선 전차선 인류 (KR DR E-03190-02 평면교차) — 분기주축전주(D)에서 분기기 앞쪽(모선 쪽)으로
+        # 이 경간 수만큼 모선을 따라 연장해 마지막 전주(A)에 인류. C(편위 0)·B(무효선, 에어조인트 F형 편위·높이)·A(장력장치·지선).
+        # 0 이면 인류 없이 건넘선 레일 끝에서 끝냄
         'crossover': {'max_length': 400.0, 'match_tolerance': 0.6, 'join_distance': 100.0,
-                      'insulator': 677, 'fitting': None},
+                      'insulator': 677, 'fitting': None, 'anchor_spans': 3},
         # 정거장 자동 판정: 조건이 안 되는 전주가 이 개수 이하로 끼어 있으면 앞뒤를 한 정거장으로
         'auto_merge_gap': 1,
         # 정거장 단면에 넣는 선로: 본선에서 이웃 선로 간격이 이 거리(m) 이하로 이어지는 선로만
@@ -282,6 +287,7 @@ class DatasetGetter:
             'bracket': {**base['bracket'], **(data.get('bracket') or {})},
             'hanger': data.get('hanger', base['hanger']),
             'hanger_y': {k: float(v) for k, v in (data.get('hanger_y', base['hanger_y']) or {}).items()},
+            'hanger_spreader': {**base['hanger_spreader'], **(data.get('hanger_spreader') or {})},
             'custom_index_start': int(data.get('custom_index_start', base['custom_index_start'])),
             'custom_object_dir': str(data.get('custom_object_dir', base['custom_object_dir'])),
             'beam_family': str(over.get('beam_family', data.get('beam_family', base['beam_family']))),
@@ -304,6 +310,10 @@ class DatasetGetter:
             'auto_min_positions': int(over.get('auto_min_positions',
                                                data.get('auto_min_positions', base['auto_min_positions']))),
         }
+        spans = int(value['crossover'].get('anchor_spans', 3))
+        if not 0 <= spans <= 5:
+            raise ValueError(f"station.crossover.anchor_spans 는 0~5 여야 합니다: {spans}")
+        value['crossover']['anchor_spans'] = spans
         feeder = value['feeder']
         frame = feeder['frame']
         if not isinstance(frame, dict):        # 인덱스 하나면 모든 빔 형식에 같은 전주대용물

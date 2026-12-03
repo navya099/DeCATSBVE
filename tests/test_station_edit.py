@@ -510,7 +510,10 @@ def test_crossover_station_beam_and_supports(cfg_xo):
     assert sorted(portal.rails) == [0, 1] and len(portal.columns) == 2
     rail5 = runner.poledata['rail5']
     kinds = [(p.pos, p.beam_mount) for p in rail5]
-    assert kinds[0] == (1200, 'end') and kinds[-1] == (1300, 'end') and (1250, 'crossover') in kinds
+    # 양 끝 = 분기주축전주(이론교점): 건넘선 전차선도 모선 지지점에 두 번째 브래킷 (KR DR E-03190-02), 가운데 빔은 애자
+    assert [p.pos for p in rail5][0] == 1200 and [p.pos for p in rail5][-1] == 1300 and (1250, 'crossover') in kinds
+    assert all(p.support == 'beam' and p.beam_mount in ('column', 'shared') and p.brackets
+               for p in rail5 if p.pos in (1200, 1300))
     beam = next(p for p in rail5 if p.beam_mount == 'crossover')
     roles = {e.role for e in beam.equipments if e.spec == CROSSOVER_SPEC}
     assert roles == {ComponentRole.INSULATOR, ComponentRole.FIT_MW} and not beam.brackets and beam.mast is None
@@ -519,10 +522,13 @@ def test_crossover_station_beam_and_supports(cfg_xo):
     assert all(not p.equipments and not p.brackets for p in rail5 if p.beam_mount in ('end', 'track'))
     # 전선: 지지점 사이 모두, 편위 0
     assert len(runner.wire_data['rail5']) == len(rail5) - 1
-    assert all(w.offset[0] == 0.0 for span in runner.wire_data['rail5'] for w in span.wires)
+    # 건넘선 가운데(애자 지지)는 편위 0, 분기주축전주는 두 번째 브래킷 편위 (편위 ±0.2 안)
+    assert all(w.offset[0] == 0.0 for span in runner.wire_data['rail5'] if span.pos == 1250 for w in span.wires)
+    assert all(abs(w.offset[0]) <= 0.2 + 1e-9 for span in runner.wire_data['rail5'] for w in span.wires)
     # 정거장 안 건넘선(레일 6): 양 끝 분기주축(700·775) 빔과 그 사이 고르게 다시 놓은 빔(738)
     rail6 = runner.poledata['rail6']
-    assert [(p.pos, p.beam_mount) for p in rail6] == [(700, 'end'), (738, 'crossover'), (775, 'end')]
+    assert [p.pos for p in rail6] == [700, 738, 775] and rail6[1].beam_mount == 'crossover'
+    assert all(p.support == 'beam' and p.brackets for p in (rail6[0], rail6[2]))    # 분기주축전주 두 번째 브래킷
     station = next(r for r in runner.station_ranges if r.positions[0] == 540)
     assert 1250 not in station.positions and {700, 738, 775} <= set(station.positions)
     # 삭제하면 건넘선 지지점도 지움
@@ -803,3 +809,107 @@ def test_column_bracket_matches_column_gauge(cfg):
         for bracket in pole.brackets:
             assert bracket.index == dp.get_bracket_codes('일반개소', want, bracket.bracket_type)
     assert any(abs(abs(p.gauge) - 3.5) < 0.01 and p.structure == '토공' for p in col)   # 토공 위 3.5m 기둥이 있음
+
+
+def test_crossover_anchor(cfg_xo):
+    """건넘선 전차선 인류 (KR DR E-03190-02 평면교차): 분기주축전주(D)에서 분기기 앞쪽으로 모선을 따라 C(편위 0)·B(F형 무효선)
+    ·A(장력장치·지선) — 모선 전주에 붙이고 건넘선 전선은 모선 경간에 (건넘선 레일이 아직 없는 곳)"""
+    from core.station.crossover_anchor import XO_SPEC
+    from core.station.station_edit import detect_stations
+    runner = _run(cfg_xo)
+    for plan in detect_stations(runner).plans:
+        apply_station(runner, plan, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert not runner.wire_errors
+    anchors = [a for r in runner.station_ranges for a in r.anchors]
+    assert {(a['rail'], a['end']) for a in anchors} == {(5, 1200.0), (5, 1300.0), (6, 700.0), (6, 775.0)}
+    f = runner.dataprocessor.get_airjoint_offset('F형_시점')
+    for a in anchors:
+        by_pos = {p.pos: p for p in runner.poledata[a['parent']]}
+        key = f"XO{a['rail']}{'+' if a['dir'] > 0 else '-'}"
+        roles = [r for _, r in a['poles']]
+        assert roles == ['C', 'B', 'A']
+        assert [(p - a['D']) * a['dir'] > 0 for p, _ in a['poles']] == [True] * 3      # 분기기 앞쪽으로
+        c, b, anchor = (by_pos[p] for p, _ in a['poles'])
+        # 에어조인트 규칙 (사용자 결정): C = 3호주처럼 모선·건넘선 ±AJ형_중간, B = 2·4호주처럼 모선 AJ형·건넘선 F형
+        mid = runner.dataprocessor.get_airjoint_offset('AJ형_중간1')
+        start = runner.dataprocessor.get_airjoint_offset('AJ형_시점')
+        f_h = runner.dataprocessor.get_airjoint_f_bracket_height() or 0
+        assert abs(c.wire_offsets[key][0]) == pytest.approx(mid['x']) and c.wire_offsets[key][1] == 0.0
+        assert c.wire_offsets['CW'][0] == pytest.approx(-c.wire_offsets[key][0])        # 모선은 반대쪽
+        assert abs(b.wire_offsets[key][0]) == pytest.approx(f['x']) and b.wire_offsets[key][1] == pytest.approx(f['y'])
+        assert b.wire_offsets['CW'][0] == pytest.approx(start['x'] * (1 if b.wire_offsets[key][0] > 0 else -1))
+        assert [x.role for x in c.brackets] == [ComponentRole.BRACKET_AJ] * 2
+        assert [x.role for x in b.brackets] == [ComponentRole.BRACKET_AJ, ComponentRole.BRACKET_F]
+        assert b.brackets[1].offset == (0, f_h) and c.brackets[1].offset == (0, mid.get('y', 0))
+        assert all(x.fittings for x in c.brackets + b.brackets)                       # 에어조인트 금구
+        # 브래킷 측점도 에어조인트처럼 (기둥 전주): C ±0.8, B ±0.528 — 건넘선 브래킷이 인류(A) 쪽, 평행틀 1.6m·1m
+        from core.pole import pole_units
+        for pole, d in ((c, 0.8), (b, 0.528)):
+            stations = {x.spec == XO_SPEC: dpos for x, dpos in pole_units.bracket_stations(pole)}
+            if pole.support == 'mast':
+                assert stations == {True: pytest.approx(d * a['dir']), False: pytest.approx(-d * a['dir'])}
+                assert any(e.type == '평행틀' and e.spec == XO_SPEC for e in pole.equipments)
+            else:                                  # 빔 지지(하수강·빔 기둥)도 평행틀 (bracket_frames)
+                assert stations == {True: pytest.approx(d * a['dir']), False: pytest.approx(-d * a['dir'])}
+                assert any(e.type == '평행틀' for e in pole.equipments)
+        kinds = sorted(e.role for e in anchor.equipments if e.spec == XO_SPEC)
+        assert kinds == sorted([ComponentRole.TENSION, ComponentRole.GUY])
+        assert key in by_pos[a['D']].wire_offsets
+        labels = [w.label for s in runner.wire_data[a['parent']] if (s.pos - a['D']) * a['dir'] >= 0
+                  and abs(s.pos - a['D']) <= 200 for w in s.wires if '건넘선' in (w.label or '')]
+        assert '건넘선 무효전차선' in labels and '건넘선 전차선' in labels
+    # 인류하는 끝의 건넘선 레일 끝점(분기주축 바깥)은 없음 — 분기주축과 같은 측점이면 그 지지점이 이음점
+    rail6 = runner.poledata['rail6']
+    assert [p.pos for p in rail6] == [700, 738, 775] and rail6[1].beam_mount == 'crossover'
+    assert all(p.support == 'beam' and p.brackets for p in (rail6[0], rail6[2]))    # 분기주축전주 두 번째 브래킷
+    # 정거장을 지우면 rebuild 때 인류 구성품도 사라짐
+    for rng in list(runner.station_ranges):
+        remove_station(runner, rng.uid, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert not any(x.spec == XO_SPEC for ps in runner.poledata.values() for p in ps for x in p.brackets + p.equipments)
+    assert not any(k.startswith('XO') for ps in runner.poledata.values() for p in ps for k in (p.wire_offsets or {}))
+    # C·B 모선 전주는 원래 브래킷(AJ형 아님)과 편위로 되돌아감
+    assert not any('CW_XO' in (p.wire_offsets or {}) for ps in runner.poledata.values() for p in ps)
+    assert not any(x.role == ComponentRole.BRACKET_AJ for p in runner.poledata['main'] for x in p.brackets
+                   if 1000 <= p.pos <= 1200)
+
+
+def test_shared_support_brackets_get_frame(tmp_path):
+    """한 지지점(빔 기둥·하수강)에 같은 방향 브래킷 둘 — 분기 목의 대표 + 붙은 선로 — 은 에어조인트처럼 측점 ±0.528 에
+    나누고 평행틀 (서해선 34468m 브래킷이 겹쳐 공중에 뜬 것처럼 보임). 등을 맞댄 하수강 짝은 그대로"""
+    from core.pole import pole_units
+    from core.station.bracket_frames import FRAME_SPEC
+    cfg = _station_route(tmp_path)
+    runner0 = headless.build_runner(cfg)
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner0.base_info_load()
+    main = runner0.alignment
+    lines = [line.rstrip('\n') for line in open(cfg['rail_info'], encoding='utf-8') if line.strip()]
+    for sta, *_ in main:                       # 레일 8: 본선 오른쪽 1.3m, 500~900m (분기 목)
+        px, py = main.offset_point(sta, 1.3)
+        lines.append(f'{sta},8,{px},{py},{main.elevation(sta)},{1 if 500 <= sta < 900 else 0}')
+    path = tmp_path / 'rail_info_close.txt'
+    path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    runner = _run({**cfg, 'rail_info': str(path)})
+    rng = apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    checked = 0
+    for pos in rng.positions:
+        rail8 = next((p for p in runner.poledata['rail8'] if p.pos == pos), None)
+        main_pole = _beam_pole(runner, 'main', pos)
+        if rail8 is None or not rail8.brackets:
+            continue
+        own = [d for _, d in pole_units.bracket_stations(main_pole)]
+        follower = [d for _, d in pole_units.bracket_stations(rail8)]
+        assert sorted(own + follower) == [pytest.approx(-0.528), pytest.approx(0.528)]
+        frames = [e for p in (main_pole, rail8) for e in p.equipments if e.spec == FRAME_SPEC]
+        assert len(frames) == 1 and frames[0].type == '평행틀'
+        checked += 1
+    assert checked and not runner.wire_errors
+    # 등을 맞댄 하수강 짝(상선·레일 4 등)은 측점 그대로
+    assert all(d == 0 for p in runner.poledata['sub'] if p.pos in rng.positions
+               for _, d in pole_units.bracket_stations(p))

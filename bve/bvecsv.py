@@ -145,7 +145,14 @@ class BVECSV:
                     write_mast(pos, mast)
                     write_mast_accessories(pos, mast)
                     write_base(pos, mast)
-                    write_brackets(pos, brs)
+                    # 일반 전주는 모두 측점에. 건넘선 인류 구간 C·B 전주는 에어조인트처럼 브래킷 측점 ±0.8 / ±0.528
+                    from core.pole.pole_units import bracket_stations
+                    if brs is None:
+                        write_brackets(pos, brs)          # 손상된 전주 데이터는 그대로 오류로 알림
+                    for br, dpos in bracket_stations(pole):
+                        if dpos:
+                            self.lines.append(',;가동브래킷구문\n')
+                        write_brackets(round(pos + dpos, 6) if dpos else pos, [br])
 
             except Exception as e:
                 self.errors.append(f'{pos}m 전주 CSV 일부 누락: {e}')

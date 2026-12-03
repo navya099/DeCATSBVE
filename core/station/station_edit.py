@@ -42,6 +42,8 @@ class StationRange:
     pairing: str = ''
     single: str = ''
     feeder: str = ''            # 급전선 전주대용물 방식 single/double (빈 값 = 데이터셋 station.feeder.mode)
+    # 건넘선 전차선 인류 계획 (core/station/crossover_anchor.plan_anchors) — rebuild 가 모선 전주에 붙인다
+    anchors: list = field(default_factory=list)
 
     @property
     def label(self):
@@ -425,8 +427,23 @@ def _apply_station(runner, plan, alignment_for):
             pole.support = 'beam'
             poles.append(pole)
     # 2-1) 건넘선 선로: 빔 측점(애자·지지금구), 구간 안 일반 전주 측점(그 전주 쪽), 양 끝(전선 끝점)
+    from core.station.crossover_anchor import junction, plan_anchors
+    spans = settings['crossover'].get('anchor_spans', 3)
     for crossover in plan.crossovers:
         _crossover_supports(runner, crossover, set(rng.positions), main_poles)
+        track = rail_track(crossover.rail)
+        for anchor in plan_anchors(runner, crossover, plan.turnouts, spans):
+            joint = junction(runner.poledata.get(track, []), anchor['D'])
+            if joint is None:
+                continue              # 분기주축 가까이 건넘선 지지점이 없음 → 인류 없이 레일 끝에서 끝냄
+            # 인류하는 끝: 분기주축 바깥(모선 위에 겹친 곳)의 전선 끝점은 지운다 — 건넘선 전차선은 모선 전주를 따라 인류
+            # (그 건넘선의 레일 끝 ~ 분기주축 사이만 — 같은 레일 번호를 다른 곳에서 쓰는 건넘선의 끝점은 그대로)
+            beyond = (lambda p, a=anchor, j=joint: p is not j and p.beam_mount == 'end'
+                      and (p.pos - a['D']) * a['dir'] > 0 and abs(p.pos - a['end']) < 1e-6)
+            runner.poledata[track] = [p for p in runner.poledata[track] if not beyond(p)]
+            if joint.pos == anchor['D']:
+                _junction_bracket(runner, joint, anchor, alignment_for)
+            rng.anchors.append(anchor)
     assign_station_mounts(runner, rng, alignment_for, regenerate_poles=False)
     for track in (MAIN, SUB):
         al = alignment_for(runner, track) if runner.poledata.get(track) else None
@@ -506,6 +523,32 @@ def _crossover_supports(runner, crossover, beam_positions, main_poles):
         if kind == 'track':
             _second_bracket_on_mast(runner, pole, pos, al)
         poles.append(pole)
+
+
+def _junction_bracket(runner, pole, anchor, alignment_for):
+    """분기주축전주(D)의 건넘선 지지점 → 모선 지지점에 두 번째 브래킷 (KR DR E-03190-02: 분기주축전주에 브래킷 둘).
+    모선이 빔 지지면 일반 빔 지지점으로 두어 단면에서 모선과 합쳐지게(같은 하수강·기둥에 두 번째 브래킷, 편위는
+    set_turnout_staggers 가 두 궤도 사이로), 기둥 전주면 그 기둥에 브래킷 (support='bracket')"""
+    from core.pole.pole_edit import regenerate
+    from core.pole.pole_geometry import place_on_alignment, track_lists
+    parent = next((p for p in runner.poledata.get(anchor['parent'], []) if p.pos == anchor['D']), None)
+    if parent is None:
+        return
+    pole.wire_offsets = None                   # 편위는 브래킷대로
+    pole.equipments = []
+    if getattr(parent, 'support', 'mast') == 'beam':
+        pole.support, pole.beam_mount = 'beam', 'shared'      # 지지점은 assign_station_mounts 가 정함
+        return
+    main = runner.polyline_with_sta
+    al = alignment_for(runner, pole.track)
+    px = 0.0 if anchor['parent'] == MAIN else rail_offset(main, alignment_for(runner, anchor['parent']), pole.pos)
+    gauge = px + parent.gauge - rail_offset(main, al, pole.pos)
+    pole.gauge = gauge if abs(gauge) > 1e-6 else parent.gauge
+    pole.side = 1 if pole.gauge > 0 else -1
+    pole.base_type = 'O' if parent.base_type == 'I' else 'I'
+    pole.support, pole.beam_mount = 'bracket', 'hanger'
+    place_on_alignment(pole, al, *track_lists(runner, pole.track))
+    regenerate(runner, pole, al)
 
 
 def _second_bracket_on_mast(runner, pole, pos, alignment):

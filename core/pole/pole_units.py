@@ -93,4 +93,26 @@ def bracket_stations(pole):
     if role in (SectionType.AJ_2, SectionType.AJ_4, SectionType.AS1_2, SectionType.AS1_3, SectionType.AS1_4_S,
                 SectionType.AS1_4_D, SectionType.AS2_1, SectionType.AS2_2, SectionType.AS2_3):
         return list(zip(brackets, (-0.528, 0.528)))
+    if any(getattr(b, 'dpos', 0.0) for b in brackets):     # 평행틀로 나눈 브래킷 (bracket_frames)
+        return [(b, getattr(b, 'dpos', 0.0)) for b in brackets]
+    anchor = _crossover_anchor_stations(pole, brackets)
+    if anchor is not None:
+        return anchor
     return [(b, 0) for b in brackets]
+
+
+def _crossover_anchor_stations(pole, brackets):
+    """건넘선 인류 구간 C·B 기둥 전주 (core/station/crossover_anchor.py): 에어조인트처럼 C(3호주) ±0.8, B(2·4호주) ±0.528.
+    건넘선 브래킷이 인류(A) 쪽. 빔 지지(하수강·기둥)는 평행틀이 없어 모두 측점에. 해당 없으면 None"""
+    from core.station.crossover_anchor import XO_SPEC, is_xo_key
+    if getattr(pole, 'support', 'mast') != 'mast' or len(brackets) != 2:
+        return None
+    if [getattr(b, 'spec', '') == XO_SPEC for b in brackets].count(True) != 1:
+        return None
+    chains = [v for k, v in (getattr(pole, 'wire_offsets', None) or {}).items() if is_xo_key(k) and v[2] in ('C', 'B')]
+    if len(chains) != 1:
+        return None
+    _, _, role, direction = chains[0]
+    d = 0.8 if role == 'C' else 0.528
+    toward_anchor = -d if direction < 0 else d
+    return [(b, toward_anchor if getattr(b, 'spec', '') == XO_SPEC else -toward_anchor) for b in brackets]
