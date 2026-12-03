@@ -192,6 +192,18 @@ class BaseRunner:
                 f"{key}({self._ranges_text(al)})" for key, al in result.items()))
         return result
 
+    def _load_platforms(self):
+        """rail_info.txt 와 같은 폴더의 form_info.txt(BVEParser — 노선 .Form) → 승강장 블록 (홈겸용주 판정).
+        없으면 None (승강장 정보 없이 동작)"""
+        from core.station.platform import form_path_for, load_platforms
+        try:
+            self.platform_blocks = load_platforms(form_path_for(getattr(self, 'rail_info_file_path', None)))
+        except Exception as e:  # noqa: BLE001 - 읽지 못하면 승강장 정보 없이
+            self.log(f"⚠️ form_info.txt 를 읽지 못했습니다: {e}")
+            self.platform_blocks = None
+        if self.platform_blocks:
+            self.log(f"승강장(form_info): 블록 {len(self.platform_blocks)}개")
+
     def _mark_virtual_main(self):
         """본선 레일 0 이 빈 레일(null)로 길게 이어지는 구간 → 본선 선형 visible_blocks 에서 뺀다.
         그 구간에는 본선 전주·전선을 만들지 않고 정거장 단면에서도 본선을 선로로 보지 않는다 (실제 선로는 다른 레일).
@@ -237,6 +249,7 @@ class BaseRunner:
         # rail_info 의 모든 레일 (정거장구간 다선 선로 후보, 배치도 표시)
         self.rail_alignments = self._load_rail_alignments()
         self._mark_virtual_main()
+        self._load_platforms()
 
         if self.track_mode == 'double':
             # BVE 레일 오프셋과 같은 방식: 각 블록 진행방향의 수직으로 오프셋 (측점·고도 유지)

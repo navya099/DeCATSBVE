@@ -189,11 +189,13 @@ def _column_spot(lo, hi, obstacles, clearance):
     return (a + b) / 2, False
 
 
-def compose_portal(pos, rails, settings, hanger=True, post_number='', obstacles=()):
+def compose_portal(pos, rails, settings, hanger=True, post_number='', obstacles=(), platforms=()):
     """레일 위치 {레일: x} → StationPortal (기둥·빔). settings = DatasetGetter.get_station_settings().
     station.same_track_gap(2.5m) 안에 붙은 레일은 한 선로로 합친다 (StationPortal.merged).
     obstacles: 단면 선로는 아니지만 기둥을 세우면 안 되는 선로의 x (건넘선 — 서해선 홍성 1020m 에서 레일 15·4 사이
-    가운데 기둥이 그 사이를 지나는 건넘선 레일 19 위에 섰다)"""
+    가운데 기둥이 그 사이를 지나는 건넘선 레일 19 위에 섰다).
+    platforms: 승강장 범위 [(왼쪽 x, 오른쪽 x)] (core/station/platform.py) — 이웃 두 선로 사이 섬식 승강장이면 간격과
+    관계없이 그 승강장 가운데에 중간 기둥(홈겸용주, VE 14). 승강장 위 기둥은 StationColumn.on_platform"""
     if not rails:
         raise ValueError(f'{pos}m: 지지할 선로가 없습니다.')
     all_x = list(rails.values())
@@ -222,6 +224,12 @@ def compose_portal(pos, rails, settings, hanger=True, post_number='', obstacles=
                 return x
             x = (max(near) if side > 0 else min(near)) + side * gauge
     splits = {i for i in range(len(xs) - 1) if xs[i + 1] - xs[i] >= min_gap - 1e-9 and spot[i][1]}
+    for i in range(len(xs) - 1):          # 섬식 승강장: 그 위에 중간 기둥 (홈겸용주)
+        islands = [(lo, hi) for lo, hi in platforms if lo >= xs[i] - 1e-6 and hi <= xs[i + 1] + 1e-6]
+        if islands:
+            lo, hi = max(islands, key=lambda s: s[1] - s[0])
+            spot[i] = ((lo + hi) / 2, True)
+            splits.add(i)
 
     def columns_x(split_set):
         cols = [outer_column(outer_lo, -1)]
@@ -264,7 +272,8 @@ def compose_portal(pos, rails, settings, hanger=True, post_number='', obstacles=
     for k, x in enumerate(cols):
         position = 'outer' if k in (0, len(cols) - 1) else 'middle'
         columns.append(StationColumn(x=x, kind=mast['type'], spec=mast['spec'], length=mast['length'],
-                                     position=position))
+                                     position=position,
+                                     on_platform=any(lo - 0.05 <= x <= hi + 0.05 for lo, hi in platforms)))
     beams = []
     bounds = [-1] + split_list + [len(xs) - 1]
     for j in range(len(cols) - 1):
