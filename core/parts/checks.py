@@ -1,0 +1,58 @@
+"""조립 점검 — 시공 불가 배치 차단 (docs/port_assembly.md, 코어, GUI 없이 동작)
+
+기둥 범위: 기둥에 붙는 부속(밴드 등, Mast.accessories)의 높이는 그 기둥의 base ~ top 안이어야 한다 (사용자: top 을 알면
+밴드가 전주 범위를 넘는지 알 수 있다 — 시공 불가 원천 차단). 기둥 base·top 은 카탈로그 포트를 배치에 적용한 값
+(core/parts/assemble.component_port). 카탈로그에 기둥(또는 base·top)이 없으면 점검하지 않는다.
+"""
+TOLERANCE = 0.02     # 닫힘 오차 허용값 (사용자 결정 2cm)
+
+
+def mast_range(mast, idxlib, catalog=None):
+    """(base y, top y) 레일 기준 — 카탈로그로 알 수 없으면 None"""
+    from core.parts.assemble import component_port
+    base = component_port(mast, idxlib, 'base', catalog)
+    top = component_port(mast, idxlib, 'top', catalog)
+    if base is None or top is None:
+        return None
+    return base[1], top[1]
+
+
+def mast_range_violations(mast, idxlib, catalog=None):
+    """기둥 범위를 벗어난 부속 [(이름, 높이, base y, top y)]"""
+    if mast is None:
+        return []
+    span = mast_range(mast, idxlib, catalog)
+    if span is None:
+        return []
+    lo, hi = span
+    out = []
+    for acc in mast.accessories or []:
+        offset = getattr(acc, 'offset', None)
+        if not isinstance(offset, (tuple, list)):
+            continue
+        y = float(offset[1])
+        if y < lo - TOLERANCE or y > hi + TOLERANCE:
+            out.append((getattr(acc, 'name', '') or str(getattr(acc, 'index', '')), y, lo, hi))
+    return out
+
+
+def describe(violation):
+    name, y, lo, hi = violation
+    where = f'위끝 {hi:g}m 를 넘음' if y > hi else f'바닥 {lo:g}m 아래'
+    return f'{name} 높이 {y:g}m 가 기둥 {where} (시공 불가)'
+
+
+def check_assembly(runner):
+    """모든 전주(복주 두 번째 전주 포함)의 기둥 범위 점검 → 메시지 목록 ('[트랙] 측점m 전주번호: …')"""
+    from core.parts.catalog import load_catalog
+    from core.tracks import sort_tracks
+    catalog = load_catalog()
+    idxlib = getattr(runner, 'idxlib', None)
+    errors = []
+    for track in sort_tracks(runner.poledata or {}):
+        for pole in runner.poledata[track]:
+            masts = [pole.mast] + ([pole.twin.mast] if getattr(pole, 'twin', None) is not None else [])
+            for mast in masts:
+                for v in mast_range_violations(mast, idxlib, catalog):
+                    errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe(v)}')
+    return errors

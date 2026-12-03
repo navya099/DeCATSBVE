@@ -22,7 +22,13 @@
 
 배치된 부품의 다른 포트는 자동으로 나온다 — `core/parts/assemble.placed_port` / `component_port`: 예를 들어 base 로
 세운 기둥의 `top` (토공 9m 기둥 RL+8.619, 교량 8.5m 기둥 RL+8.5). 카탈로그 기둥 항목은 `base`·`top`·`dims.length`
-(이름의 길이 = 기초 상단 −0.381 부터). 카탈로그에 없는 기둥(350급 H형주 등)은 지금 방식(`MASTBuilder.get_yoffset`).
+(이름의 길이 = 기초 상단 −0.381 부터).
+
+**시공 불가 차단** (사용자): 기둥 top·base 를 알면 기둥에 붙는 부속(밴드 등)이 기둥 범위를 넘는지 안다
+(`core/parts/checks.py`, 허용 2cm). rebuild 가 모든 전주를 점검해 `runner.assembly_errors` 로 알리고
+(`processing_errors()` 에 포함 — GUI 가 표시), 전주 편집기의 코어 함수(`set_component`·`add_component`)는 밴드를 기둥
+밖으로 옮기거나 더 짧은 기둥으로 바꿔 밴드가 넘치게 되는 편집을 되돌리고 거부한다. 카탈로그에 기둥 top·base 가 없으면
+점검하지 않는다. 카탈로그에 없는 기둥(350급 H형주 등)은 지금 방식(`MASTBuilder.get_yoffset`).
 
 ## 1. 왜 바꾸나
 

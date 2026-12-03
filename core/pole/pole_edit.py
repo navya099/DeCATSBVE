@@ -198,6 +198,8 @@ def set_component(runner, pole, key, name=None, index=None, offset=None, rotatio
         new_name, new_index = resolve(runner.idxlib, name, index)
     new_offset = None if offset is None else (float(offset[0]), float(offset[1]))
     new_rotation = None if rotation is None else float(rotation)
+    saved = {k: getattr(obj, k) for k in ('index', 'name', 'bracket_name', 'label', 'offset', 'rotation')
+             if hasattr(obj, k)}
 
     if new_name is not None:
         obj.index = new_index
@@ -211,6 +213,24 @@ def set_component(runner, pole, key, name=None, index=None, offset=None, rotatio
         obj.offset = new_offset
     if new_rotation is not None:
         obj.rotation = new_rotation
+    try:
+        _guard_mast_range(runner, pole, key)
+    except ValueError:
+        for k, v in saved.items():              # 시공 불가 → 바꾸기 전으로
+            setattr(obj, k, v)
+        raise
+
+
+def _guard_mast_range(runner, pole, key):
+    """기둥·부속(밴드)을 바꾼 결과가 기둥 범위(카탈로그 base~top)를 벗어나면 ValueError (시공 불가 차단,
+    core/parts/checks.py). 카탈로그에 그 기둥이 없으면 점검하지 않음"""
+    holder, inner = _holder(pole, key)
+    if not (inner == 'mast' or inner.startswith('acc:')):
+        return
+    from core.parts.checks import describe, mast_range_violations
+    violations = mast_range_violations(holder.mast, getattr(runner, 'idxlib', None))
+    if violations:
+        raise ValueError('; '.join(describe(v) for v in violations))
 
 
 def add_component(runner, pole, kind, name=None, index=None, offset=(0.0, 0.0), rotation=0.0,
@@ -258,6 +278,12 @@ def add_component(runner, pole, kind, name=None, index=None, offset=(0.0, 0.0), 
     accessory = MastAccessory(name=name, index=index, offset=offset, rotation=rotation)
     accessory.role, accessory.spec = infer_role('acc', accessory)
     holder.mast.accessories.append(accessory)
+    key = f'{prefix}acc:{len(holder.mast.accessories) - 1}'
+    try:
+        _guard_mast_range(runner, pole, key)
+    except ValueError:
+        holder.mast.accessories.pop()           # 시공 불가 → 추가하지 않음
+        raise
     return f'{prefix}acc:{len(holder.mast.accessories) - 1}'
 
 

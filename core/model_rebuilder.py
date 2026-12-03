@@ -152,6 +152,11 @@ def rebuild(runner):
     # 1-5) 정거장 기둥에 직접 단 브래킷의 가동브래킷용밴드 (기둥마다 한 벌)
     from core.station.column_bands import band_station_columns
     band_station_columns(runner)
+    # 1-6) 조립 점검: 기둥 범위(base~top)를 벗어난 밴드 등 시공 불가 배치 (core/parts/checks.py)
+    from core.parts.checks import check_assembly
+    runner.assembly_errors = check_assembly(runner)
+    for message in runner.assembly_errors[:20]:
+        runner.log(f'⚠️ {message}')
 
     # 2) 전선 재생성
     runner.wire_processor = WireProcessor(runner.dataprocessor, runner.alignment_by_track,
