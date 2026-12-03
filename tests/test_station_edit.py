@@ -972,6 +972,15 @@ def test_station_column_bands(cfg):
     for bands in columns.values():
         assert {e.index for e in bands} == want and len(bands) == len(want)
         assert all(e.role == ComponentRole.BAND_BRACKET for e in bands)
+    # 하부 밴드 높이 = 기둥 브래킷을 고른 구조물 표 (토공 위 3.5m 기둥 → 교량 OPG3.5 → 하부 4.9)
+    from core.station.station_processor import column_bracket_structure
+    for track, poles in runner.poledata.items():
+        for p in poles:
+            bands = [e for e in p.equipments if e.spec == BAND_SPEC]
+            if bands:
+                table = dp.get_mast_band_offset(band_type='가동브래킷용',
+                                                current_structure=column_bracket_structure(dp, p.gauge, p.structure))
+                assert sorted(e.offset[1] for e in bands) == sorted(table.values())
     # 하수강 지지(기둥 아님)에는 없음
     assert not any(e.spec == BAND_SPEC for ps in runner.poledata.values() for p in ps
                    if p.beam_mount in ('hanger', 'shared') for e in p.equipments)
