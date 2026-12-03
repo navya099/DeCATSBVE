@@ -140,6 +140,9 @@ def rebuild(runner):
     from core.station.crossover_anchor import attach_anchors
     for note in attach_anchors(runner):
         runner.log(f'⚠️ {note}')
+    # 1-3) 한 지지점(빔 기둥·하수강·전주)에 같은 방향 브래킷이 둘이면 에어조인트처럼 측점을 나누고 평행틀
+    from core.station.bracket_frames import frame_shared_supports
+    frame_shared_supports(runner)
 
     # 2) 전선 재생성
     runner.wire_processor = WireProcessor(runner.dataprocessor, runner.alignment_by_track,

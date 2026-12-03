@@ -93,6 +93,8 @@ def bracket_stations(pole):
     if role in (SectionType.AJ_2, SectionType.AJ_4, SectionType.AS1_2, SectionType.AS1_3, SectionType.AS1_4_S,
                 SectionType.AS1_4_D, SectionType.AS2_1, SectionType.AS2_2, SectionType.AS2_3):
         return list(zip(brackets, (-0.528, 0.528)))
+    if any(getattr(b, 'dpos', 0.0) for b in brackets):     # 평행틀로 나눈 브래킷 (bracket_frames)
+        return [(b, getattr(b, 'dpos', 0.0)) for b in brackets]
     anchor = _crossover_anchor_stations(pole, brackets)
     if anchor is not None:
         return anchor

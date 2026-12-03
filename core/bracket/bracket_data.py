@@ -15,3 +15,6 @@ class BracketDATA:
     on_twin: bool = False   # 복주: 두 번째 전주(PoleDATA.twin)에 달린 브래킷
     role: str = ''          # 역할 (enums.component_role.ComponentRole)
     spec: str = ''          # 형식·위치 등 세부 (I/O, L/R, P10 …)
+    # 측점 보정 (m): 한 지지점에 같은 방향 브래킷 둘을 평행틀로 나눠 달 때 (core/station/bracket_frames.py).
+    # 0 이면 전주 측점 (구버전 .dat 는 속성이 없을 수 있어 getattr 로 읽는다)
+    dpos: float = 0.0
