@@ -844,6 +844,15 @@ def test_crossover_anchor(cfg_xo):
         assert [x.role for x in b.brackets] == [ComponentRole.BRACKET_AJ, ComponentRole.BRACKET_F]
         assert b.brackets[1].offset == (0, f_h) and c.brackets[1].offset == (0, mid.get('y', 0))
         assert all(x.fittings for x in c.brackets + b.brackets)                       # 에어조인트 금구
+        # 브래킷 측점도 에어조인트처럼 (기둥 전주): C ±0.8, B ±0.528 — 건넘선 브래킷이 인류(A) 쪽, 평행틀 1.6m·1m
+        from core.pole import pole_units
+        for pole, d in ((c, 0.8), (b, 0.528)):
+            stations = {x.spec == XO_SPEC: dpos for x, dpos in pole_units.bracket_stations(pole)}
+            if pole.support == 'mast':
+                assert stations == {True: pytest.approx(d * a['dir']), False: pytest.approx(-d * a['dir'])}
+                assert any(e.type == '평행틀' and e.spec == XO_SPEC for e in pole.equipments)
+            else:
+                assert set(stations.values()) == {0}                     # 빔 지지는 평행틀이 없어 측점에
         kinds = sorted(e.role for e in anchor.equipments if e.spec == XO_SPEC)
         assert kinds == sorted([ComponentRole.TENSION, ComponentRole.GUY])
         assert key in by_pos[a['D']].wire_offsets
