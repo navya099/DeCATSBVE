@@ -49,6 +49,28 @@ def mast_and_foundation_y(dataprocessor, idxlib, mast_index, foundation_index, s
     return None if placed is None else (placed[0][1], placed[1][1])
 
 
+def placed_port(spec, offset, rotation, name):
+    """배치된 부품(오프셋·회전)의 포트를 레일 기준 (x, y) 로 — 예: base 로 세운 기둥의 top. 포트가 없으면 None"""
+    if spec is None or not spec.has(name):
+        return None
+    mirror = -1 if abs(float(rotation or 0) % 360 - 180) < 1e-6 else 1
+    px, py, _ = spec.port(name)
+    return offset[0] + mirror * px, _clean(offset[1] + py)
+
+
+def component_port(component, idxlib, name, catalog=None):
+    """구성품(Mast·MastBase·BracketDATA … — index·offset·rotation)의 포트 레일 좌표. 카탈로그에 없으면 None"""
+    from core.parts.catalog import load_catalog
+    catalog = catalog or load_catalog()
+    if component is None:
+        return None
+    spec = catalog.get(_name(idxlib, getattr(component, 'index', None)))
+    offset = getattr(component, 'offset', None)
+    if spec is None or not isinstance(offset, (tuple, list)):
+        return None
+    return placed_port(spec, offset, getattr(component, 'rotation', 0.0), name)
+
+
 def _attach(gauge, level, port, mirror):
     """접합점 (gauge, level) 에 포트를 맞춘 오프셋. 포트 x 가 0 이면 건식게이지 그대로 (출력 표기 유지)"""
     px, py, _ = port

@@ -16,7 +16,7 @@ from core.parts.mesh import bounds, read_vertices  # noqa: E402
 
 TOLERANCE = 0.02     # 닫힘 오차 허용값 (사용자 결정 2cm)
 RULES = {
-    'mast': {'base': lambda b: (0.0, b[1][0])},
+    'mast': {'base': lambda b: (0.0, b[1][0]), 'top': lambda b: (0.0, b[1][1])},
     'foundation': {'top': lambda b: (0.0, b[1][1])},
 }
 

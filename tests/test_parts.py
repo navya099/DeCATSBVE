@@ -87,3 +87,21 @@ def test_any_mast_shape_from_catalog_only():
     assert (fx, fy) == (-3.0, pytest.approx(-0.165))                     # 기초 top −0.216 을 −0.381 에
     (mx, my), _ = mast_and_foundation_offsets(dp, lib, 2, 4, '토공', 3.0, 180, catalog=catalog)
     assert mx == pytest.approx(3.12)                                     # 반전(180°)이면 포트 x 부호 반대
+
+
+def test_mast_top_follows_base():
+    """base 로 세운 기둥의 top 이 자동으로 (카탈로그 top, 배치 오프셋·반전) — 토공 9m 기둥 위끝 RL+8.619,
+    교량 8.5m 기둥은 0.381 올라 RL+8.5"""
+    from core.mast.mast_builder import MASTBuilder
+    from core.parts.assemble import component_port
+    from types import SimpleNamespace
+    dp = _dataset()
+    lib = _Lib({1370: '강관주-P10-9m', 1371: '강관주-P10-8.5m', 623: '원형기초', 626: '교량기초', 685: 'b', 691: 'b',
+                790: 'b', 686: 'b', 692: 'b', 890: 'b'})
+    for structure, top in (('토공', 8.619), ('교량', 8.5)):
+        pole = SimpleNamespace(section=None, structure=structure, gauge=-3.0)
+        mast = MASTBuilder.build(pole, dp, lib, rotation=0)
+        assert component_port(mast, lib, 'top') == (-3.0, pytest.approx(top))
+        assert component_port(mast, lib, 'base')[1] == pytest.approx(dp.get_foundation_level(structure))
+        assert component_port(mast.base, lib, 'top') == component_port(mast, lib, 'base')     # 기초 위에 선다
+    assert component_port(mast, _Lib({}), 'top') is None                     # 카탈로그에 없는 부품
