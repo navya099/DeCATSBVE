@@ -146,6 +146,9 @@ def rebuild(runner):
     # 1-4) 승강장 위 기둥 전주 = 홈겸용주 (기초 없음, VE 14 — form_info.txt 가 있을 때만)
     from core.station.platform import mark_platform_masts
     mark_platform_masts(runner)
+    # 1-5) 정거장 기둥에 직접 단 브래킷의 가동브래킷용밴드 (기둥마다 한 벌)
+    from core.station.column_bands import band_station_columns
+    band_station_columns(runner)
 
     # 2) 전선 재생성
     runner.wire_processor = WireProcessor(runner.dataprocessor, runner.alignment_by_track,
