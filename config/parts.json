@@ -1,0 +1,121 @@
+{
+  "_comment": "부품 카탈로그 (docs/port_assembly.md). 키 = 오브젝트 이름(확장자 없이), '*' 패턴 가능. 포트 좌표는 오브젝트 파일 좌표 (x 선로 직각, y 높이, z 선로 방향, m). source: 원도 코드 또는 manual",
+  "강관주-P*-*": {
+    "kind": "mast",
+    "source": "manual",
+    "origin": "local",
+    "ports": {
+      "base": [
+        0.0,
+        -0.381,
+        0.0
+      ]
+    },
+    "checked": true,
+    "_note": "접합부(기초 상단) = 메시 최저점 −0.381 — P10-9m·P10-8.5m·P12-9m·P12-8.5m 등 (tools.parts check)"
+  },
+  "원형기초": {
+    "kind": "foundation",
+    "source": "manual",
+    "origin": "local",
+    "ports": {
+      "top": [
+        0.0,
+        -0.381,
+        0.0
+      ]
+    },
+    "dims": {
+      "depth": 2.0
+    },
+    "checked": true
+  },
+  "사각기초": {
+    "kind": "foundation",
+    "source": "manual",
+    "origin": "local",
+    "ports": {
+      "top": [
+        0.0,
+        -0.381,
+        0.0
+      ]
+    },
+    "dims": {
+      "depth": 2.0
+    },
+    "checked": true
+  },
+  "교량기초": {
+    "kind": "foundation",
+    "source": "manual",
+    "origin": "local",
+    "ports": {
+      "top": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "dims": {
+      "depth": 1.0
+    },
+    "checked": true
+  },
+  "강관주-P10-8m": {
+    "kind": "mast",
+    "source": "manual",
+    "origin": "local",
+    "ports": {
+      "base": [
+        0.0,
+        -0.381,
+        0.0
+      ]
+    },
+    "checked": false,
+    "_note": "메시는 기초 속까지 2m 연장(최저점 −2.381). 접합부는 다른 강관주와 같은 −0.381 로 가정 — 사용자 확인 전"
+  },
+  "강관주-P12-8M": {
+    "kind": "mast",
+    "source": "manual",
+    "origin": "local",
+    "ports": {
+      "base": [
+        0.0,
+        -0.381,
+        0.0
+      ]
+    },
+    "checked": false,
+    "_note": "메시는 기초 속까지 2m 연장(최저점 −2.381). 접합부는 다른 강관주와 같은 −0.381 로 가정 — 사용자 확인 전"
+  },
+  "강관주-P14-9m": {
+    "kind": "mast",
+    "source": "manual",
+    "origin": "local",
+    "ports": {
+      "base": [
+        0.0,
+        -0.381,
+        0.0
+      ]
+    },
+    "checked": false,
+    "_note": "메시는 기초 속까지 2m 연장(최저점 −2.381). 접합부는 다른 강관주와 같은 −0.381 로 가정 — 사용자 확인 전"
+  },
+  "강관주-P12-7m": {
+    "kind": "mast",
+    "source": "manual",
+    "origin": "local",
+    "ports": {
+      "base": [
+        0.0,
+        -0.381,
+        0.0
+      ]
+    },
+    "checked": false,
+    "_note": "메시는 기초 속까지 2m 연장(최저점 −2.381). 접합부는 다른 강관주와 같은 −0.381 로 가정 — 사용자 확인 전"
+  }
+}

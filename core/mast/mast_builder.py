@@ -20,8 +20,14 @@ class MASTBuilder:
         foundation_idx = dataprocessor.get_post_base(pole.structure)
         foundation_name = idxlib.get_name(foundation_idx)
 
-        #교량구간 offset -> 교량은 0.381만큼 올려야함
-        yoffset = MASTBuilder.get_yoffset(dataprocessor, pole.structure)
+        # 기둥 높이: 포트 조립 — 기초 상단(RL 기준 mast.foundation_level)에 기둥 'base' (core/parts/assemble.py).
+        # 카탈로그에 없는 기둥(H형주 등)은 지금 방식 (교량 0.381)
+        from core.parts.assemble import mast_and_foundation_y
+        placed = mast_and_foundation_y(dataprocessor, idxlib, mast_index, foundation_idx, pole.structure)
+        if placed is not None:
+            yoffset, foundation_y = placed
+        else:
+            yoffset, foundation_y = MASTBuilder.get_yoffset(dataprocessor, pole.structure), 0
         #전주용 밴드 2개
         # 밴드
         accessories = []
@@ -43,7 +49,7 @@ class MASTBuilder:
             accessories += AccessoryBuilder.build(dataprocessor, idxlib, '완철용', size, pole.structure, rotation,
                                                pole.gauge)
 
-        base = MastBase(name=foundation_name, index=foundation_idx, offset=(pole.gauge,0), rotation=rotation,
+        base = MastBase(name=foundation_name, index=foundation_idx, offset=(pole.gauge, foundation_y), rotation=rotation,
                         role=ComponentRole.FOUNDATION)
 
 
