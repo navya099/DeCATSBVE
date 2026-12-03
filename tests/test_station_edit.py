@@ -510,7 +510,10 @@ def test_crossover_station_beam_and_supports(cfg_xo):
     assert sorted(portal.rails) == [0, 1] and len(portal.columns) == 2
     rail5 = runner.poledata['rail5']
     kinds = [(p.pos, p.beam_mount) for p in rail5]
-    assert kinds[0] == (1200, 'end') and kinds[-1] == (1300, 'end') and (1250, 'crossover') in kinds
+    # 양 끝 = 분기주축전주(이론교점): 건넘선 전차선도 모선 지지점에 두 번째 브래킷 (KR DR E-03190-02), 가운데 빔은 애자
+    assert [p.pos for p in rail5][0] == 1200 and [p.pos for p in rail5][-1] == 1300 and (1250, 'crossover') in kinds
+    assert all(p.support == 'beam' and p.beam_mount in ('column', 'shared') and p.brackets
+               for p in rail5 if p.pos in (1200, 1300))
     beam = next(p for p in rail5 if p.beam_mount == 'crossover')
     roles = {e.role for e in beam.equipments if e.spec == CROSSOVER_SPEC}
     assert roles == {ComponentRole.INSULATOR, ComponentRole.FIT_MW} and not beam.brackets and beam.mast is None
@@ -519,10 +522,13 @@ def test_crossover_station_beam_and_supports(cfg_xo):
     assert all(not p.equipments and not p.brackets for p in rail5 if p.beam_mount in ('end', 'track'))
     # 전선: 지지점 사이 모두, 편위 0
     assert len(runner.wire_data['rail5']) == len(rail5) - 1
-    assert all(w.offset[0] == 0.0 for span in runner.wire_data['rail5'] for w in span.wires)
+    # 건넘선 가운데(애자 지지)는 편위 0, 분기주축전주는 두 번째 브래킷 편위 (편위 ±0.2 안)
+    assert all(w.offset[0] == 0.0 for span in runner.wire_data['rail5'] if span.pos == 1250 for w in span.wires)
+    assert all(abs(w.offset[0]) <= 0.2 + 1e-9 for span in runner.wire_data['rail5'] for w in span.wires)
     # 정거장 안 건넘선(레일 6): 양 끝 분기주축(700·775) 빔과 그 사이 고르게 다시 놓은 빔(738)
     rail6 = runner.poledata['rail6']
-    assert [(p.pos, p.beam_mount) for p in rail6] == [(700, 'end'), (738, 'crossover'), (775, 'end')]
+    assert [p.pos for p in rail6] == [700, 738, 775] and rail6[1].beam_mount == 'crossover'
+    assert all(p.support == 'beam' and p.brackets for p in (rail6[0], rail6[2]))    # 분기주축전주 두 번째 브래킷
     station = next(r for r in runner.station_ranges if r.positions[0] == 540)
     assert 1250 not in station.positions and {700, 738, 775} <= set(station.positions)
     # 삭제하면 건넘선 지지점도 지움
@@ -836,7 +842,9 @@ def test_crossover_anchor(cfg_xo):
                   and abs(s.pos - a['D']) <= 200 for w in s.wires if '건넘선' in (w.label or '')]
         assert '건넘선 무효전차선' in labels and '건넘선 전차선' in labels
     # 인류하는 끝의 건넘선 레일 끝점(분기주축 바깥)은 없음 — 분기주축과 같은 측점이면 그 지지점이 이음점
-    assert [(p.pos, p.beam_mount) for p in runner.poledata['rail6']] == [(700, 'end'), (738, 'crossover'), (775, 'end')]
+    rail6 = runner.poledata['rail6']
+    assert [p.pos for p in rail6] == [700, 738, 775] and rail6[1].beam_mount == 'crossover'
+    assert all(p.support == 'beam' and p.brackets for p in (rail6[0], rail6[2]))    # 분기주축전주 두 번째 브래킷
     # 정거장을 지우면 rebuild 때 인류 구성품도 사라짐
     for rng in list(runner.station_ranges):
         remove_station(runner, rng.uid, alignment_for)

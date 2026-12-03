@@ -441,6 +441,8 @@ def _apply_station(runner, plan, alignment_for):
             beyond = (lambda p, a=anchor, j=joint: p is not j and p.beam_mount == 'end'
                       and (p.pos - a['D']) * a['dir'] > 0 and abs(p.pos - a['end']) < 1e-6)
             runner.poledata[track] = [p for p in runner.poledata[track] if not beyond(p)]
+            if joint.pos == anchor['D']:
+                _junction_bracket(runner, joint, anchor, alignment_for)
             rng.anchors.append(anchor)
     assign_station_mounts(runner, rng, alignment_for, regenerate_poles=False)
     for track in (MAIN, SUB):
@@ -521,6 +523,32 @@ def _crossover_supports(runner, crossover, beam_positions, main_poles):
         if kind == 'track':
             _second_bracket_on_mast(runner, pole, pos, al)
         poles.append(pole)
+
+
+def _junction_bracket(runner, pole, anchor, alignment_for):
+    """분기주축전주(D)의 건넘선 지지점 → 모선 지지점에 두 번째 브래킷 (KR DR E-03190-02: 분기주축전주에 브래킷 둘).
+    모선이 빔 지지면 일반 빔 지지점으로 두어 단면에서 모선과 합쳐지게(같은 하수강·기둥에 두 번째 브래킷, 편위는
+    set_turnout_staggers 가 두 궤도 사이로), 기둥 전주면 그 기둥에 브래킷 (support='bracket')"""
+    from core.pole.pole_edit import regenerate
+    from core.pole.pole_geometry import place_on_alignment, track_lists
+    parent = next((p for p in runner.poledata.get(anchor['parent'], []) if p.pos == anchor['D']), None)
+    if parent is None:
+        return
+    pole.wire_offsets = None                   # 편위는 브래킷대로
+    pole.equipments = []
+    if getattr(parent, 'support', 'mast') == 'beam':
+        pole.support, pole.beam_mount = 'beam', 'shared'      # 지지점은 assign_station_mounts 가 정함
+        return
+    main = runner.polyline_with_sta
+    al = alignment_for(runner, pole.track)
+    px = 0.0 if anchor['parent'] == MAIN else rail_offset(main, alignment_for(runner, anchor['parent']), pole.pos)
+    gauge = px + parent.gauge - rail_offset(main, al, pole.pos)
+    pole.gauge = gauge if abs(gauge) > 1e-6 else parent.gauge
+    pole.side = 1 if pole.gauge > 0 else -1
+    pole.base_type = 'O' if parent.base_type == 'I' else 'I'
+    pole.support, pole.beam_mount = 'bracket', 'hanger'
+    place_on_alignment(pole, al, *track_lists(runner, pole.track))
+    regenerate(runner, pole, al)
 
 
 def _second_bracket_on_mast(runner, pole, pos, alignment):
