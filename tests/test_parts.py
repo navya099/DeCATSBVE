@@ -105,3 +105,46 @@ def test_mast_top_follows_base():
         assert component_port(mast, lib, 'base')[1] == pytest.approx(dp.get_foundation_level(structure))
         assert component_port(mast.base, lib, 'top') == component_port(mast, lib, 'base')     # 기초 위에 선다
     assert component_port(mast, _Lib({}), 'top') is None                     # 카탈로그에 없는 부품
+
+
+def test_mast_range_blocks_unbuildable():
+    """기둥 top 을 알면 밴드가 기둥 범위를 넘는지 안다 — rebuild 점검(assembly_errors)과 전주 편집 차단 (사용자)"""
+    import contextlib
+    import io
+    from core.model_rebuilder import rebuild
+    from core.parts.checks import mast_range
+    from core.pole import pole_edit as pe
+    from tools import headless
+    cfg = headless.load_config(os.path.join(ROOT, 'tests', 'regression_cases', 'synthetic_single_250', 'case.json'))
+    import pandas as pd
+    from xref_module.index_libmgr import IndexLibrary
+    runner = headless.build_runner(cfg)
+    names = [(1370, '강관주-P10-9m'), (1371, '강관주-P10-8.5m'), (1379, '강관주-P12-7m'), (623, '원형기초'),
+             (626, '교량기초'), (685, '가동브래킷용밴드3호_P10'), (691, '가동브래킷용밴드4호_P10'),
+             (790, '완철용밴드3호_P10')]
+    runner.idxlib = IndexLibrary(pd.DataFrame([{'인덱스': i, '파일명': n, '경로': n + '.csv'} for i, n in names]))
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner.run()
+        rebuild(runner)
+    assert runner.assembly_errors == []
+    pole = next(p for p in runner.poledata['main'] if p.mast is not None and mast_range(p.mast, runner.idxlib))
+    lo, hi = mast_range(pole.mast, runner.idxlib)
+    before = [tuple(a.offset) for a in pole.mast.accessories]
+    with pytest.raises(ValueError, match='시공 불가'):
+        pe.set_component(runner, pole, 'acc:0', offset=(pole.gauge, hi + 0.5))     # 밴드를 위끝 위로
+    assert [tuple(a.offset) for a in pole.mast.accessories] == before               # 되돌림
+    n = len(pole.mast.accessories)
+    with pytest.raises(ValueError, match='시공 불가'):
+        pe.add_component(runner, pole, 'acc', index=pole.mast.accessories[0].index, offset=(pole.gauge, lo - 1.0))
+    assert len(pole.mast.accessories) == n
+    old = (pole.mast.index, pole.mast.name)
+    with pytest.raises(ValueError, match='위끝'):
+        pe.set_component(runner, pole, 'mast', name='강관주-P12-7m')                # 7m 기둥(위끝 6.619)이면 완철용 밴드 8.3 이 넘음
+    assert (pole.mast.index, pole.mast.name) == old
+    pe.set_component(runner, pole, 'acc:0', offset=(pole.gauge, hi - 0.1))          # 범위 안은 그대로 됨
+    # 직접 데이터를 고쳐도 rebuild 점검이 알림
+    pole.mast.accessories[0].offset = (pole.gauge, hi + 1.0)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert len(runner.assembly_errors) == 1 and '시공 불가' in runner.assembly_errors[0]
+    assert runner.assembly_errors[0] in runner.processing_errors()
