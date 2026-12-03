@@ -2,8 +2,10 @@
 
 전주는 기초 접합부 하나로 선다 (사용자): 기초는 구조물별로 RL(레일 상면) 기준 정해진 높이(데이터셋
 mast.foundation_level — 기초 상단)에 상단 포트 'top' 을 맞추고, 기둥은 바닥 포트 'base' 를 기초 'top' 에 맞춘다.
-    기초 y = 기초 상단 높이 − 기초.top
-    기둥 y = 기초 상단 높이 − 기둥.base
+접합점 = (건식게이지, 기초 상단 높이):
+    기초 오프셋 = 접합점 − 기초.top        기둥 오프셋 = 접합점 − 기둥.base   (180° 반전이면 포트 x 부호 반대)
+메시는 표현 형상일 뿐 — 조립은 카탈로그 값만 쓴다 (사용자 결정). 원형·삼각·사각·H형·조립철주 등 형태나 오브젝트 원점
+위치(로컬·레일원점)와 관계없이 그 부품의 포트 값으로 이어진다.
 카탈로그에 기둥(또는 기초 상단 높이)이 없으면 None → 호출 측이 지금 방식(MASTBuilder.get_yoffset).
 """
 
@@ -23,18 +25,35 @@ def foundation_level(dataprocessor, structure):
         return None
 
 
-def mast_and_foundation_y(dataprocessor, idxlib, mast_index, foundation_index, structure, catalog=None):
-    """(기둥 y, 기초 y) — 카탈로그로 정할 수 없으면 None"""
+def mast_and_foundation_offsets(dataprocessor, idxlib, mast_index, foundation_index, structure, gauge,
+                                rotation=0.0, catalog=None):
+    """((기둥 x, 기둥 y), (기초 x, 기초 y)) — 카탈로그로 정할 수 없으면 None"""
     from core.parts.catalog import load_catalog
     catalog = catalog or load_catalog()
     level = foundation_level(dataprocessor, structure)
     mast = catalog.get(_name(idxlib, mast_index))
     if level is None or mast is None or not mast.has('base'):
         return None
-    mast_y = _clean(level - mast.port('base')[1])
+    mirror = -1 if abs(float(rotation or 0) % 360 - 180) < 1e-6 else 1
+    mast_offset = _attach(gauge, level, mast.port('base'), mirror)
     foundation = catalog.get(_name(idxlib, foundation_index))
-    foundation_y = _clean(level - foundation.port('top')[1]) if foundation is not None and foundation.has('top') else 0
-    return mast_y, foundation_y
+    foundation_offset = (_attach(gauge, level, foundation.port('top'), mirror)
+                         if foundation is not None and foundation.has('top') else (gauge, 0))
+    return mast_offset, foundation_offset
+
+
+def mast_and_foundation_y(dataprocessor, idxlib, mast_index, foundation_index, structure, catalog=None):
+    """(기둥 y, 기초 y) — 카탈로그로 정할 수 없으면 None (높이만 필요한 곳)"""
+    placed = mast_and_foundation_offsets(dataprocessor, idxlib, mast_index, foundation_index, structure, 0.0,
+                                         catalog=catalog)
+    return None if placed is None else (placed[0][1], placed[1][1])
+
+
+def _attach(gauge, level, port, mirror):
+    """접합점 (gauge, level) 에 포트를 맞춘 오프셋. 포트 x 가 0 이면 건식게이지 그대로 (출력 표기 유지)"""
+    px, py, _ = port
+    x = gauge if px == 0 else gauge - mirror * px
+    return x, _clean(level - py)
 
 
 def _clean(value):

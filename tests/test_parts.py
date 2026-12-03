@@ -69,3 +69,21 @@ def test_catalog_matches_meshes():
     assert checked >= 5 and not [p for p in problems if p[4]], problems        # 확인된 항목은 메시와 맞음
     unconfirmed = {p[0] for p in problems if not p[4]}
     assert unconfirmed <= {'강관주-P10-8m', '강관주-P12-8M', '강관주-P14-9m', '강관주-P12-7m'}   # 기초 속까지 그린 메시
+
+
+def test_any_mast_shape_from_catalog_only():
+    """메시는 표현 형상일 뿐 — 기둥 형태·원점과 관계없이 카탈로그 base 하나로 x·y (사용자 결정).
+    레일원점처럼 축이 x −3.0 에 박힌 기둥, 접합부가 다른 조립철주기초도 카탈로그 값만으로"""
+    from core.parts.assemble import mast_and_foundation_offsets
+    catalog = PartCatalog({
+        '레일원점기둥': {'kind': 'mast', 'ports': {'base': [-3.0, -2.862, 0]}},
+        '삼각기둥': {'kind': 'mast', 'ports': {'base': [0.12, 0.0, 0]}},
+        '조립철주기초': {'kind': 'foundation', 'ports': {'top': [0, -0.216, 0]}},
+    })
+    dp = _dataset()
+    lib = _Lib({1: '레일원점기둥', 2: '삼각기둥', 3: '조립철주기초', 4: '원형기초'})
+    (mx, my), (fx, fy) = mast_and_foundation_offsets(dp, lib, 1, 3, '토공', -3.0, 0, catalog=catalog)
+    assert (mx, my) == (pytest.approx(0.0), pytest.approx(2.481))       # 축 −3.0 을 게이지 −3.0 에 → 오프셋 0
+    assert (fx, fy) == (-3.0, pytest.approx(-0.165))                     # 기초 top −0.216 을 −0.381 에
+    (mx, my), _ = mast_and_foundation_offsets(dp, lib, 2, 4, '토공', 3.0, 180, catalog=catalog)
+    assert mx == pytest.approx(3.12)                                     # 반전(180°)이면 포트 x 부호 반대
