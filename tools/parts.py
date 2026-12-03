@@ -3,8 +3,10 @@
     python -m tools.parts scan <오브젝트.csv>...        메시(변환 명령 적용)에서 포트 후보 (기둥 base, 기초 top …)
     python -m tools.parts check [--root assets/preview]  카탈로그 포트와 메시를 비교 (허용 2cm 넘으면 보고)
 
-지금 검사하는 종류: mast (base = 메시 최저점), foundation (top = 메시 최고점).
+지금 검사하는 종류: mast (base = 메시 최저점), foundation (top = 메시 최고점),
+bracket (hinge_upper·hinge_lower = 그 자리에 핀 고리 정점이 있는지), band (ear = 메시 x 최대).
 """
+import math
 import argparse
 import os
 import sys
@@ -19,6 +21,15 @@ RULES = {
     'mast': {'base': lambda b: (0.0, b[1][0]), 'top': lambda b: (0.0, b[1][1])},
     'foundation': {'top': lambda b: (0.0, b[1][1])},
 }
+RING = 0.03          # 핀 고리 반지름 (CaKo250 브래킷 메시 0.022~0.025) — 포트(고리 중심)에서 가장 가까운 정점까지
+NEAR = {'bracket': ('hinge_upper', 'hinge_lower')}       # 포트 자리에 정점이 있어야 하는 종류
+EAR = {'band': 'ear'}                                     # x = 메시 x 최대
+
+
+def nearest(vertices, port):
+    """선로 직각 평면(x, y)에서 포트와 가장 가까운 정점까지 거리"""
+    px, py = port[0], port[1]
+    return min(math.hypot(v[0] - px, v[1] - py) for v in vertices)
 
 
 def candidates(path, kind=None):
@@ -39,9 +50,29 @@ def check(root):
                 continue
             name = os.path.splitext(f)[0]
             spec = catalog.get(name)
-            if spec is None or spec.kind not in RULES:
+            if spec is None:
                 continue
-            got, _ = candidates(os.path.join(folder, f), spec.kind)
+            path = os.path.join(folder, f)
+            if spec.kind in NEAR:
+                vertices = read_vertices(path)
+                for port in NEAR[spec.kind]:
+                    if not spec.has(port) or not vertices:
+                        continue
+                    checked += 1
+                    gap = nearest(vertices, spec.port(port))
+                    if gap > RING + TOLERANCE:
+                        problems.append((name, port, 0.0, gap, spec.checked))
+                continue
+            if spec.kind in EAR and spec.has(EAR[spec.kind]):
+                checked += 1
+                want = spec.port(EAR[spec.kind])[0]
+                got_x = bounds(read_vertices(path))[0][1]
+                if abs(want - got_x) > TOLERANCE:
+                    problems.append((name, EAR[spec.kind], want, got_x, spec.checked))
+                continue
+            if spec.kind not in RULES:
+                continue
+            got, _ = candidates(path, spec.kind)
             for port, (_, y) in got.items():
                 if not spec.has(port):
                     continue
@@ -70,7 +101,11 @@ def main(argv=None):
     problems, checked = check(a.root)
     for name, port, want, y, confirmed in problems:
         tag = '어긋남' if confirmed else '확인 필요'
-        print(f'[{tag}] {name}.{port}: 카탈로그 y {want:.3f} / 메시 {y:.3f} (Δ {y - want:+.3f})')
+        if port.startswith('hinge'):
+            print(f'[{tag}] {name}.{port}: 포트 자리에서 메시 정점까지 {y:.3f}m (고리 반지름 {RING:g} + 허용)')
+        else:
+            axis = 'x' if port == 'ear' else 'y'
+            print(f'[{tag}] {name}.{port}: 카탈로그 {axis} {want:.3f} / 메시 {y:.3f} (Δ {y - want:+.3f})')
     errors = [p for p in problems if p[4]]
     print(f'포트 {checked}개 검사, 어긋남 {len(errors)}개, 확인 필요 {len(problems) - len(errors)}개 '
           f'(허용 {TOLERANCE * 100:g}cm)')
