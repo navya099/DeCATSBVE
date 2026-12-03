@@ -387,6 +387,15 @@ class DatasetGetter:
         """전철주 기초 인덱스 반환"""
         return self.dataset['mast']['foundation'][current_structure]
 
+    # 기초 상단 높이 (RL 레일 상면 기준, m) — 포트 조립 (core/parts/assemble.py): 기초 'top' 을 이 높이에, 기둥 'base' 를
+    # 기초 'top' 에. 토공은 지면 아래 0.381 (원형기초 상단), 교량은 교면(RL) 위 교량기초
+    FOUNDATION_LEVEL_DEFAULTS = {'토공': -0.381, '교량': 0.0, '터널': 0.0}
+
+    def get_foundation_level(self, current_structure):
+        """RL 기준 기초 상단 높이 (데이터셋 mast.foundation_level, 없으면 기본값 — 구버전 데이터셋 호환)"""
+        table = {**self.FOUNDATION_LEVEL_DEFAULTS, **((self.dataset.get('mast') or {}).get('foundation_level') or {})}
+        return float(table[current_structure])
+
     def get_mast_band_index(self, band_type, size):
         """전주 밴드 인덱스"""
         return self.dataset['mast']['band']['index'][band_type][size]

@@ -20,8 +20,16 @@ class MASTBuilder:
         foundation_idx = dataprocessor.get_post_base(pole.structure)
         foundation_name = idxlib.get_name(foundation_idx)
 
-        #교량구간 offset -> 교량은 0.381만큼 올려야함
-        yoffset = MASTBuilder.get_yoffset(dataprocessor, pole.structure)
+        # 기둥 높이: 포트 조립 — 기초 상단(RL 기준 mast.foundation_level)에 기둥 'base' (core/parts/assemble.py).
+        # 카탈로그에 없는 기둥(H형주 등)은 지금 방식 (교량 0.381)
+        from core.parts.assemble import mast_and_foundation_offsets
+        placed = mast_and_foundation_offsets(dataprocessor, idxlib, mast_index, foundation_idx, pole.structure,
+                                             pole.gauge, rotation)
+        if placed is not None:
+            mast_offset, foundation_offset = placed
+        else:
+            mast_offset = (pole.gauge, MASTBuilder.get_yoffset(dataprocessor, pole.structure))
+            foundation_offset = (pole.gauge, 0)
         #전주용 밴드 2개
         # 밴드
         accessories = []
@@ -43,12 +51,12 @@ class MASTBuilder:
             accessories += AccessoryBuilder.build(dataprocessor, idxlib, '완철용', size, pole.structure, rotation,
                                                pole.gauge)
 
-        base = MastBase(name=foundation_name, index=foundation_idx, offset=(pole.gauge,0), rotation=rotation,
+        base = MastBase(name=foundation_name, index=foundation_idx, offset=foundation_offset, rotation=rotation,
                         role=ComponentRole.FOUNDATION)
 
 
         tunnel = pole.structure == '터널'           # 터널은 기둥 대신 하수강 (규격 P10/P12 는 밴드용 구분이라 기록 안 함)
-        return Mast(name=mast_name, index=mast_index, offset=(pole.gauge,yoffset), rotation=rotation, base=base,
+        return Mast(name=mast_name, index=mast_index, offset=mast_offset, rotation=rotation, base=base,
                     accessories=accessories, role=ComponentRole.HANGER if tunnel else ComponentRole.MAST,
                     spec='' if tunnel else size)
 

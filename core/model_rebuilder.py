@@ -96,7 +96,10 @@ def _repair_mast_offset(runner, pole):
     if getattr(runner, 'dataprocessor', None) is not None:
         from core.mast.mast_builder import MASTBuilder
         try:
-            y = MASTBuilder.get_yoffset(runner.dataprocessor, pole.structure)
+            from core.parts.assemble import mast_and_foundation_y
+            placed = mast_and_foundation_y(runner.dataprocessor, getattr(runner, 'idxlib', None), mast.index,
+                                           runner.dataprocessor.get_post_base(pole.structure), pole.structure)
+            y = placed[0] if placed is not None else MASTBuilder.get_yoffset(runner.dataprocessor, pole.structure)
         except Exception:
             y = 0
     mast.offset = (mast.offset, y)  # 자동 생성과 같은 값 형식 유지 (CSV 표기 동일)
