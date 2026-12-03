@@ -51,7 +51,8 @@ class StationCSV:
             for column in portal.columns:
                 name = column_name(column)
                 column.name, column.index = name, self.index_of(name, column)
-                lines.append(f'{portal.pos},.freeobj 0;{column.index};{_fmt(column.x)};0;0;,;{name}\n')
+                note = ' 홈겸용주' if getattr(column, 'on_platform', False) else ''
+                lines.append(f'{portal.pos},.freeobj 0;{column.index};{_fmt(column.x)};0;0;,;{name}{note}\n')
             for beam in portal.beams:
                 name = beam_name(beam)
                 beam.name, beam.index = name, self.index_of(name, beam)

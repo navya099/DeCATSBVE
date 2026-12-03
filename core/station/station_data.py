@@ -25,6 +25,7 @@ class StationColumn:
     spec: str = 'P12'              # P12, H250x250, L75x300x400 …
     length: float = 9.0            # 기둥 길이 (m)
     position: str = 'outer'        # outer(최외곽) / middle(중간 기둥)
+    on_platform: bool = False      # 승강장 위 기둥 = 홈겸용주 (기초 없음, VE 14 — core/station/platform.py)
     index: int | None = None       # BVE 오브젝트 인덱스 (출력 단계에서 정함)
     name: str | None = None
     role: ComponentRole = ComponentRole.MAST

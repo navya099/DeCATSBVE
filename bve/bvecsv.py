@@ -85,7 +85,7 @@ class BVECSV:
                 mast = pole.mast
                 section_label = section_label_of(pole)
 
-                self.lines.append(f',;{post_number}\n')
+                self.lines.append(f',;{post_number}{" (홈겸용주)" if getattr(pole, "on_platform", False) else ""}\n')
                 self.lines.append(f',;-----{section_label}({structure})({curve})-----\n')
 
                 if getattr(pole, 'twin', None) is not None:

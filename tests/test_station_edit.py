@@ -913,3 +913,37 @@ def test_shared_support_brackets_get_frame(tmp_path):
     # 등을 맞댄 하수강 짝(상선·레일 4 등)은 측점 그대로
     assert all(d == 0 for p in runner.poledata['sub'] if p.pos in rng.positions
                for _, d in pole_units.bracket_stations(p))
+
+
+def test_platform_columns(cfg, tmp_path):
+    """승강장(form_info.txt — 노선 .Form) 위 기둥·전주 = 홈겸용주 (VE 14): 섬식 승강장이면 간격이 좁아도 그 위에 중간
+    기둥, 승강장 위 전주는 기초 없이 '홈겸용주'"""
+    import shutil
+    from bve.bvecsv import BVECSV
+    from core.station.platform import load_platforms
+    info = tmp_path / 'info'
+    info.mkdir()
+    shutil.copy(cfg['rail_info'], info / 'rail_info.txt')
+    rows = [f'{b},3,0,0,1' for b in range(650, 800, 25)]          # 레일 3(−5m)·본선 사이 섬식 (간격 5m < 6m)
+    rows += [f'{b},0,-1,0,1' for b in range(1500, 1600, 25)]        # 본선 왼쪽 상대식 (openBVE −1 = L)
+    (info / 'form_info.txt').write_text('\n'.join(rows) + '\n', encoding='utf-8')
+    assert load_platforms(str(info / 'form_info.txt'))[1500.0] == [(0, 'L')]
+    runner = _run({**cfg, 'rail_info': str(info / 'rail_info.txt')})
+    rng = apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    edge = runner.dataprocessor.get_station_settings()['platform']['edge']
+    island = [p for p in runner.station_portals if 650 <= p.pos < 800]
+    assert island and all(any(c.on_platform and c.x == pytest.approx(-2.5, abs=0.05) and c.position == 'middle'
+                               for c in p.columns) for p in island)          # 승강장 가운데 (−5+1.7 ~ −1.7)
+    others = [p for p in runner.station_portals if p.pos in rng.positions and not 650 <= p.pos < 800]
+    assert not any(c.on_platform for p in others for c in p.columns)
+    masts = [p for p in runner.poledata['main'] if 1500 <= p.pos < 1600]
+    assert masts and all(p.on_platform and p.mast.base is None and '홈겸용주' in p.mast.spec for p in masts)
+    assert -edge > masts[0].gauge                                    # 본선 왼쪽 전주가 승강장(−1.7 ~ −7.7) 위
+    other = next(p for p in runner.poledata['main'] if p.pos > 1700 and p.support == 'mast')
+    assert not other.on_platform and other.mast.base is not None
+    csv = BVECSV(runner.poledata['main'], runner.wire_data['main'], 0)
+    with contextlib.redirect_stdout(io.StringIO()):
+        lines = csv.create_pole_csv()
+    assert any(f',;{masts[0].post_number} (홈겸용주)' in line for line in lines)

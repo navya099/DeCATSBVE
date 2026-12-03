@@ -143,6 +143,9 @@ def rebuild(runner):
     # 1-3) 한 지지점(빔 기둥·하수강·전주)에 같은 방향 브래킷이 둘이면 에어조인트처럼 측점을 나누고 평행틀
     from core.station.bracket_frames import frame_shared_supports
     frame_shared_supports(runner)
+    # 1-4) 승강장 위 기둥 전주 = 홈겸용주 (기초 없음, VE 14 — form_info.txt 가 있을 때만)
+    from core.station.platform import mark_platform_masts
+    mark_platform_masts(runner)
 
     # 2) 전선 재생성
     runner.wire_processor = WireProcessor(runner.dataprocessor, runner.alignment_by_track,

@@ -206,6 +206,8 @@ class DatasetGetter:
         'hanger_y': {'트러스라멘빔': 4.815},
         # 하수강에 같은 방향 브래킷 둘(분기 목 두 번째 브래킷 등)을 나눠 다는 평행틀 (일반철도용_평행틀-G2.1)
         'hanger_spreader': {'1m': 537, '1.6m': 538},
+        # 승강장 (form_info — 홈겸용주 판정): edge 선로 중심 → 승강장 끝 (m), side_width 상대식(L/R) 승강장 폭 (m)
+        'platform': {'edge': 1.7, 'side_width': 6.0},
         # 빔 계열: 'truss'(트러스빔·트러스라멘빔, 위 beam 표) / 'pipe'(강관빔, 아래 pipe_beam 표)
         'beam_family': 'truss',
         # 강관빔 (원도 KR DR E-03090-06 빔 종별): 길이 상한 → 강관 지름, 단수(1단/2단), 2단 강관 중심 간격(=클램프 높이)
@@ -288,6 +290,7 @@ class DatasetGetter:
             'hanger': data.get('hanger', base['hanger']),
             'hanger_y': {k: float(v) for k, v in (data.get('hanger_y', base['hanger_y']) or {}).items()},
             'hanger_spreader': {**base['hanger_spreader'], **(data.get('hanger_spreader') or {})},
+            'platform': {**base['platform'], **(data.get('platform') or {})},
             'custom_index_start': int(data.get('custom_index_start', base['custom_index_start'])),
             'custom_object_dir': str(data.get('custom_object_dir', base['custom_object_dir'])),
             'beam_family': str(over.get('beam_family', data.get('beam_family', base['beam_family']))),
