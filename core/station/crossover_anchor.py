@@ -4,9 +4,13 @@
 합쳐지는 쪽)으로 모선을 따라 이어지다가 세 번째 전주(A)에서 인류한다.
 
     D  분기주축전주    건넘선 전차선 자기 지지 (두 전차선 사이 100mm 이상 — set_turnout_staggers)
-    C  1경간          모선 전주에 두 번째 브래킷, 건넘선 편위 0 (모선 궤도 중심)
-    B  2경간          F형 브래킷, 무효선 — 인류 쪽 편위·인상 높이는 에어조인트 F형 값 (사용자 결정: airjoint.offset.F형_시점)
-    A  3경간          인류: 장력장치 + 지선 (하수강 측점이면 그 빔의 가까운 기둥 — 사용자 결정)
+    C  1경간          에어조인트 3호주(중간)처럼: AJ형 브래킷 둘 — 모선·건넘선 전차선 ±AJ형_중간 x
+    B  2경간          에어조인트 2·4호주처럼: 모선 AJ형(AJ형_시점 x) + 건넘선 F형(F형 x·높이, 무효선)
+    A  3경간          에어조인트 1·5호주처럼 인류: 장력장치 + 지선 (하수강 측점이면 그 빔의 가까운 기둥 — 사용자 결정)
+브래킷 높이·간격은 에어조인트 규칙 그대로 (사용자 결정): 브래킷은 원점, F형만 airjoint.bracket_height 만큼 올림
+(CAKO250 은 0, 150급은 0.3), 전선·금구 위치가 AJ형·F형 오프셋. 원도 값(C 편위 0, B 400·300) 대신 에어조인트 값.
+C·B 의 모선 브래킷도 AJ형으로 바꾸고(원래 브래킷은 xo_saved_brackets 에 두었다 strip 때 되돌림) 모선 전차선 편위는
+wire_offsets['CW'] (표시 'CW_XO').
 
 연장 구간은 건넘선 레일이 아직 그려지지 않는 곳이라 BVE 에서 건넘선 레일(railN)에 오브젝트를 둘 수 없다 → 모선 전주에
 붙인다: 두 번째 브래킷·장력장치·지선(spec=XO_SPEC)과 전선 위치 PoleDATA.wire_offsets['XO<레일><방향>'] = (x, 인상, 역할, 방향)
@@ -42,8 +46,10 @@ def _track_of(runner, key):
 
 
 def _supported(pole):
-    """오브젝트를 달 수 있는 모선 전주 (전선 지지점만인 전주·보이지 않는 본선 자리 제외)"""
-    return getattr(pole, 'support', 'mast') in ('mast', 'beam', 'bracket')
+    """오브젝트를 달 수 있는 모선 전주 (전선 지지점만인 전주·보이지 않는 본선 자리·다른 건넘선의 애자 지지점 제외)"""
+    from core.station.crossover import CROSSOVER_MOUNTS
+    return (getattr(pole, 'support', 'mast') in ('mast', 'beam', 'bracket')
+            and getattr(pole, 'beam_mount', None) not in CROSSOVER_MOUNTS)
 
 
 def plan_anchors(runner, crossover, turnouts, spans):
@@ -79,13 +85,17 @@ def strip_anchors(runner):
     """모든 전주에서 인류 구성품(XO_SPEC)과 wire_offsets['XO'] 를 지운다"""
     for poles in (runner.poledata or {}).values():
         for pole in poles:
+            saved = pole.__dict__.pop('xo_saved_brackets', None)
+            if saved is not None:
+                pole.brackets = saved
             if any(getattr(b, 'spec', '') == XO_SPEC for b in pole.brackets):
                 pole.brackets = [b for b in pole.brackets if getattr(b, 'spec', '') != XO_SPEC]
             if any(getattr(e, 'spec', '') == XO_SPEC for e in pole.equipments):
                 pole.equipments = [e for e in pole.equipments if getattr(e, 'spec', '') != XO_SPEC]
             offsets = getattr(pole, 'wire_offsets', None)
-            if offsets and any(is_xo_key(k) for k in offsets):
-                offsets = {k: v for k, v in offsets.items() if not is_xo_key(k)}
+            if offsets and (any(is_xo_key(k) for k in offsets) or 'CW_XO' in offsets):
+                drop = {'CW', 'CW_XO'} if offsets.get('CW_XO') else set()
+                offsets = {k: v for k, v in offsets.items() if not is_xo_key(k) and k not in drop}
                 pole.wire_offsets = offsets or None
 
 
@@ -136,12 +146,11 @@ def _bracket_index(runner, pole, kind, flavor):
         return dp.get_bracket_codes('F브래킷', structure, kind)
     if on_hanger:
         return dp.get_station_settings()['bracket'].get(kind)
-    return dp.get_bracket_codes('일반개소', structure, kind)
+    return dp.get_bracket_codes('에어조인트' if flavor == 'AJ' else '일반개소', structure, kind)
 
 
 def attach_anchors(runner):
     """기록된 인류 계획을 모선 전주에 붙인다 (rebuild 가 build_portals 다음에 부른다). 반환: 알림 목록"""
-    from core.bracket.bracket_data import BracketDATA
     from core.equipment.equipment_data import EquipmentDATA
     from core.alignment.alignment import as_alignment
     from core.model_rebuilder import alignment_for
@@ -151,10 +160,13 @@ def attach_anchors(runner):
     strip_anchors(runner)
     notes = []
     dp = runner.dataprocessor
-    f = dp.get_airjoint_offset('F형_시점')
-    f_x, f_y = float(f['x']), float(f['y'])
-    # 두 번째 브래킷을 올리는 높이 (같은 원점·같은 높이면 첫 브래킷과 겹쳐 하나로 보임). 건넘선 전차선도 그만큼 올림
-    dy = float(dp.get_station_settings()['crossover'].get('second_bracket_y', 0.0))
+    def aj(name):
+        v = dp.get_airjoint_offset(name)
+        return float(v['x']), float(v.get('y') or 0.0)
+    f_x, f_y = aj('F형_시점')
+    mid_x, mid_y = aj('AJ형_중간1')
+    start_x, start_y = aj('AJ형_시점')
+    f_h = float(dp.get_airjoint_f_bracket_height() or 0.0)
     idxlib = getattr(runner, 'idxlib', None)
 
     def name(index):
@@ -182,22 +194,42 @@ def attach_anchors(runner):
             values = {}
             for pole, role in poles:
                 if role == 'C':
-                    values[pole.pos] = (0.0, dy)
+                    values[pole.pos] = (side * mid_x, 0.0)
                 elif role == 'B':
-                    values[pole.pos] = (side * f_x, f_y + dy)
+                    values[pole.pos] = (side * f_x, f_y)
                 else:
-                    values[pole.pos] = (ax, f_y + dy)
+                    values[pole.pos] = (ax, f_y)
+            adder = _adder(runner)
             for pole, role in poles:
                 x, lift = values[pole.pos]
                 _set_xo(pole, key, x, lift, role, direction)
-                kind = 'O' if pole.base_type == 'I' else 'I'
-                rotation = pole.brackets[0].rotation if pole.brackets else 0.0
                 if role in ('C', 'B'):
-                    index = _bracket_index(runner, pole, kind, 'F' if role == 'B' else '')
-                    if index is not None:
-                        pole.brackets.append(BracketDATA(bracket_type=kind, index=index, rotation=rotation, offset=(0, dy),
-                                                         bracket_name=name(index), stagger=x,
-                                                         role=ComponentRole.BRACKET, spec=XO_SPEC))
+                    # 에어조인트 규칙: C = 3호주(AJ형 I·O), B = 2호주(시점 쪽, I)·4호주(끝 쪽, O) — 모선 AJ형 + 건넘선 F형
+                    own_kind, xo_kind = ('I', 'O') if direction < 0 else ('O', 'I')
+                    if role == 'B':
+                        xo_kind = own_kind
+                    own_x = -side * mid_x if role == 'C' else side * start_x
+                    own_y = mid_y if role == 'C' else start_y
+                    end = direction > 0
+                    # 모선이 다른 분기기 목(붙은 선로와 지지점을 같이 씀)이면 모선 브래킷·편위는 그대로 (NOTE 1 편위 우선)
+                    throat = _in_throat(runner, parent, pole.pos)
+                    if not throat:
+                        pole.xo_saved_brackets = list(pole.brackets)
+                        pole.brackets = []
+                        adder.add_paired_bracket(pole, own_kind, _bracket_index(runner, pole, own_kind, 'AJ'),
+                                                 own_x, own_y, end=end)
+                        pole.brackets[-1].stagger = own_x
+                    if role == 'C':
+                        adder.add_paired_bracket(pole, xo_kind, _bracket_index(runner, pole, xo_kind, 'AJ'),
+                                                 x, mid_y, end=not end)
+                    else:
+                        adder.add_f_bracket(pole, _bracket_index(runner, pole, xo_kind, 'F'), x, f_y, spec=xo_kind)
+                        pole.brackets[-1].offset = (0, f_h)
+                    pole.brackets[-1].spec = XO_SPEC
+                    if not throat:
+                        offsets = dict(pole.wire_offsets or {})
+                        offsets['CW'], offsets['CW_XO'] = (round(own_x, 6), None), True
+                        pole.wire_offsets = offsets
                     continue
                 # A: 장력장치 + 지선 (기둥 쪽, 무효선이 오는 방향으로)
                 b_pos = poles[-2][0].pos if len(poles) >= 2 else plan['D']
@@ -215,6 +247,34 @@ def attach_anchors(runner):
                     pole.equipments.append(EquipmentDATA(name=name(g), index=g, offset=(ax, 0), rotation=guy,
                                                          type='지선설비', role=ComponentRole.GUY, spec=XO_SPEC))
     return notes
+
+
+def _in_throat(runner, track, pos):
+    """그 측점에서 다른 선로가 station.same_track_gap 안에 붙어 지지점을 같이 쓰는지 (분기기 목 — 두 번째 브래킷 편위)"""
+    gap = runner.dataprocessor.get_station_settings().get('same_track_gap', 2.5)
+    x = _x_of(runner, track, pos)
+    for other, poles in (runner.poledata or {}).items():
+        if other == track or not any(p.pos == pos and getattr(p, 'support', 'mast') == 'beam' for p in poles):
+            continue
+        try:
+            if abs(_x_of(runner, other, pos) - x) < gap:
+                return True
+        except Exception:  # noqa: BLE001 - 좌표가 없는 선로
+            continue
+    return False
+
+
+def _adder(runner):
+    """에어조인트 브래킷·금구 만들기 (core/airjoint/aj_bracket_adder.py 와 같은 금구)"""
+    from core.airjoint.aj_bracket_adder import AirjointBracketAdder
+    from core.airjoint.aj_data_context import AirjointDataContext
+    dp = runner.dataprocessor
+    cw_fit, mw_fits, steady = dp.get_fittings()
+    ctx = AirjointDataContext(contact_wire_fitting=cw_fit, messenger_wire_fittings=mw_fits, steady_arm_fitting=steady,
+                              mast_type=None, mast_name='', aj_bracket_values={}, f_bracket_valuse={}, feeder_idx=None,
+                              feeder_name='', spreader_name='', spreader_idx=None,
+                              f_bracket_height=float(dp.get_airjoint_f_bracket_height() or 0.0))
+    return AirjointBracketAdder(ctx, dp, runner.idxlib)
 
 
 def _set_xo(pole, key, x, lift, role, direction):

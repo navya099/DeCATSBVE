@@ -236,10 +236,7 @@ class DatasetGetter:
         # 이 경간 수만큼 모선을 따라 연장해 마지막 전주(A)에 인류. C(편위 0)·B(무효선, 에어조인트 F형 편위·높이)·A(장력장치·지선).
         # 0 이면 인류 없이 건넘선 레일 끝에서 끝냄
         'crossover': {'max_length': 400.0, 'match_tolerance': 0.6, 'join_distance': 100.0,
-                      'insulator': 677, 'fitting': None, 'anchor_spans': 3,
-                      # second_bracket_y: 인류 구간(C·B) 두 번째 브래킷과 건넘선 전차선을 올리는 높이 (m) — 같은 높이면
-                      # 첫 브래킷과 겹쳐 하나로 보인다. 원도 건넘선 가고 1,130 − 본선 960 = 0.17
-                      'second_bracket_y': 0.17},
+                      'insulator': 677, 'fitting': None, 'anchor_spans': 3},
         # 정거장 자동 판정: 조건이 안 되는 전주가 이 개수 이하로 끼어 있으면 앞뒤를 한 정거장으로
         'auto_merge_gap': 1,
         # 정거장 단면에 넣는 선로: 본선에서 이웃 선로 간격이 이 거리(m) 이하로 이어지는 선로만
@@ -314,9 +311,6 @@ class DatasetGetter:
         if not 0 <= spans <= 5:
             raise ValueError(f"station.crossover.anchor_spans 는 0~5 여야 합니다: {spans}")
         value['crossover']['anchor_spans'] = spans
-        value['crossover']['second_bracket_y'] = float(value['crossover'].get('second_bracket_y', 0.17))
-        if not 0 <= value['crossover']['second_bracket_y'] <= 1.0:
-            raise ValueError('station.crossover.second_bracket_y 는 0~1m 여야 합니다.')
         feeder = value['feeder']
         frame = feeder['frame']
         if not isinstance(frame, dict):        # 인덱스 하나면 모든 빔 형식에 같은 전주대용물

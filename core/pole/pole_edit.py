@@ -321,6 +321,7 @@ def regenerate(runner, pole, alignment):
     kind = kind_of_pole(runner, pole) if section is not None else None
     pole.brackets, pole.mast, pole.equipments = [], None, []
     pole.twin = None
+    pole.__dict__.pop('xo_saved_brackets', None)     # 건넘선 인류가 바꾼 브래킷 기록 (새로 만들었으니 버림)
     if getattr(pole, 'support', 'mast') == 'wire':     # 전선 지지점만 (건넘선 끝점 등 — 오브젝트 없음)
         return
     if getattr(pole, 'support', 'mast') == 'bracket':  # 다른 선로 전주(기둥)에 단 두 번째 브래킷 — 브래킷·금구만

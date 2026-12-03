@@ -832,20 +832,24 @@ def test_crossover_anchor(cfg_xo):
         assert roles == ['C', 'B', 'A']
         assert [(p - a['D']) * a['dir'] > 0 for p, _ in a['poles']] == [True] * 3      # 분기기 앞쪽으로
         c, b, anchor = (by_pos[p] for p, _ in a['poles'])
-        dy = runner.dataprocessor.get_station_settings()['crossover']['second_bracket_y']
-        assert dy == pytest.approx(0.17)                     # 원도 건넘선 가고 1,130 − 960
-        assert c.wire_offsets[key][:2] == (0.0, pytest.approx(dy))
-        assert abs(b.wire_offsets[key][0]) == pytest.approx(f['x'])
-        assert b.wire_offsets[key][1] == pytest.approx(f['y'] + dy)
-        # 두 번째 브래킷은 dy 만큼 올려 단다 (같은 높이면 첫 브래킷과 겹쳐 하나로 보임 — 서해선 34395m)
-        assert all(x.offset == (0, pytest.approx(dy)) for p in (c, b) for x in p.brackets if x.spec == XO_SPEC)
-        assert [x.spec for x in c.brackets].count(XO_SPEC) == 1 and [x.spec for x in b.brackets].count(XO_SPEC) == 1
+        # 에어조인트 규칙 (사용자 결정): C = 3호주처럼 모선·건넘선 ±AJ형_중간, B = 2·4호주처럼 모선 AJ형·건넘선 F형
+        mid = runner.dataprocessor.get_airjoint_offset('AJ형_중간1')
+        start = runner.dataprocessor.get_airjoint_offset('AJ형_시점')
+        f_h = runner.dataprocessor.get_airjoint_f_bracket_height() or 0
+        assert abs(c.wire_offsets[key][0]) == pytest.approx(mid['x']) and c.wire_offsets[key][1] == 0.0
+        assert c.wire_offsets['CW'][0] == pytest.approx(-c.wire_offsets[key][0])        # 모선은 반대쪽
+        assert abs(b.wire_offsets[key][0]) == pytest.approx(f['x']) and b.wire_offsets[key][1] == pytest.approx(f['y'])
+        assert b.wire_offsets['CW'][0] == pytest.approx(start['x'] * (1 if b.wire_offsets[key][0] > 0 else -1))
+        assert [x.role for x in c.brackets] == [ComponentRole.BRACKET_AJ] * 2
+        assert [x.role for x in b.brackets] == [ComponentRole.BRACKET_AJ, ComponentRole.BRACKET_F]
+        assert b.brackets[1].offset == (0, f_h) and c.brackets[1].offset == (0, mid.get('y', 0))
+        assert all(x.fittings for x in c.brackets + b.brackets)                       # 에어조인트 금구
         kinds = sorted(e.role for e in anchor.equipments if e.spec == XO_SPEC)
         assert kinds == sorted([ComponentRole.TENSION, ComponentRole.GUY])
         assert key in by_pos[a['D']].wire_offsets
         labels = [w.label for s in runner.wire_data[a['parent']] if (s.pos - a['D']) * a['dir'] >= 0
                   and abs(s.pos - a['D']) <= 200 for w in s.wires if '건넘선' in (w.label or '')]
-        assert '건넘선 무효전차선' in labels and '건넘선 무효조가선' in labels   # D→C 는 두 번째 브래킷 높이로 오름
+        assert '건넘선 무효전차선' in labels and '건넘선 전차선' in labels
     # 인류하는 끝의 건넘선 레일 끝점(분기주축 바깥)은 없음 — 분기주축과 같은 측점이면 그 지지점이 이음점
     rail6 = runner.poledata['rail6']
     assert [p.pos for p in rail6] == [700, 738, 775] and rail6[1].beam_mount == 'crossover'
@@ -857,3 +861,7 @@ def test_crossover_anchor(cfg_xo):
         rebuild(runner)
     assert not any(x.spec == XO_SPEC for ps in runner.poledata.values() for p in ps for x in p.brackets + p.equipments)
     assert not any(k.startswith('XO') for ps in runner.poledata.values() for p in ps for k in (p.wire_offsets or {}))
+    # C·B 모선 전주는 원래 브래킷(AJ형 아님)과 편위로 되돌아감
+    assert not any('CW_XO' in (p.wire_offsets or {}) for ps in runner.poledata.values() for p in ps)
+    assert not any(x.role == ComponentRole.BRACKET_AJ for p in runner.poledata['main'] for x in p.brackets
+                   if 1000 <= p.pos <= 1200)
