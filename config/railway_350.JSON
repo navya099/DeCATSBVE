@@ -153,6 +153,14 @@
           "R": null
         }
       }
+    },
+    "cantilever": {
+      "mast_to_fitting": 0.2,
+      "bracket_height": 4.97,
+      "fitting_rise": 0.11,
+      "spacing": 1.8,
+      "band_spacing": 1.91,
+      "arm_height": 0.6
     }
   },
   "feeder": {

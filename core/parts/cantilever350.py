@@ -1,0 +1,89 @@
+"""350급 고속철도 가동브래킷 기하 계산 (코어, GUI 없이 동작)
+
+test 저장소 `스크립트/철도/고속철도가동브래킷피팅계산도구.py` 를 옮긴 것 (단위 m). 고속철도 가동브래킷은 편위·가고·
+전주 위치마다 경사·상부·수평파이프를 절단 가공하므로, 전주마다 이 식으로 고리(피팅)·파이프 끝점·길이를 구한다.
+BVE 출력은 구조물별 대표 메시를 그대로 쓰고 (파라메트릭 메시는 만들지 않음, docs/port_assembly.md 3절),
+이 계산은 고리 좌표(평행틀·밴드가 따를 자리)·물량(파이프 길이)·도면에 쓴다.
+
+좌표: x = 궤도중심 기준 (전주 쪽 −), y = 레일면 기준 높이.
+    전주면 x = −g (건식게이지 g = 전주면 ~ 궤도중심)
+    하부 피팅(hinge_lower) = (−g + 전주면~피팅, 브래킷높이 + f)
+    상부 피팅(hinge_upper) = 하부 피팅 + (0, 브래킷 간격 h)
+    전차선 = (편위, 전차선높이), 조가선 = (편위, 전차선높이 + 가고)
+상수(전주면~피팅 0.2, 브래킷높이 4.97, f 0.11, h 1.8, 밴드간격 1.91, 수평파이프 0.6)는 데이터셋 bracket.cantilever.
+"""
+import math
+from dataclasses import dataclass
+
+PIPE_GAP = 0.05          # 경사파이프 끝 ~ 상부파이프 끝, 보조파이프 이격 (스크립트 50mm)
+ARM_GAP = 0.055          # 경사파이프 축 ~ 수평파이프 시작 (55mm)
+SLOPE_LIFT = 0.07        # 경사파이프 끝이 조가선보다 높은 양 (스크립트 vertical = e + f − 110 + 70)
+SLOPE_DROP = 0.11        # 경사파이프 축 오프셋 (110mm)
+ARM_END = {'I': -0.5, 'O': 1.375}   # 수평파이프 끝 = 편위 + (I: −600+100, O: 1200+100+75)
+RIGID_BACK = 0.4         # 보조파이프 시작 = 경사파이프 끝에서 400mm 뒤
+RIGID_ARM = 0.5          # 보조파이프 끝 = 수평파이프 끝에서 500mm 안
+
+
+@dataclass
+class Cantilever:
+    hinge_lower: tuple
+    hinge_upper: tuple
+    slope: tuple            # 경사파이프 (시작, 끝)
+    top: tuple              # 상부파이프
+    arm: tuple              # 수평파이프
+    rigid: tuple            # 보조파이프
+    strut: tuple            # 사각파이프
+    theta: float            # 경사파이프 각도 (rad)
+    cw: tuple
+    mw: tuple
+
+    def lengths(self):
+        """{파이프: 길이(m)} — 물량용"""
+        return {name: math.dist(*getattr(self, name)) for name in ('slope', 'top', 'arm', 'rigid', 'strut')}
+
+
+def _at(p, length, angle):
+    return p[0] + length * math.cos(angle), p[1] + length * math.sin(angle)
+
+
+def _strut(slope, top, theta):
+    """사각파이프: 경사파이프 중점에서 법선 방향, 상부파이프를 0.05 내린 선과 만나는 점 ~ 중점 + 0.05"""
+    (sx0, sy0), (sx1, sy1) = slope
+    (tx0, ty0), (tx1, ty1) = top
+    xm, ym = (sx0 + sx1) / 2, (sy0 + sy1) / 2
+    a1, b1 = math.cos(theta + math.pi / 2), math.sin(theta + math.pi / 2)
+    vx, vy = tx1 - tx0, ty1 - ty0
+    n = math.hypot(vx, vy)
+    nx, ny = -vy / n, vx / n
+    ox, oy = tx0 - PIPE_GAP * nx, ty0 - PIPE_GAP * ny
+    t = ((ox - xm) * vy - (oy - ym) * vx) / (a1 * vy - b1 * vx)
+    return (xm + t * a1, ym + t * b1), _at((xm, ym), PIPE_GAP, theta + math.pi / 2)
+
+
+def solve(gauge, stagger, cw_height, system_height, bracket_type, settings):
+    """전주 하나의 가동브래킷 기하. gauge = 전주면 ~ 궤도중심 (m, 양수), stagger = 편위 (전주 쪽 −),
+    bracket_type 'I' / 'O', settings = DatasetGetter.get_cantilever_settings()"""
+    f = settings['fitting_rise']
+    mast_gap = settings['mast_to_fitting']
+    vertical = system_height + f - SLOPE_DROP + SLOPE_LIFT
+    horizontal = gauge - mast_gap + stagger
+    slope_l = math.sqrt(horizontal ** 2 + vertical ** 2 - SLOPE_DROP ** 2)
+    theta = math.atan(vertical / horizontal) + math.atan(SLOPE_DROP / slope_l)
+
+    lower = (-gauge + mast_gap, settings['bracket_height'] + f)
+    upper = (lower[0], lower[1] + settings['spacing'])
+    slope_end = _at(lower, slope_l, theta)
+    top_end = _at(slope_end, PIPE_GAP, theta + math.pi / 2)
+
+    arm_y = cw_height + settings['arm_height']
+    d = (arm_y - lower[1] - ARM_GAP * math.sin(theta - math.pi / 2)) / math.sin(theta)
+    arm_start = _at(_at(lower, d, theta), ARM_GAP, theta - math.pi / 2)
+    arm_end = (stagger + ARM_END[bracket_type], arm_start[1])
+
+    rigid_start = _at(_at(slope_end, RIGID_BACK, theta + math.pi), PIPE_GAP, theta - math.pi / 2)
+    rigid_end = (arm_end[0] - RIGID_ARM, arm_end[1] + PIPE_GAP)
+
+    slope, top = (lower, slope_end), (upper, top_end)
+    return Cantilever(hinge_lower=lower, hinge_upper=upper, slope=slope, top=top, arm=(arm_start, arm_end),
+                      rigid=(rigid_start, rigid_end), strut=_strut(slope, top, theta), theta=theta,
+                      cw=(stagger, cw_height), mw=(stagger, cw_height + system_height))

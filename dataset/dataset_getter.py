@@ -414,6 +414,19 @@ class DatasetGetter:
         table = {**self.FOUNDATION_LEVEL_DEFAULTS, **((self.dataset.get('mast') or {}).get('foundation_level') or {})}
         return float(table[current_structure])
 
+    # 350급 고속철도 가동브래킷 기하 (core/parts/cantilever350.py, 단위 m): 전주면~브래킷 피팅, 브래킷(하부 고정금구) 높이,
+    # 고정금구~피팅 높이차 f, 상·하부 피팅 간격 h, 밴드 간격, 전차선~수평파이프 높이
+    CANTILEVER_DEFAULTS = {'mast_to_fitting': 0.2, 'bracket_height': 4.97, 'fitting_rise': 0.11, 'spacing': 1.8,
+                           'band_spacing': 1.91, 'arm_height': 0.6}
+
+    def get_cantilever_settings(self):
+        """350급 가동브래킷 계산 상수 (데이터셋 bracket.cantilever, 없는 키는 기본값 — 구버전 데이터셋 호환)"""
+        value = {**self.CANTILEVER_DEFAULTS, **((self.dataset.get('bracket') or {}).get('cantilever') or {})}
+        for key, v in value.items():
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+                raise ValueError(f'bracket.cantilever.{key} 는 0 이상의 숫자여야 합니다 ({v!r})')
+        return {k: float(v) for k, v in value.items()}
+
     def get_mast_band_index(self, band_type, size):
         """전주 밴드 인덱스"""
         return self.dataset['mast']['band']['index'][band_type][size]
