@@ -86,7 +86,7 @@ def _at_top(c):
 
 
 def test_face_gauge_from_mast_catalog():
-    """전주면 g = 데이터셋 게이지 − 기둥 face (H형강 H/2: 208 → 0.104, 250 → 0.125, 터널 하수강 0.05)"""
+    """전주면 g = 데이터셋 게이지 − 기둥 face (H형강 H/2: 208 → 0.104, 250 → 0.125, 터널 하수강 웨브 0.15 — KRS PW 1806 부도 10)"""
     import json
     import os
     from core.parts.cantilever350 import face_gauge, solve_for
@@ -94,7 +94,7 @@ def test_face_gauge_from_mast_catalog():
     catalog = load_catalog()
     assert face_gauge(3.267, catalog.get('H형주-208X202')) == pytest.approx(3.163)
     assert face_gauge(-3.5156, catalog.get('H형주-250X255')) == pytest.approx(3.3906)
-    assert face_gauge(2.295, catalog.get('고속철도용터널하수강')) == pytest.approx(2.245)
+    assert face_gauge(2.295, catalog.get('고속철도용터널하수강')) == pytest.approx(2.145)
     assert face_gauge(3.267, None) is None
 
     class Lib:
@@ -107,8 +107,8 @@ def test_face_gauge_from_mast_catalog():
         ds = DatasetGetter(json.load(f))
     earth = solve_for(ds, Lib(), catalog, '토공', 619, -0.2, 'I')      # X1 2.963 → m 0.11
     assert earth.hinge_lower == pytest.approx((-2.963, 5.19)) and earth.hinge_upper == pytest.approx((-2.963, 6.99))
-    tunnel = solve_for(ds, Lib(), catalog, '터널', 798, -0.2, 'I')     # 하수강에 바로 (X1 2.245 → m 0), 인장형
-    assert tunnel.hinge_lower == pytest.approx((-2.245, 5.08)) and tunnel.arm is None
+    tunnel = solve_for(ds, Lib(), catalog, '터널', 798, -0.2, 'I')     # 하수강에 바로 (X1 2.145 → m 0), 인장형
+    assert tunnel.hinge_lower == pytest.approx((-2.145, 5.08)) and tunnel.arm is None
 
 
 def test_tension_rigid_suspension_is_vertical():
