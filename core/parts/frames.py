@@ -10,6 +10,8 @@
     평행틀 y    = 브래킷 hinge_upper 높이 − 귀 높이   (밴드처럼 브래킷을 따름 — EquipmentDATA.attach='hinge_upper')
 
 카탈로그에 없는 평행틀(터널 G2.1 등)·평행틀이 없는 전주는 예전 상수와 지금 위치 그대로.
+브래킷 상·하부 고리 간격이 평행틀 귀 간격과 다르면(150급 레거시 OpG 1.0m·1.2m ↔ 일반철도용 평행틀 1.2m·1.4m) 평행틀을
+옮기지 않는다 — 어느 메시가 맞는지 도면 확인 전 (docs/decisions.md 보류). 어긋남은 frame_misfits 가 보고.
 """
 from core.parts.assemble import _clean, _name, component_port, placed_port
 
@@ -61,6 +63,15 @@ def frame_ear(pole, idxlib, catalog):
     return None
 
 
+def same_spacing(spec, bracket, idxlib, catalog):
+    """브래킷 상·하부 고리 간격 = 평행틀 상·하부 귀 간격인지 (한쪽이라도 포트가 없으면 True — 지금처럼 상부를 따름)"""
+    upper = component_port(bracket, idxlib, 'hinge_upper', catalog)
+    lower = component_port(bracket, idxlib, 'hinge_lower', catalog)
+    if upper is None or lower is None or not spec.has(EAR_LOWER):
+        return True
+    return abs((upper[1] - lower[1]) - (spec.port(EAR)[1] - spec.port(EAR_LOWER)[1])) < 1e-6
+
+
 def follow_frames(pole, idxlib, catalog):
     """브래킷을 따르는 평행틀(attach)의 높이를 기준 브래킷 hinge_upper 에 맞춘다. 반환: 바꾼 수"""
     from core.parts.bands import reference_bracket
@@ -72,7 +83,7 @@ def follow_frames(pole, idxlib, catalog):
         spec = frame_spec(frame, idxlib, catalog)
         bracket = bracket or reference_bracket(pole, idxlib, catalog)
         port = component_port(bracket, idxlib, 'hinge_upper', catalog) if bracket is not None else None
-        if spec is None or port is None:
+        if spec is None or port is None or not same_spacing(spec, bracket, idxlib, catalog):
             continue
         y = _clean(port[1] - spec.port(EAR)[1])
         if y != frame.offset[1]:

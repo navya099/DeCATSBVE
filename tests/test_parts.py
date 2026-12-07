@@ -656,3 +656,26 @@ def test_stage4_dataset_keys_removed():
     data = _dataset(250)
     data.dataset['station']['hanger_y'] = {'트러스라멘빔': 5.0}
     assert data.get_station_settings()['hanger_y'] == {'트러스라멘빔': 5.0}
+
+
+def test_legacy_opg_brackets_in_catalog():
+    """150급 레거시 OpG 브래킷: 고리 = 데이터셋 밴드 표(토공 6.1/5.1, 교량 6.1/4.9), x = −(G − 0.234) (P10 밴드 귀 → 지금 위치).
+    평행틀 귀 간격(1.2·1.4m)과 고리 간격(1.0·1.2m)이 달라 평행틀은 옮기지 않는다 (도면 확인 전 보류)"""
+    from types import SimpleNamespace
+
+    from core.bracket.bracket_data import BracketDATA
+    from core.equipment.equipment_data import EquipmentDATA
+    from core.parts.frames import follow_frames, frame_misfits
+    catalog = load_catalog()
+    table = _dataset(150).dataset['mast']['band']['yoffset']['가동브래킷용']
+    for name, structure, gc in (('G3.0_I_곡선용', '토공', 2.766), ('G3.0_O_곡선용', '토공', 2.766),
+                                ('I-G3.5-곡선용', '교량', 3.266), ('O-G3.5-곡선용', '교량', 3.266)):
+        spec = catalog.get(name)
+        assert spec.port('hinge_upper') == (-gc, table[structure]['상부'], 0.0)
+        assert spec.port('hinge_lower') == (-gc, table[structure]['하부'], 0.0)
+    lib = _Lib({630: 'G3.0_O_곡선용', 531: '일반철도용_평행틀-G3.0-1M'})
+    frame = EquipmentDATA(name='일반철도용_평행틀-G3.0-1M', index=531, offset=(-3.0, 0), type='평행틀', attach='hinge_upper')
+    pole = SimpleNamespace(brackets=[BracketDATA(bracket_type='O', index=630, offset=(0, 0), rotation=0)], equipments=[frame], mast=None)
+    assert follow_frames(pole, lib, catalog) == 0 and frame.offset == (-3.0, 0)
+    (misfit,) = frame_misfits(pole, lib, catalog, 0.02)
+    assert misfit[2] == 'hinge_upper' and misfit[4] == pytest.approx(-0.2)
