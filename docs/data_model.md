@@ -40,7 +40,7 @@
 | 이웃 값 | `next_pos`, `span`, `next_gauge`, `next_structure`, `next_z`, `next_base_type`, `next_side` | **속성** — `PoleUpdator` 가 이은 다음 전주(`next_pole`)에서 바로 계산. 잇지 않은 전주(레일 단절 직전·마지막)는 생성 때 값 |
 | 구성품 | `mast`(기둥·기초·밴드), `brackets`(브래킷·피팅), `equipments`, `twin`(복주 두 번째 전주) | 자동 배치가 만들고, 전주 상세 편집기로 고친다 |
 | 지지 방식 | `support`: `'mast'`(기둥) / `'beam'`(정거장 빔에 하수강·브래킷) / `'bracket'`(다른 선로 기둥에 단 두 번째 브래킷) / `'wire'`(오브젝트 없는 전선 지지점 — 본선이 보이지 않는 기준선인 구간의 본선 전주는 측점 기준만, 전선도 없음) | 정거장 편집(`core/station/station_edit.py`)이 바꾼다. `regenerate` 가 방식에 맞게 구성품을 만든다 |
-| 급전선·보호선 위치 | `wire_offsets`: `{'AF': (x, y), 'FPW': (x, y)}` 선로 중심 기준. 없으면 데이터셋 `wire.offset` × 방향 | 정거장 빔 지지점(`set_station_feeder`)이 넣는다 |
+| 급전선·보호선 위치 | `wire_offsets`: `{'AF': (x, y), 'FPW': (x, y)}` 선로 중심 기준. 없으면 AF 는 급전선설비 `af` 포트, FPW 는 하부 밴드 `fpw` 포트(타입 A, 이은 경간), 그것도 없으면 데이터셋 `wire.offset` × 방향 | 정거장 빔 지지점(`set_station_feeder`)이 넣는다 |
 | 홈겸용주 | `PoleDATA.on_platform`, `StationColumn.on_platform` — 승강장 위 (기초 없음) | rebuild 의 `mark_platform_masts`, `compose_portal(platforms)` |
 | 밴드가 따르는 브래킷 고리 | `MastAccessory.attach`·`EquipmentDATA.attach` = `'hinge_upper'`/`'hinge_lower'` (자동 생성 가동브래킷용 밴드), 평행틀 `EquipmentDATA.attach='hinge_upper'` (높이가 브래킷 고리를 따름, `core/parts/frames.py`), `''` = 위치 고정 (사용자가 고친 밴드·표와 다른 구버전 밴드) | rebuild 의 `follow_brackets` (`core/parts/bands.py`)가 브래킷 고리 높이로 맞춘다 |
 | 사용자가 정한 브래킷 위치 | `BracketDATA.fixed` — 전주 편집기에서 offset 을 고치면 True. False 면 rebuild 가 곡선당김금구(y)·밴드(x)에 맞춰 옮긴다 | `core/parts/brackets.py` |
