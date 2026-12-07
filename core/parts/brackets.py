@@ -8,6 +8,9 @@
     브래킷 x   = 밴드 ear − 브래킷 고리 x      (기둥에서 — 기둥·고리 사이 거리는 밴드가 정함, 밴드가 있는 전주만)
                  평행틀이 있는 전주는 평행틀 귀 (core/parts/frames.py)
     편위는 클램프를 지지관을 따라 밀어 맞춘다 (150·250급) → 훅이 지지관 선분 안이면 맞물림, 밖이면 "편위 조정 범위 초과"
+조가선 지지금구: 'pipe' 포트(조가선 아래 0.1)가 브래킷 상부 파이프(구간 포트 'messenger', 수평관 = 상부 고리 높이)에 걸린다.
+    점검만 한다 — 브래킷 높이는 곡선당김금구(전차선)가, 지지금구 높이는 조가선(전차선 + 가고)이 정하므로
+    높이가 어긋나면 가고·브래킷 불일치, 파이프 끝 밖이면 조가선 편위가 파이프 범위를 넘음.
 
 옮기지 않는 브래킷: 사용자가 위치를 정한 것(BracketDATA.fixed), 카탈로그에 포트가 없는 것(지금 위치 그대로),
 복주 두 번째 전주 브래킷(on_twin — 밴드가 없음). 밴드 높이는 그 다음 core/parts/bands.follow_pole 이 브래킷 고리에 맞춘다.
@@ -16,6 +19,7 @@ from core.parts.assemble import _clean, _name, component_port
 
 HOOK = 'clamp'
 TUBE = 'steady_arm'
+PIPE = 'messenger'      # 브래킷 상부 파이프 (구간 포트) — 조가선 지지금구 'pipe' 포트가 걸림
 
 
 def _mirror(rotation):
@@ -31,10 +35,11 @@ def steady_arm(bracket):
     return None
 
 
-def tube(bracket, idxlib, catalog):
-    """브래킷 지지관의 레일 좌표 (x 작은 쪽, x 큰 쪽, y). 카탈로그에 없으면 None"""
+def tube(bracket, idxlib, catalog, segment=TUBE):
+    """브래킷 구간 포트(기본: 곡선당김금구 지지관, PIPE: 조가선 지지금구 상부 파이프)의 레일 좌표 (x 작은 쪽, x 큰 쪽, y).
+    카탈로그에 없으면 None"""
     spec = catalog.get(_name(idxlib, getattr(bracket, 'index', None)))
-    seg = spec.segment(TUBE) if spec is not None else None
+    seg = spec.segment(segment) if spec is not None else None
     offset = getattr(bracket, 'offset', None)
     if seg is None or not isinstance(offset, (tuple, list)):
         return None
@@ -110,6 +115,39 @@ def arm_misfits(pole, idxlib, catalog, tolerance):
             out.append((getattr(bracket, 'bracket_name', '') or str(bracket.index),
                         str(getattr(steady_arm(bracket), 'label', '')), dx, dy))
     return out
+
+
+def messenger_fittings(bracket):
+    """브래킷의 조가선 지지금구들 (역할 FIT_MW)"""
+    from enums.component_role import ComponentRole
+    return [f for f in getattr(bracket, 'fittings', None) or [] if getattr(f, 'role', '') == ComponentRole.FIT_MW]
+
+
+def messenger_misfits(pole, idxlib, catalog, tolerance):
+    """조가선 지지금구가 브래킷 상부 파이프에 걸리지 않는 것 [(브래킷 이름, 금구 이름, 벗어난 x, 높이 차)]"""
+    out = []
+    for bracket in getattr(pole, 'brackets', None) or []:
+        line = tube(bracket, idxlib, catalog, PIPE)
+        if line is None:
+            continue
+        lo, hi, y = line
+        for fitting in messenger_fittings(bracket):
+            point = component_port(fitting, idxlib, 'pipe', catalog)
+            if point is None:
+                continue
+            dx = point[0] - lo if point[0] < lo else point[0] - hi if point[0] > hi else 0.0
+            dy = point[1] - y
+            if round(abs(dx), 6) > tolerance or round(abs(dy), 6) > tolerance:
+                out.append((getattr(bracket, 'bracket_name', '') or str(bracket.index),
+                            str(getattr(fitting, 'label', '')), dx, dy))
+    return out
+
+
+def describe_messenger(item):
+    bracket, fitting, dx, dy = item
+    if abs(dx) > abs(dy):
+        return f'{fitting} 가 {bracket} 상부 파이프 끝에서 {abs(dx):.3f}m 벗어남 (조가선 편위가 파이프 범위 초과)'
+    return f'{fitting} 가 {bracket} 상부 파이프와 높이 {dy:+.3f}m 어긋남 (가고·브래킷 높이 불일치)'
 
 
 def describe_arm(item):

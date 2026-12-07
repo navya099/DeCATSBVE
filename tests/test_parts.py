@@ -422,3 +422,26 @@ def test_brackets_must_hang_within_hanger():
     pole.mast.offset = (-2.1, 0.4)                                # 하수강이 올라가 하부 고리 5.1 이 아래끝 5.293 밖
     (found,) = hanger_violations(pole, lib, catalog)
     assert found[1] == 'hinge_lower' and abs(found[3] - 5.293) < 1e-9
+
+
+def test_messenger_fitting_rests_on_upper_pipe():
+    """조가선 지지금구 'pipe'(조가선 아래 0.1)가 브래킷 상부 파이프(구간 포트, 6.3)에 걸려야 한다 — 점검만.
+    가고가 다르면 높이 어긋남, 편위가 파이프 끝을 넘으면 범위 초과"""
+    from core.bracket.fitting_data import FittingDATA
+    from core.parts.brackets import messenger_misfits
+    from enums.component_role import ComponentRole
+    entries = {**_HUNG_ENTRIES,
+               'M': {'kind': 'messenger_fitting', 'ports': {'wire': [0, 0, 0], 'pipe': [0, -0.1, 0]}}}
+    entries['B'] = {**entries['B'], 'segments': {**entries['B']['segments'],
+                                                 'messenger': [[-2.766, 6.3, 0], [0.254, 6.3, 0]]}}
+    catalog, lib = PartCatalog(entries), _Lib({1: 'B', 2: 'A', 3: 'M'})
+    pole, bracket, _ = _hung(-0.2)
+    mw = FittingDATA(index=3, label='M', offset=(-0.2, 6.4), rotation=0, role=ComponentRole.FIT_MW)
+    bracket.fittings.append(mw)
+    assert messenger_misfits(pole, lib, catalog, 0.02) == []
+    mw.offset = (-0.2, 6.5)                                             # 가고 1.3 → 파이프 위 0.1 에 뜸
+    ((_, _, dx, dy),) = messenger_misfits(pole, lib, catalog, 0.02)
+    assert dx == 0 and abs(dy - 0.1) < 1e-9
+    mw.offset = (0.3, 6.4)                                              # 파이프 끝 0.254 를 넘는 편위
+    ((_, _, dx, dy),) = messenger_misfits(pole, lib, catalog, 0.02)
+    assert abs(dx - 0.046) < 1e-9
