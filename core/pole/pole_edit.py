@@ -198,8 +198,10 @@ def set_component(runner, pole, key, name=None, index=None, offset=None, rotatio
         new_name, new_index = resolve(runner.idxlib, name, index)
     new_offset = None if offset is None else (float(offset[0]), float(offset[1]))
     new_rotation = None if rotation is None else float(rotation)
-    saved = {k: getattr(obj, k) for k in ('index', 'name', 'bracket_name', 'label', 'offset', 'rotation')
+    saved = {k: getattr(obj, k) for k in ('index', 'name', 'bracket_name', 'label', 'offset', 'rotation', 'attach')
              if hasattr(obj, k)}
+    from core.parts.bands import follow_pole, following_bands
+    band_saved = [(b, b.offset) for b in following_bands(pole)]
 
     if new_name is not None:
         obj.index = new_index
@@ -211,13 +213,21 @@ def set_component(runner, pole, key, name=None, index=None, offset=None, rotatio
             obj.name = new_name
     if new_offset is not None:
         obj.offset = new_offset
+        if getattr(obj, 'attach', ''):
+            obj.attach = ''                     # 사용자가 위치를 정한 밴드는 브래킷을 따르지 않음 (core/parts/bands.py)
     if new_rotation is not None:
         obj.rotation = new_rotation
     try:
-        _guard_mast_range(runner, pole, key)
+        if isinstance(obj, BracketDATA):        # 브래킷을 바꾸면 밴드가 따라감 → 그 결과로 기둥 범위 점검
+            follow_pole(pole, getattr(runner, 'idxlib', None))
+            _guard_mast_range(runner, pole, 'mast')
+        else:
+            _guard_mast_range(runner, pole, key)
     except ValueError:
         for k, v in saved.items():              # 시공 불가 → 바꾸기 전으로
             setattr(obj, k, v)
+        for band, offset in band_saved:
+            band.offset = offset
         raise
 
 

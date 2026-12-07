@@ -41,6 +41,7 @@ def normalize(runner):
             pole.flowstop = flowstop
             pole.section = SectionType.parse(pole.section)
             _repair_mast_offset(runner, pole)
+            _mark_legacy_bands(runner, pole)
     if not hasattr(runner, 'wire_overrides') or runner.wire_overrides is None:
         runner.wire_overrides = {}
     _normalize_alignments(runner)
@@ -84,6 +85,31 @@ def _normalize_alignments(runner):
             al.clear_cache()
             if getattr(runner, 'pitchlist_by_track', None) and al is runner.offset_line_with_25:
                 runner.pitchlist_by_track['sub'] = al.pitchlist
+
+
+def _mark_legacy_bands(runner, pole):
+    """구버전 .dat (MastAccessory.attach 없음): 가동브래킷용 상·하부 밴드가 데이터셋 표 높이 그대로면 자동 생성된 것이므로
+    브래킷을 따르게 표시한다 (core/parts/bands.py). 표와 다른 높이는 사용자가 고친 것으로 보고 고정 (attach='')"""
+    from core.mast.mast_accessory.accessory_builder import BRACKET_HINGE
+    from enums.component_role import ComponentRole
+    mast = getattr(pole, 'mast', None)
+    dp = getattr(runner, 'dataprocessor', None)
+    if mast is None or dp is None:
+        return
+    for band in mast.accessories or []:
+        if 'attach' in vars(band):
+            continue
+        band.attach = ''
+        hinge = BRACKET_HINGE.get(str(getattr(band, 'spec', '')))
+        offset = getattr(band, 'offset', None)
+        if hinge is None or getattr(band, 'role', '') != ComponentRole.BAND_BRACKET or not isinstance(offset, (tuple, list)):
+            continue
+        try:
+            table = dp.get_mast_band_offset(band_type='가동브래킷용', current_structure=pole.structure)[band.spec]
+        except (KeyError, TypeError, AttributeError):
+            continue
+        if table is not None and abs(float(offset[1]) - float(table)) < 1e-6:
+            band.attach = hinge
 
 
 def _repair_mast_offset(runner, pole):
@@ -152,7 +178,10 @@ def rebuild(runner):
     # 1-5) 정거장 기둥에 직접 단 브래킷의 가동브래킷용밴드 (기둥마다 한 벌)
     from core.station.column_bands import band_station_columns
     band_station_columns(runner)
-    # 1-6) 조립 점검: 기둥 범위(base~top)를 벗어난 밴드 등 시공 불가 배치 (core/parts/checks.py)
+    # 1-6) 가동브래킷용 밴드는 브래킷 고리를 따른다 (시공 순서: 브래킷 → 전차선 높이 → 밴드, core/parts/bands.py)
+    from core.parts.bands import follow_brackets
+    follow_brackets(runner)
+    # 1-7) 조립 점검: 기둥 범위(base~top)를 벗어난 밴드·브래킷 고리와 어긋난 밴드 (core/parts/checks.py)
     from core.parts.checks import check_assembly
     runner.assembly_errors = check_assembly(runner)
     for message in runner.assembly_errors[:20]:
