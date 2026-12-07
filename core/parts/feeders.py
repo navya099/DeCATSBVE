@@ -76,17 +76,21 @@ def describe_feeder(item):
             f'{gap:.3f}m 떨어짐 (맞물림 오차)')
 
 
-def fpw_port(pole, catalog=None):
-    """보호선 타입 A: 전주 가동브래킷용 하부 밴드의 fpw 포트 레일 좌표 (x, y) (기둥 뒤, 밴드 높이 — 밴드는 브래킷 하부 고리를
-    따르므로 보호선도 따라감). 하부 밴드가 없거나(평행틀 개소·터널·350급 → 타입 B, 데이터셋) 카탈로그에 없으면 None"""
+def fpw_port(pole, mount='A', catalog=None):
+    """보호선이 걸린 밴드의 fpw 포트 레일 좌표 (x, y) (기둥 뒤 0.239):
+    타입 B 독립 밴드(보호선용밴드 — 높이 = 데이터셋 보호선 높이)가 있으면 그것, 타입 A(mount 'A')면 가동브래킷용 하부
+    밴드 (밴드가 브래킷 하부 고리를 따르므로 보호선도 따라감). 없거나(터널·350급) 카탈로그에 없으면 None → 데이터셋"""
     from core.parts.catalog import load_catalog
     from enums.component_role import ComponentRole
     catalog = catalog or load_catalog()
     mast = getattr(pole, 'mast', None)
-    for band in (getattr(mast, 'accessories', None) or []) if mast is not None else []:
-        if getattr(band, 'role', '') != ComponentRole.BAND_BRACKET or not isinstance(band.offset, (tuple, list)):
-            continue
-        port = placed_port(catalog.get(getattr(band, 'name', '')), band.offset, getattr(band, 'rotation', 0.0), 'fpw')
-        if port is not None:
-            return float(_clean(port[0])), float(port[1])
+    bands = (getattr(mast, 'accessories', None) or []) if mast is not None else []
+    roles = (ComponentRole.BAND_FPW, ComponentRole.BAND_BRACKET) if mount == 'A' else (ComponentRole.BAND_FPW,)
+    for role in roles:
+        for band in bands:
+            if getattr(band, 'role', '') != role or not isinstance(band.offset, (tuple, list)):
+                continue
+            port = placed_port(catalog.get(getattr(band, 'name', '')), band.offset, getattr(band, 'rotation', 0.0), 'fpw')
+            if port is not None:
+                return float(_clean(port[0])), float(port[1])
     return None

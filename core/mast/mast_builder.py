@@ -51,6 +51,10 @@ class MASTBuilder:
             accessories += AccessoryBuilder.build(dataprocessor, idxlib, '완철용', size, pole.structure, rotation,
                                                pole.gauge)
 
+        # 보호선 타입 B 독립 밴드: 가동브래킷용 하부 밴드가 없는 구간 전주, 또는 데이터셋 wire.fpw_mount = 'B' (터널 제외)
+        if pole.structure != '터널' and (section is not None or dataprocessor.get_fpw_mount() == 'B'):
+            accessories += AccessoryBuilder.fpw_band(dataprocessor, idxlib, size, pole.structure, rotation, pole.gauge)
+
         base = MastBase(name=foundation_name, index=foundation_idx, offset=foundation_offset, rotation=rotation,
                         role=ComponentRole.FOUNDATION)
 
