@@ -417,7 +417,11 @@ class DatasetGetter:
     # 350급 고속철도 가동브래킷 기하 (core/parts/cantilever350.py, 단위 m): 전주면~브래킷 피팅, 고정금구~피팅 높이차 f,
     # 상·하부 피팅 간격 h, 밴드 간격, 전차선~수평파이프 높이. 하부 고정금구 높이는 전차선 높이에서 계산 (A04B01 m 규칙)
     CANTILEVER_DEFAULTS = {'mast_to_fitting': 0.2, 'fitting_rise': 0.11, 'spacing': 1.8,
-                           'band_spacing': 1.91, 'arm_height': 0.6}
+                           'band_spacing': 1.91, 'arm_height': 0.6,
+                           # 에어조인트·에어섹션 (A04B01 8-5·8-6, De-CAT350 교재 80쪽): 기준 전차선 ~ 조가선
+                           'f_messenger': 1.8, 'axis_messenger_high': 2.0, 'axis_messenger_low': 1.3,
+                           # 평행틀 간격 (A04C06 1m, A04C07 1.6m — 에어섹션 중앙주)
+                           'spreader': 1.0, 'spreader_axis': 1.6}
 
     CANTILEVER_FLAGS = {'i_arm': True}     # I 형 수평·보조파이프 (False: 곡선당김금구를 경사파이프에 — 터널 메시 형상)
 
