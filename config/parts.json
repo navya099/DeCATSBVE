@@ -1869,5 +1869,72 @@
     },
     "checked": true,
     "_note": "정거장 빔 위 급전선 지지물 (본선·상선 2선, 가운데에 하나). beam = 바닥 7.96, af_left/right = 좌우 현수점 (메시 클램프 x ±0.473~±0.727 의 가운데 ±0.6, y 8.83). 데이터셋 station.feeder.frame_base·af_height_double·af_spacing 대신 (3c)"
+  },
+  "스프링식자동장력조절장치": {
+    "kind": "tension",
+    "source": "mesh",
+    "origin": "mixed",
+    "ports": {
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "cw": [
+        0.0,
+        5.563936,
+        6.555
+      ],
+      "mw": [
+        0.0,
+        6.04784,
+        6.555
+      ]
+    },
+    "checked": true,
+    "_note": "장력장치 — 기둥 축 레일면(gauge, 0)에 두고 무효선 방향으로 회전(yaw). cw·mw = 전차선·조가선 인류 고리 중심 (메시 z 끝 6.555, 고리 y 5.545~5.583 / 6.029~6.067). utils/comom_util.initialrize_tenstion_device 기본값(길이 6.555, 높이 5.563936·6.04784) 대신 (3d)"
+  },
+  "인류장치_강관주용": {
+    "kind": "tension",
+    "source": "mesh",
+    "origin": "mixed",
+    "ports": {
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "cw": [
+        0.0,
+        5.638094,
+        4.0
+      ],
+      "mw": [
+        0.0,
+        6.237956,
+        4.0
+      ]
+    },
+    "checked": true,
+    "_note": "인류장치 (에어섹션 2구간 끝) — 장력장치와 같은 배치. cw·mw = 인류 고리 중심 (메시 고리 z 3.966~4.035, y 5.619~5.658 / 6.219~6.257). core/wire/as_wire_processor.SHORT_TENSION (길이 4, 5.638094·6.237956) 대신 (3d)"
+  },
+  "흐름방지장치_강관주용": {
+    "kind": "tension",
+    "source": "mesh",
+    "origin": "mixed",
+    "ports": {
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "wire": [
+        0.0,
+        5.7,
+        1.949
+      ]
+    },
+    "checked": true,
+    "_note": "흐름방지장치 — 기둥 축 레일면에 두고 흐름방지선 방향으로 회전. wire = 흐름방지선 고리 중심 (메시 z 끝 1.949 의 x-y 평면 고리, y 5.683~5.717). anticreeping_device_processor 하드코딩 5.7 대신 (3d). 흐름방지선은 지금처럼 기둥 축에서 시작 (z 길이는 쓰지 않음)"
   }
 }

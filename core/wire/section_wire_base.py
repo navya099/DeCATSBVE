@@ -5,6 +5,7 @@
 """
 from core.insulator.insulator_data import InsulatorData
 from core.wire.common_processor import CommonWireProcessor
+from core.parts.anchors import tension_geometry
 from utils.comom_util import initialrize_tenstion_device
 
 
@@ -62,15 +63,17 @@ class SectionWireProcessor:
         """장력장치에서 출발해 다음 전주 end_x 로 오르는 무효 조가선·전차선 (기점 측점이 앞당겨짐)"""
         scw, ecw, ssys, esys = h['heights']
         _, _, th1, th2, parallel_d, sta2 = initialrize_tenstion_device(
-            pole.pos, pole.gauge, pole.span, scw, ssys, h['f_y'])
+            pole.pos, pole.gauge, pole.span, scw, ssys, h['f_y'], **tension_geometry(pole))
         self._wire(wire, imw_index, pole, (parallel_d, th2), (end_x, ecw + esys), pitch_angle, '무효조가선',
                    station=sta2)
         self._wire(wire, icw_index, pole, (parallel_d, th1), (end_x, ecw + h['f_y']), pitch_angle, '무효전차선',
                    station=sta2)
 
     def _falling_to_tension(self, wire, pole, pitch_angle, cut, start_x, h, **tension):
-        """start_x 에서 다음 전주 장력장치(다음 전주 게이지)로 내려가는 무효 조가선·전차선"""
+        """start_x 에서 다음 전주 장력장치(다음 전주 게이지)로 내려가는 무효 조가선·전차선.
+        끝 높이는 다음 전주 장치 포트 (core/parts/anchors.py), 장치가 카탈로그에 없으면 tension(상수)"""
         scw, _, ssys, _ = h['heights']
+        tension = tension_geometry(pole.next_pole) or tension
         imw_index = self.datap.get_inactive_mw_span(pole.span - cut)
         icw_index = self.datap.get_inactive_cw_span(pole.span - cut)
         _, _, th1, th2, _, _ = initialrize_tenstion_device(pole.pos, pole.gauge, pole.span, scw, ssys, h['f_y'],

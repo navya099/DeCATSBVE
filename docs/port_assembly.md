@@ -17,6 +17,7 @@
 | 3b | 조가선 지지금구 `pipe` ↔ 브래킷 상부 파이프(구간 포트 `messenger`) 점검 (`core/parts/brackets.messenger_misfits`) | 완료 (CaKo250 + Tn, 지지금구 3종) |
 | 3b | 터널: Tn 브래킷 지지금구 면(`hanger_upper/lower`) = 터널하수강 플랜지 면(`face`), 하수강 bottom~top 범위 점검 (`core/parts/brackets.place_tunnel`·`tunnel_misfits`) | 완료 (Tn I·O·AJ·F 6종, 터널하수강) |
 | 3c | 급전선: 시점·종점 = 급전선설비 `af` 포트 (`wire.offset.AF` 대신), 정거장 전주대용물 바닥 `beam`·현수점 (`station.feeder.frame_base`·`af_height`·`af_spacing` 대신), 지정 AF 가 현수점에서 떨어지면 보고 (`core/parts/feeders.py`) | 완료 (폴리머애자·터널용·전주대용물 1선·2선, 강관빔용은 메시 없어 데이터셋) |
+| 3d | 인류 전선 끝: 무효 조가선·전차선 끝 높이·장치 길이 = 장력장치·인류장치 `cw`·`mw` 포트 (`initialrize_tenstion_device` 기본값 6.555·5.563936·6.04784, 에어섹션 `SHORT_TENSION` 4·5.638094·6.237956 대신), 흐름방지선 끝 = 흐름방지장치 `wire` 포트 (5.7 대신) (`core/parts/anchors.py`) — 전선이 걸리는 전주의 장치, 건넘선은 x 가 가까운 장치 | 완료 (스프링식자동장력조절장치·인류장치_강관주용·흐름방지장치_강관주용). 보호선·지선은 보류 (9.2절) |
 
 전주는 기초 접합부 하나로 선다 (사용자): 기초는 구조물별 RL 기준 높이(상단)부터 기초 깊이까지 정해지고, 기둥은 그 위에
 세운다.
@@ -375,7 +376,8 @@ H하수강 오브젝트 자체의 높이 기준(라이브러리 모델링), 터�
 | spreader (평행틀) | `axis`, `ear_upper_front/rear`, `ear_lower_front/rear` | 귀 z ±0.528 (1M)·±0.828 (1.6M) = 브래킷 측점 |
 | feeder (급전선현수조립체, 터널 급전선지지조립체) | `af`(급전선 클램프) | 폴리머애자 (1.363, 7.228381), 터널용 (0.231, 5.479) — 원점 = 기둥 축 레일면 / 선로 반대쪽 건식게이지 |
 | feeder_frame (전주대용물) | `beam`(바닥), `af` (1선용) / `af_left`·`af_right` (2선용) | 바닥 7.96 = 트러스빔 윗면, 현수점 8.76 / ±0.6·8.83. 클램프 고리가 커서 점검 반지름 `dims.ring` (0.068 / 0.127) |
-| tension (장력장치), guy (지선) | `axis`, `wire` | 인류 전선 끝점 |
+| tension (장력장치·인류장치·흐름방지장치) | `axis`, `cw`·`mw` (무효 전차선·조가선 고리) / `wire` (흐름방지선 고리) | 고리 z = 장치 길이 (장력 6.555, 인류 4.0). 회전(yaw)과 관계없이 높이·길이만 씀. 점검은 3차원 거리 |
+| guy (지선) | `axis`, `mast` | 전선과 맞물리는 곳이 없어 아직 포트 없음 |
 
 ## 6. 포트 추출 도구 (`tools/parts.py`, 2단계)
 
@@ -431,6 +433,7 @@ H하수강 오브젝트 자체의 높이 기준(라이브러리 모델링), 터�
 |---|---|
 | `mast.band.yoffset` (가동브래킷용 상·하부, 완철용) | `core/mast/mast_accessory/accessory_builder.py`, `core/station/column_bands.py` |
 | `station.hanger_y` | `core/station/station_processor.py` |
+| `initialrize_tenstion_device` 기본값·`SHORT_TENSION`·흐름방지 5.7 | `utils/comom_util.py`, `core/wire/as_wire_processor.py`, `anticreeping_device_processor.py` (3d 이후 카탈로그에 없는 장치만) |
 | `wire.offset.AF` (급전선 현수점) | `core/wire/feeder_offset.py` (3c 이후 카탈로그에 없는 설비만) |
 | `station.feeder.frame_base`·`af_height`·`af_height_double`·`af_spacing` | `core/station/station_edit.py` (3c 이후 카탈로그에 없는 전주대용물 — 강관빔용 등) |
 | `airjoint.bracket_height` (F형 브래킷 인상) | `core/bracket/section_bracket_builder.py` |
@@ -476,6 +479,17 @@ H하수강 오브젝트 자체의 높이 기준(라이브러리 모델링), 터�
 
 참고: 3c 이후 데이터셋 `wire.offset.AF`·`station.feeder.af_height`·`af_spacing` 은 카탈로그에 있는 설비에서는
 효과가 없다 (급전선 높이는 설비가 정함). 데이터셋 편집기에 아직 보이므로 4단계에서 걷어내거나 그 전에 안내를 붙인다.
+
+### 9.2 보호선(FPW)·지선 (보류 — 사용자 확인)
+
+보호선은 걸리는 부품이 미리보기 메시에 없다 (데이터셋 `wire.offset.FPW` 만). 서해선 측정 (rebuild 후):
+
+- 일반 개소 토공·교량: FPW 높이 = 가동브래킷용 하부 밴드 높이 (토공 5.1 그대로, 250급 교량 FPW 4.89 / 밴드 4.9 — 1cm 차,
+  150급은 4.9), FPW x = 건식게이지 + 0.239 (교량 0.2397) — 기둥 뒤쪽. 하부 밴드 메시 뒤쪽 끝은 −0.194 (P10) / −0.226 (P12)
+- 평행 개소(평행틀, 하부 밴드 없음)·터널(x 2.3)은 무엇에 거는지 정해지지 않음
+
+후보: 하부 밴드에 `fpw` 포트 (−0.239, 0) 를 두고 보호선이 밴드를 따름 (3a 처럼 밴드가 브래킷 고리를 따르므로 브래킷 높이가
+바뀌면 보호선도 따라감). 250급 교량은 1cm 바뀜 → 기준 출력 갱신 필요. 지선(봉강지선)은 전선과 맞물리지 않아 포트 불필요.
 
 ## 10. BVE 한계 (포트로도 못 고치는 것)
 

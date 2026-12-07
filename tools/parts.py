@@ -32,8 +32,9 @@ NEAR = {'bracket': ('hinge_upper', 'hinge_lower', 'hanger_upper', 'hanger_lower'
         'messenger_fitting': ('pipe',),
         'feeder': ('af',),
         'feeder_frame': ('af', 'af_left', 'af_right'),
+        'tension': ('cw', 'mw', 'wire'),
         'spreader': ('ear_upper_front', 'ear_upper_rear', 'ear_lower_front', 'ear_lower_rear')}
-SOLID = {'spreader'}                                      # 3차원 거리 (평행틀 귀판은 z 로 갈림)
+SOLID = {'spreader', 'tension'}                           # 3차원 거리 (평행틀 귀판·장력장치 고리는 z 로 갈림)
 EAR = {'band': 'ear'}                                     # x = 메시 x 최대
 
 

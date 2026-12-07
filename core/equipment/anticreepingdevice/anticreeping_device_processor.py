@@ -1,5 +1,6 @@
 
 from core.equipment.equipment_data import EquipmentDATA
+from core.parts.anchors import anticreep_height
 from core.alignment.alignment import as_alignment
 from utils.math_util import change_permile_to_degree
 
@@ -8,6 +9,7 @@ from enums.component_role import ComponentRole
 from enums.section_type import FlowStop, SectionType, section_role
 
 FLOWSTOP_TAGS = (FlowStop.START, FlowStop.MIDDLE, FlowStop.END)
+ANTICREEP_HEIGHT = 5.7     # 흐름방지선 끝 높이 — 흐름방지장치가 카탈로그에 없을 때만 (있으면 wire 포트, 3d)
 FLOWSTOP_EQUIPMENT_TYPES = ('흐름방지장치', '봉강지선')
 
 
@@ -243,12 +245,12 @@ class AnticreepingDeviceProcessor:
         system_heigh, contact_height = self.wire_processor.pro.get_contact_wire_and_massanger_wire_info(pole.structure)
         start_x = wire.offset[0]
         end_x = wire.end_point[0]
-        if isstart:
-            start = (pole.gauge, 5.7)
+        if isstart:            # 흐름방지장치 고리 높이 (core/parts/anchors.py — 카탈로그에 없으면 5.7)
+            start = (pole.gauge, anticreep_height(pole, ANTICREEP_HEIGHT))
             end = (end_x, system_heigh + contact_height)
         else:
             start = (start_x, system_heigh + contact_height)
-            end = (pole.next_gauge, 5.7)
+            end = (pole.next_gauge, anticreep_height(pole.next_pole, ANTICREEP_HEIGHT))
         pitch_angle = change_permile_to_degree(pole.pitch)
 
         return self.wire_processor.com.run(
