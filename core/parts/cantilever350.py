@@ -21,9 +21,11 @@ PIPE_GAP = 0.05          # 경사파이프 끝 ~ 상부파이프 끝, 보조파�
 ARM_GAP = 0.055          # 경사파이프 축 ~ 수평파이프 시작 (55mm)
 SLOPE_LIFT = 0.07        # 경사파이프 끝이 조가선보다 높은 양 (스크립트 vertical = e + f − 110 + 70 = 피팅이 전차선 높이일 때)
 SLOPE_DROP = 0.11        # 경사파이프 축 오프셋 (110mm)
-ARM_END = {'I': -0.5, 'O': 1.375}   # 수평파이프 끝 = 편위 + (I: −600+100, O: 1200+100+75)
-RIGID_BACK = 0.4         # 보조파이프 시작 = 경사파이프 끝에서 400mm 뒤
-RIGID_ARM = 0.5          # 보조파이프 끝 = 수평파이프 끝에서 500mm 안
+ARM_END = {'I': -0.325, 'O': 1.375}  # 수평파이프 끝 = 편위 + (O: 곡선당김금구 1200 + 100 + 캡 75, I: 곡선당김금구 −500 + 100
+                                     # + 캡 75 = 수직 보조파이프(−400) 너머 — 스크립트 I 는 −500 에서 끝나 보조파이프에 안 닿음)
+RIGID_BACK = 0.4         # O(압축): 보조파이프 시작 = 경사파이프 끝에서 400mm 뒤 (A04B01 400*)
+RIGID_ARM = 0.5          # O(압축): 보조파이프 끝 = 수평파이프 끝에서 500mm 안 (A04B01 400* + 100~)
+RIGID_I = 0.4            # I(인장): 보조파이프 = 수평파이프에서 경사파이프까지 수직, 전차선(편위)에서 400mm 전주 쪽 (A04B01 400*)
 M_LIMIT = 2.8            # A04B01: X1(피팅 ~ 궤도중심) ≤ 2800 이면 m = 0, 넘으면 m = 110
 M_RISE = 0.11
 
@@ -94,8 +96,15 @@ def solve(gauge, stagger, cw_height, system_height, bracket_type, settings):
     arm_start = _at(_at(lower, d, theta), ARM_GAP, theta - math.pi / 2)
     arm_end = (stagger + ARM_END[bracket_type], arm_start[1])
 
-    rigid_start = _at(_at(slope_end, RIGID_BACK, theta + math.pi), PIPE_GAP, theta - math.pi / 2)
-    rigid_end = (arm_end[0] - RIGID_ARM, arm_end[1] + PIPE_GAP)
+    if bracket_type == 'I':
+        # 스크립트는 I 에도 O(압축) 식(경사 대각선)을 써서 조립도와 다름 — A04B01 인장 조립은 수직 보조파이프
+        x = stagger - RIGID_I
+        edge = _at(lower, PIPE_GAP, theta - math.pi / 2)            # 경사파이프 아래 면 (축에서 0.05)
+        rigid_start = (x, edge[1] + (x - edge[0]) * math.tan(theta))
+        rigid_end = (x, arm_end[1] + PIPE_GAP)
+    else:
+        rigid_start = _at(_at(slope_end, RIGID_BACK, theta + math.pi), PIPE_GAP, theta - math.pi / 2)
+        rigid_end = (arm_end[0] - RIGID_ARM, arm_end[1] + PIPE_GAP)
 
     slope, top = (lower, slope_end), (upper, top_end)
     band = lower[1] - f

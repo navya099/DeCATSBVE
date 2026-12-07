@@ -14,7 +14,8 @@ SCRIPT = {
     'rigid_start': (-597.6473583648198, 6381.371948100651),
     'strut': ((-2086.1130093033617, 6780.538495439523), (-1512.4483895933438, 5902.890173131764)),
     'theta': 0.5789286998676527,
-    'arm_end': {'I': -730.0, 'O': 1145.0}, 'rigid_end': {'I': (-1230.0, 5730.0), 'O': (645.0, 5730.0)},
+    'arm_end': {'I': -555.0, 'O': 1145.0},   # I 는 스크립트 −730 → 보조파이프(−630) + 75 (조립도)
+    'rigid_end': {'O': (645.0, 5730.0)},     # I 보조파이프는 조립도대로 (아래 시험)
 }
 
 
@@ -29,7 +30,8 @@ def test_matches_reference_script(bracket_type):
     assert c.slope[1] == _mm(SCRIPT['slope_end']) and c.top[1] == _mm(SCRIPT['top_end'])
     assert c.arm[0] == _mm(SCRIPT['arm_start'])
     assert c.arm[1] == _mm((SCRIPT['arm_end'][bracket_type], 5680.0))
-    assert c.rigid[0] == _mm(SCRIPT['rigid_start']) and c.rigid[1] == _mm(SCRIPT['rigid_end'][bracket_type])
+    if bracket_type == 'O':
+        assert c.rigid[0] == _mm(SCRIPT['rigid_start']) and c.rigid[1] == _mm(SCRIPT['rigid_end']['O'])
     assert c.strut[0] == _mm(SCRIPT['strut'][0]) and c.strut[1] == _mm(SCRIPT['strut'][1])
     assert c.theta == pytest.approx(SCRIPT['theta'])
     lengths = c.lengths()
@@ -103,3 +105,18 @@ def test_face_gauge_from_mast_catalog():
     assert earth.hinge_lower == pytest.approx((-2.963, 5.19)) and earth.hinge_upper == pytest.approx((-2.963, 6.99))
     tunnel = solve_for(ds, Lib(), catalog, '터널', 798, -0.2, 'I')     # X1 2.045 → m 0
     assert tunnel.hinge_lower == pytest.approx((-2.045, 5.08))
+
+
+def test_tension_rigid_suspension_is_vertical():
+    """I(인장) 보조파이프 = A04B01: 전차선에서 0.4 전주 쪽, 수평파이프(+0.05)에서 경사파이프 아래 면까지 수직
+    (스크립트는 O 식 대각선을 I 에도 써서 조립도와 달랐음)"""
+    s = DatasetGetter({}).get_cantilever_settings()
+    for g, st in ((2.88, -0.23), (3.163, -0.2), (2.245, -0.2)):
+        c = solve(g, st, 5.08, 1.4, 'I', s)
+        (x0, y0), (x1, y1) = c.rigid
+        assert x0 == pytest.approx(st - 0.4) and x1 == pytest.approx(st - 0.4)
+        assert y1 == pytest.approx(c.arm[0][1] + 0.05) and y0 > y1
+        lo = c.hinge_lower                                        # 위 끝은 경사파이프 축에서 0.05 아래
+        axis_y = lo[1] + (x0 - lo[0]) * math.tan(c.theta)
+        assert (axis_y - y0) * math.cos(c.theta) == pytest.approx(0.05)
+        assert c.arm[0][0] < x0 == pytest.approx(c.arm[1][0] - 0.075)  # 수평파이프가 보조파이프 + 캡 75 까지
