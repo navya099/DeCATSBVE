@@ -679,3 +679,16 @@ def test_legacy_opg_brackets_in_catalog():
     assert follow_frames(pole, lib, catalog) == 0 and frame.offset == (-3.0, 0)
     (misfit,) = frame_misfits(pole, lib, catalog, 0.02)
     assert misfit[2] == 'hinge_upper' and misfit[4] == pytest.approx(-0.2)
+
+
+def test_150_frames_match_legacy_brackets():
+    """150급 평행틀(1780~1783): 귀 간격 = 레거시 OpG 고리 간격 (KR 표준치수표 가고 960 밴드간격 H) → 평행틀이 브래킷을 따름"""
+    from core.parts.frames import EAR, EAR_LOWER
+    catalog = load_catalog()
+    spreader = _dataset(150).dataset['spreader']
+    assert spreader['토공'] == {'1m': 1780, '1.6m': 1781} and spreader['교량'] == {'1m': 1782, '1.6m': 1783}
+    for name, bracket in (('일반철도용_평행틀_150-G3.0-1M', 'G3.0_O_곡선용'), ('일반철도용_평행틀_150-G3.0-1.6M', 'G3.0_I_곡선용'),
+                          ('일반철도용_평행틀_150-G3.5-1M', 'O-G3.5-곡선용'), ('일반철도용_평행틀_150-G3.5-1.6M', 'I-G3.5-곡선용')):
+        frame, br = catalog.get(name), catalog.get(bracket)
+        assert frame.port(EAR)[1] == br.port('hinge_upper')[1]
+        assert frame.port(EAR_LOWER)[1] == br.port('hinge_lower')[1]
