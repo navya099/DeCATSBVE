@@ -107,8 +107,8 @@ def test_face_gauge_from_mast_catalog():
         ds = DatasetGetter(json.load(f))
     earth = solve_for(ds, Lib(), catalog, '토공', 619, -0.2, 'I')      # X1 2.963 → m 0.11
     assert earth.hinge_lower == pytest.approx((-2.963, 5.19)) and earth.hinge_upper == pytest.approx((-2.963, 6.99))
-    tunnel = solve_for(ds, Lib(), catalog, '터널', 798, -0.2, 'I')     # X1 2.045 → m 0
-    assert tunnel.hinge_lower == pytest.approx((-2.045, 5.08))
+    tunnel = solve_for(ds, Lib(), catalog, '터널', 798, -0.2, 'I')     # 하수강에 바로 (X1 2.245 → m 0), 인장형
+    assert tunnel.hinge_lower == pytest.approx((-2.245, 5.08)) and tunnel.arm is None
 
 
 def test_tension_rigid_suspension_is_vertical():
@@ -127,8 +127,8 @@ def test_tension_rigid_suspension_is_vertical():
 
 
 def test_tunnel_i_without_arm():
-    """수평·보조파이프 없는 I (터널 메시 형상): 곡선당김금구 고리는 경사파이프 축이 전차선 + 0.55 인 곳에서 0.07 아래.
-    터널-I 메시(고리 (−2.323, 4.954), 곡선당김금구 (−1.475, 5.561)) 와 3cm 안"""
+    """터널 인장형 (De-CAT350 교재 터널구간 형태2, 터널-I 메시): 수평·보조·사각파이프 없이 경사파이프에서
+    곡선당김금구용 수직파이프 (경사파이프 축이 전차선 + 0.55 인 곳 ~ 전차선 + 0.22). 메시 (−1.475, 5.561 ~ 5.30) 와 비교"""
     s = {**DatasetGetter({}).get_cantilever_settings(), 'i_arm': False, 'mast_to_fitting': 0.0}
     old = solve.__globals__['fitting_m']
     solve.__globals__['fitting_m'] = lambda x1: -0.126        # 메시 하부 고리 높이 재현용
@@ -136,9 +136,26 @@ def test_tunnel_i_without_arm():
         c = solve(2.323, -0.2, 5.08, 1.4, 'I', s)
     finally:
         solve.__globals__['fitting_m'] = old
-    assert c.arm is None and c.rigid is None and set(c.lengths()) == {'slope', 'top', 'strut'}
-    assert math.dist(c.steady, (-1.475, 5.561)) < 0.03
+    assert c.arm is None and c.rigid is None and c.strut is None and set(c.lengths()) == {'slope', 'top', 'drop'}
+    (x0, y0), (x1, y1) = c.drop
+    assert x0 == x1 and abs(x0 - (-1.475)) < 0.03 and abs(y0 - 5.561) < 0.03 and y1 == pytest.approx(5.30)
+    assert c.steady == c.drop[1]
     o = solve(2.88, 0.2, 5.08, 1.4, 'O', s)                     # O 는 i_arm 과 무관
-    assert o.arm is not None and o.steady == pytest.approx((1.4, 5.63))
+    assert o.arm is not None and o.strut is not None and o.steady == pytest.approx((1.4, 5.30))
+    assert o.drop[0] == pytest.approx((1.4, o.arm[0][1]))
     i = solve(2.88, -0.2, 5.08, 1.4, 'I', DatasetGetter({}).get_cantilever_settings())
-    assert i.arm is not None and i.steady == pytest.approx((-0.7, 5.63))
+    assert i.arm is not None and i.steady == pytest.approx((-0.7, 5.30))
+
+
+def test_tunnel_settings():
+    """350 표준 데이터셋 터널: 피팅이 하수강에 바로 (mast_to_fitting 0), I 는 인장형(수평파이프 없음)"""
+    import json
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, 'config', 'railway_350.JSON'), encoding='utf-8') as f:
+        ds = DatasetGetter(json.load(f))
+    t = ds.get_cantilever_settings('터널')
+    assert t['mast_to_fitting'] == 0.0 and t['i_arm'] is False
+    assert ds.get_cantilever_settings('토공')['mast_to_fitting'] == 0.2
+    c = solve(2.245, -0.2, 5.08, 1.4, 'I', t)
+    assert c.hinge_lower == pytest.approx((-2.245, 5.08))      # X1 2.245 → m 0

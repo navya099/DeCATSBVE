@@ -26,9 +26,9 @@ ARM_END = {'I': -0.325, 'O': 1.375}  # 수평파이프 끝 = 편위 + (O: 곡선
 RIGID_BACK = 0.4         # O(압축): 보조파이프 시작 = 경사파이프 끝에서 400mm 뒤 (A04B01 400*)
 RIGID_ARM = 0.5          # O(압축): 보조파이프 끝 = 수평파이프 끝에서 500mm 안 (A04B01 400* + 100~)
 RIGID_I = 0.4            # I(인장): 보조파이프 = 수평파이프에서 경사파이프까지 수직, 전차선(편위)에서 400mm 전주 쪽 (A04B01 400*)
-STEADY_HEIGHT = 0.55     # 곡선당김금구 고리 = 전차선 + 550 (A04B01)
-STEADY_AT = {'I': -0.5, 'O': 1.2}   # 수평파이프 위 곡선당김금구 자리 = 편위 + (A04B01 500 / 1200)
-STEADY_DROP = 0.07       # 수평파이프 없는 I: 경사파이프 축에서 곡선당김금구 고리까지 (터널-I 메시 0.068)
+STEADY_HEIGHT = 0.22     # 곡선당김금구 고리 = 전차선 + 220 (A04B01, 메시 5.30) — 곡선당김금구용 수직파이프 아래 끝
+STEADY_AT = {'I': -0.5, 'O': 1.2}   # 수평파이프 위 곡선당김금구용 수직파이프 자리 = 편위 + (A04B01 500 / 1200)
+DROP_TOP = 0.55          # 수평파이프 없는 I(터널 인장형): 수직파이프 자리 = 경사파이프 축이 전차선 + 550 인 곳 (메시 2cm 안)
 M_LIMIT = 2.8            # A04B01: X1(피팅 ~ 궤도중심) ≤ 2800 이면 m = 0, 넘으면 m = 110
 M_RISE = 0.11
 
@@ -54,11 +54,12 @@ class Cantilever:
     theta: float            # 경사파이프 각도 (rad)
     cw: tuple
     mw: tuple
-    steady: tuple = None    # 곡선당김금구 고리 (수평파이프 위, 또는 수평파이프 없는 I 형은 경사파이프 아래)
+    steady: tuple = None    # 곡선당김금구 고리 (곡선당김금구용 수직파이프 아래 끝)
+    drop: tuple = None      # 곡선당김금구용 수직파이프 (수평파이프 — 터널 인장형은 경사파이프 — 에서 고리까지)
 
     def lengths(self):
         """{파이프: 길이(m)} — 물량용"""
-        return {name: math.dist(*getattr(self, name)) for name in ('slope', 'top', 'arm', 'rigid', 'strut')
+        return {name: math.dist(*getattr(self, name)) for name in ('slope', 'top', 'arm', 'rigid', 'strut', 'drop')
                 if getattr(self, name) is not None}
 
 
@@ -103,28 +104,32 @@ def solve(gauge, stagger, cw_height, system_height, bracket_type, settings):
     arm_end = (stagger + ARM_END[bracket_type], arm_start[1])
 
     steady_y = cw_height + STEADY_HEIGHT
+    slope, top = (lower, slope_end), (upper, top_end)
+    strut = _strut(slope, top, theta)
     if bracket_type == 'I' and not settings.get('i_arm', True):
-        # 수평·보조파이프 없이 곡선당김금구를 경사파이프에 바로 (터널-I 메시 형상): 축이 전차선 + 0.55 인 곳에서 0.07 아래
-        foot = _at(lower, (steady_y - lower[1]) / math.sin(theta), theta)
-        arm = rigid = None
-        steady = _at(foot, STEADY_DROP, theta - math.pi / 2)
+        # 터널 인장형 (De-CAT350 교재 '터널구간(형태2)', 터널-I 메시): 수평·보조·지지(사각)파이프 없이
+        # 경사파이프에서 곡선당김금구용 수직파이프를 내린다
+        x = lower[0] + (cw_height + DROP_TOP - lower[1]) / math.tan(theta)
+        edge = _at(lower, PIPE_GAP, theta - math.pi / 2)            # 경사파이프 아래 면 (축에서 0.05)
+        arm = rigid = strut = None
+        drop = ((x, edge[1] + (x - edge[0]) * math.tan(theta)), (x, steady_y))
     else:
         if bracket_type == 'I':
             # 스크립트는 I 에도 O(압축) 식(경사 대각선)을 써서 조립도와 다름 — A04B01 인장 조립은 수직 보조파이프
             x = stagger - RIGID_I
-            edge = _at(lower, PIPE_GAP, theta - math.pi / 2)            # 경사파이프 아래 면 (축에서 0.05)
+            edge = _at(lower, PIPE_GAP, theta - math.pi / 2)
             rigid = ((x, edge[1] + (x - edge[0]) * math.tan(theta)), (x, arm_end[1] + PIPE_GAP))
         else:
             rigid = (_at(_at(slope_end, RIGID_BACK, theta + math.pi), PIPE_GAP, theta - math.pi / 2),
                      (arm_end[0] - RIGID_ARM, arm_end[1] + PIPE_GAP))
         arm = (arm_start, arm_end)
-        steady = (stagger + STEADY_AT[bracket_type], steady_y)
+        x = stagger + STEADY_AT[bracket_type]
+        drop = ((x, arm_start[1]), (x, steady_y))
 
-    slope, top = (lower, slope_end), (upper, top_end)
     band = lower[1] - f
     return Cantilever(hinge_lower=lower, hinge_upper=upper, band_lower=band, band_upper=band + settings['band_spacing'],
-                      m=m, slope=slope, top=top, arm=arm, rigid=rigid, strut=_strut(slope, top, theta), theta=theta,
-                      cw=(stagger, cw_height), mw=(stagger, cw_height + system_height), steady=steady)
+                      m=m, slope=slope, top=top, arm=arm, rigid=rigid, strut=strut, theta=theta,
+                      cw=(stagger, cw_height), mw=(stagger, cw_height + system_height), steady=drop[1], drop=drop)
 
 
 def face_gauge(gauge, mast_spec):
