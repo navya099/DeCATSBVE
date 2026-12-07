@@ -77,3 +77,29 @@ def test_fitting_height_from_contact_wire():
 def _at_top(c):
     """경사파이프 축 끝 높이 (축 오프셋 0.11 만큼 기울어진 끝점이라 조가선+0.07 근처)"""
     return c.slope[1][1]
+
+
+def test_face_gauge_from_mast_catalog():
+    """전주면 g = 데이터셋 게이지 − 기둥 face (H형강 H/2: 208 → 0.104, 250 → 0.125, 터널 하수강 0.05)"""
+    import json
+    import os
+    from core.parts.cantilever350 import face_gauge, solve_for
+    from core.parts.catalog import load_catalog
+    catalog = load_catalog()
+    assert face_gauge(3.267, catalog.get('H형주-208X202')) == pytest.approx(3.163)
+    assert face_gauge(-3.5156, catalog.get('H형주-250X255')) == pytest.approx(3.3906)
+    assert face_gauge(2.295, catalog.get('고속철도용터널하수강')) == pytest.approx(2.245)
+    assert face_gauge(3.267, None) is None
+
+    class Lib:
+        names = {619: 'H형주-208X202', 620: 'H형주-250X255', 798: '고속철도용터널하수강'}
+
+        def get_name(self, index):
+            return self.names[index]
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, 'config', 'railway_350.JSON'), encoding='utf-8') as f:
+        ds = DatasetGetter(json.load(f))
+    earth = solve_for(ds, Lib(), catalog, '토공', 619, -0.2, 'I')      # X1 2.963 → m 0.11
+    assert earth.hinge_lower == pytest.approx((-2.963, 5.19)) and earth.hinge_upper == pytest.approx((-2.963, 6.99))
+    tunnel = solve_for(ds, Lib(), catalog, '터널', 798, -0.2, 'I')     # X1 2.045 → m 0
+    assert tunnel.hinge_lower == pytest.approx((-2.045, 5.08))
