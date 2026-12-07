@@ -13,6 +13,13 @@ BVE 출력은 구조물별 대표 메시를 그대로 쓰고 (파라메트릭 �
     전차선 = (편위, 전차선높이), 조가선 = (편위, 전차선높이 + 가고)
 기둥 전주면: face_gauge / solve_for (카탈로그 기둥 face 포트, KRS PW 1802 H형강 H/2).
 상수(전주면~피팅 0.2, f 0.11, h 1.8, 밴드간격 1.91, 수평파이프 0.6)는 데이터셋 bracket.cantilever.
+
+에어조인트·에어섹션 (solve_section): 평행틀(A04C06·A04C07, A04C13·A04C14)에 브래킷 2개 — 고리 높이는 같고
+선로 방향으로 ±평행틀 간격/2. 가동고리 금구(A04C05: 설치면 ~ 수직핀 138, ~ 고리 200)가 평행틀 ㄷ150x75 웨브에
+붙으므로 전주면 ~ 고리 = 0.2 + 0.075 = 0.275 (A04C06·A04C07 측면도 275 · 213). 브래킷마다 가고가 다르다 (조립도 A04B01 8-5·8-6, De-CAT350 교재 80쪽):
+    중간주: 작용 브래킷 가고 1.40 · F형(비작용) 조가선 1.80 / 전차선 + 들림(데이터셋 F형 y, 수평파이프에 바로 — 8-5 '11')
+    중앙주: 중간1 (시작 쪽 무효선이 이어지는 계통) 조가선 2.00 · 중간2 1.30, 전차선은 둘 다 기준 높이
+가고는 기준 전차선(데이터셋 CW) 위 조가선 높이.
 """
 import math
 from dataclasses import dataclass
@@ -28,6 +35,7 @@ RIGID_ARM = 0.5          # O(압축): 보조파이프 끝 = 수평파이프 끝�
 RIGID_I = 0.4            # I(인장): 보조파이프 = 수평파이프에서 경사파이프까지 수직, 전차선(편위)에서 400mm 전주 쪽 (A04B01 400*)
 STEADY_HEIGHT = 0.22     # 곡선당김금구 고리 = 전차선 + 220 (A04B01, 메시 5.30) — 곡선당김금구용 수직파이프 아래 끝
 STEADY_AT = {'I': -0.5, 'O': 1.2}   # 수평파이프 위 곡선당김금구용 수직파이프 자리 = 편위 + (A04B01 500 / 1200)
+LIFT_CLAMP = 0.175      # 들린 전차선을 수평파이프에 바로 걸 때 수평파이프 끝 = 편위 + 100 + 캡 75
 DROP_TOP = 0.55          # 수평파이프 없는 I(터널 인장형): 수직파이프 자리 = 경사파이프 축이 전차선 + 550 인 곳 (메시 2cm 안)
 M_LIMIT = 2.8            # A04B01: X1(피팅 ~ 궤도중심) ≤ 2800 이면 m = 0, 넘으면 m = 110
 M_RISE = 0.11
@@ -81,10 +89,13 @@ def _strut(slope, top, theta):
     return (xm + t * a1, ym + t * b1), _at((xm, ym), PIPE_GAP, theta + math.pi / 2)
 
 
-def solve(gauge, stagger, cw_height, system_height, bracket_type, settings):
+def solve(gauge, stagger, cw_height, system_height, bracket_type, settings, lift=0.0):
     """전주 하나의 가동브래킷 기하. gauge = 전주면 ~ 궤도중심 (m, 양수), stagger = 편위 (전주 쪽 −),
     bracket_type 'I' / 'O', settings = DatasetGetter.get_cantilever_settings(구조물)
-    (settings['i_arm'] 이 False 면 I 형은 수평·보조파이프 없이 곡선당김금구를 경사파이프에 — 터널)"""
+    (settings['i_arm'] 이 False 면 I 형은 수평·보조파이프 없이 곡선당김금구를 경사파이프에 — 터널).
+    cw_height = 기준 전차선 높이 (고리 높이의 기준), system_height = 기준 전차선 ~ 조가선.
+    lift > 0 이면 비작용 전차선을 그만큼 들어 수평파이프에 바로 건다 (A04B01 8-5: 수평파이프 = 기준 + 들림,
+    곡선당김금구 없음)"""
     f = settings['fitting_rise']
     mast_gap = settings['mast_to_fitting']
     m = fitting_m(gauge - mast_gap)
@@ -98,18 +109,18 @@ def solve(gauge, stagger, cw_height, system_height, bracket_type, settings):
     slope_end = _at(lower, slope_l, theta)
     top_end = _at(slope_end, PIPE_GAP, theta + math.pi / 2)
 
-    arm_y = cw_height + settings['arm_height']
+    arm_y = cw_height + (lift if lift > 0 else settings['arm_height'])
     d = (arm_y - lower[1] - ARM_GAP * math.sin(theta - math.pi / 2)) / math.sin(theta)
     arm_start = _at(_at(lower, d, theta), ARM_GAP, theta - math.pi / 2)
-    arm_end = (stagger + ARM_END[bracket_type], arm_start[1])
+    arm_end = (stagger + (LIFT_CLAMP if lift > 0 else ARM_END[bracket_type]), arm_start[1])
 
-    steady_y = cw_height + STEADY_HEIGHT
+    steady_y = cw_height + lift + STEADY_HEIGHT
     slope, top = (lower, slope_end), (upper, top_end)
     strut = _strut(slope, top, theta)
     if bracket_type == 'I' and not settings.get('i_arm', True):
         # 터널 인장형 (De-CAT350 교재 '터널구간(형태2)', 터널-I 메시): 수평·보조·지지(사각)파이프 없이
         # 경사파이프에서 곡선당김금구용 수직파이프를 내린다
-        x = lower[0] + (cw_height + DROP_TOP - lower[1]) / math.tan(theta)
+        x = lower[0] + (cw_height + lift + DROP_TOP - lower[1]) / math.tan(theta)
         edge = _at(lower, PIPE_GAP, theta - math.pi / 2)            # 경사파이프 아래 면 (축에서 0.05)
         arm = rigid = strut = None
         drop = ((x, edge[1] + (x - edge[0]) * math.tan(theta)), (x, steady_y))
@@ -124,12 +135,13 @@ def solve(gauge, stagger, cw_height, system_height, bracket_type, settings):
                      (arm_end[0] - RIGID_ARM, arm_end[1] + PIPE_GAP))
         arm = (arm_start, arm_end)
         x = stagger + STEADY_AT[bracket_type]
-        drop = ((x, arm_start[1]), (x, steady_y))
+        drop = None if lift > 0 else ((x, arm_start[1]), (x, steady_y))
 
     band = lower[1] - f
     return Cantilever(hinge_lower=lower, hinge_upper=upper, band_lower=band, band_upper=band + settings['band_spacing'],
                       m=m, slope=slope, top=top, arm=arm, rigid=rigid, strut=strut, theta=theta,
-                      cw=(stagger, cw_height), mw=(stagger, cw_height + system_height), steady=drop[1], drop=drop)
+                      cw=(stagger, cw_height + lift), mw=(stagger, cw_height + system_height),
+                      steady=drop[1] if drop else None, drop=drop)
 
 
 def face_gauge(gauge, mast_spec):
@@ -148,3 +160,52 @@ def solve_for(dataset, idxlib, catalog, structure, mast_index, stagger, bracket_
         return None
     return solve(g, stagger, float(dataset.get_contact_wire_height(structure)),
                  float(dataset.get_system_height(structure)), bracket_type, dataset.get_cantilever_settings(structure))
+
+
+# 에어조인트·에어섹션 전주 구성 (core/airjoint/aj_bracket_adder.py, core/airsection/as_bracket_adder.py 와 같은 짝):
+# (전주, [(오프셋 이름, 브래킷 형식, 역할)]) — 역할 'f' = 비작용(들림), 'run' = 작용, 'high'/'low' = 중앙주 위·아래 조가선
+SECTION_POLES = {
+    'airjoint': (('중간주_시점', (('F형_시점', 'I', 'f'), ('AJ형_시점', 'I', 'run'))),
+                 ('중앙주', (('AJ형_중간1', 'I', 'high'), ('AJ형_중간2', 'O', 'low'))),
+                 ('중간주_끝', (('AJ형_끝', 'O', 'run'), ('F형_끝', 'O', 'f')))),
+    'airsection': (('중간주_시점', (('F형_시점', 'O', 'f'), ('AS형_시점', 'I', 'run'))),
+                   ('중앙주', (('AS형_중간1', 'O', 'high'), ('AS형_중간2', 'I', 'low'))),
+                   ('중간주_끝', (('AS형_끝', 'I', 'run'), ('F형_끝', 'O', 'f')))),
+}
+
+
+@dataclass
+class PairedCantilever:
+    name: str               # 데이터셋 오프셋 이름 (F형_시점, AJ형_중간1 …)
+    bracket_type: str       # 'I' / 'O'
+    role: str               # 'f' / 'run' / 'high' / 'low'
+    z: float                # 선로 방향 위치 (평행틀 지지축 기준, ±간격/2)
+    cantilever: Cantilever
+
+
+def solve_section(dataset, idxlib, catalog, structure, mast_index, kind):
+    """에어조인트(kind 'airjoint')·에어섹션('airsection') 평행 개소 전주별 브래킷 2개의 기하.
+    반환 {전주: [PairedCantilever, PairedCantilever]}, 기둥 전주면을 모르면 None.
+    편위·들림은 데이터셋 airjoint/airsection.offset (x, y), 가고·평행틀 간격은 bracket.cantilever"""
+    from core.parts.assemble import _name
+    g = face_gauge(dataset.get_pole_gauge(structure), catalog.get(_name(idxlib, mast_index)))
+    if g is None:
+        return None
+    settings = dict(dataset.get_cantilever_settings(structure))
+    settings['mast_to_fitting'] += settings['spreader_depth']        # 평행틀 웨브에 붙는 가동고리
+    offset = dataset.get_airjoint_offset if kind == 'airjoint' else dataset.get_airsection_offset
+    cw = float(dataset.get_contact_wire_height(structure))
+    heights = {'run': float(dataset.get_system_height(structure)), 'f': settings['f_messenger'],
+               'high': settings['axis_messenger_high'], 'low': settings['axis_messenger_low']}
+    out = {}
+    for pole, brackets in SECTION_POLES[kind]:
+        spread = settings['spreader_axis'] if kind == 'airsection' and pole == '중앙주' else settings['spreader']
+        items = []
+        for i, (name, bracket_type, role) in enumerate(brackets):
+            value = offset(name)
+            stagger = abs(float(value.get('x', 0))) * (-1 if bracket_type == 'I' else 1)   # I 는 전주 쪽
+            lift = abs(float(value.get('y', 0) or 0)) if role == 'f' else 0.0
+            c = solve(g, stagger, cw, heights[role], bracket_type, settings, lift=lift)
+            items.append(PairedCantilever(name, bracket_type, role, (i - 0.5) * spread, c))
+        out[pole] = items
+    return out

@@ -160,6 +160,12 @@
       "spacing": 1.8,
       "band_spacing": 1.91,
       "arm_height": 0.6,
+      "f_messenger": 1.8,
+      "axis_messenger_high": 2.0,
+      "axis_messenger_low": 1.3,
+      "spreader": 1.0,
+      "spreader_axis": 1.6,
+      "spreader_depth": 0.075,
       "구조물": {
         "터널": {
           "mast_to_fitting": 0.0,

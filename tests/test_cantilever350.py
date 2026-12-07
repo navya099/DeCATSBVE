@@ -159,3 +159,44 @@ def test_tunnel_settings():
     assert ds.get_cantilever_settings('토공')['mast_to_fitting'] == 0.2
     c = solve(2.245, -0.2, 5.08, 1.4, 'I', t)
     assert c.hinge_lower == pytest.approx((-2.245, 5.08))      # X1 2.245 → m 0
+
+
+def test_section_poles_heights():
+    """에어조인트·에어섹션 (A04B01 8-5·8-6, De-CAT350 교재 80쪽): 평행틀 브래킷 2개는 고리 높이가 같고
+    중간주 = 작용 1.40 + 비작용(전차선 + 데이터셋 들림 0.55, 조가선 1.80, 수평파이프에 바로),
+    중앙주 = 조가선 2.00 / 1.30 (전차선은 기준 높이). 평행틀 간격 1.0 (에어섹션 중앙주 1.6)"""
+    import json
+    import os
+    from core.parts.cantilever350 import solve_section
+    from core.parts.catalog import load_catalog
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, 'config', 'railway_350.JSON'), encoding='utf-8') as f:
+        ds = DatasetGetter(json.load(f))
+
+    class Lib:
+        def get_name(self, index):
+            return {619: 'H형주-208X202', 798: '고속철도용터널하수강'}[index]
+    aj = solve_section(ds, Lib(), load_catalog(), '토공', 619, 'airjoint')
+    assert list(aj) == ['중간주_시점', '중앙주', '중간주_끝']
+    f, run = aj['중간주_시점']
+    assert (f.name, f.bracket_type, run.name) == ('F형_시점', 'I', 'AJ형_시점')
+    # 평행틀 웨브에 붙는 고리: 전주면 + 0.2 + 0.075 (A04C06 측면도 275)
+    assert f.cantilever.hinge_lower == run.cantilever.hinge_lower == pytest.approx((-2.888, 5.19))
+    assert f.cantilever.cw == pytest.approx((-0.35, 5.63)) and f.cantilever.mw[1] == pytest.approx(6.88)
+    assert f.cantilever.arm[0][1] == pytest.approx(5.63) and f.cantilever.drop is None   # 들린 전차선은 수평파이프에
+    assert run.cantilever.cw == pytest.approx((-0.15, 5.08)) and run.cantilever.mw[1] == pytest.approx(6.48)
+    assert (f.z, run.z) == (-0.5, 0.5)
+    high, low = aj['중앙주']
+    assert (high.cantilever.mw[1], low.cantilever.mw[1]) == pytest.approx((7.08, 6.38))
+    assert high.cantilever.cw == pytest.approx((-0.1, 5.08)) and low.cantilever.cw == pytest.approx((0.1, 5.08))
+    as_ = solve_section(ds, Lib(), load_catalog(), '토공', 619, 'airsection')
+    assert [i.z for i in as_['중앙주']] == [-0.8, 0.8] and [i.z for i in as_['중간주_시점']] == [-0.5, 0.5]
+    assert as_['중간주_시점'][0].cantilever.cw == pytest.approx((0.7, 5.63))
+    tunnel = solve_section(ds, Lib(), load_catalog(), '터널', 798, 'airjoint')
+    assert tunnel['중앙주'][0].cantilever.hinge_lower == pytest.approx((-2.07, 5.08))
+
+
+def test_solve_without_lift_unchanged():
+    """들림 0 이면 예전과 같다 (곡선당김금구 고리 = 전차선 + 0.22)"""
+    c = solve(3.163, -0.2, 5.08, 1.4, 'I', DatasetGetter({}).get_cantilever_settings())
+    assert c.steady == pytest.approx((-0.7, 5.30)) and c.arm[0][1] == pytest.approx(5.68)
