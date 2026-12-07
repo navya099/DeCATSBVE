@@ -135,6 +135,16 @@ class DatasetGetter:
         af_offset_values = self.dataset['wire']['offset']['AF']
         return af_offset_values.get(current_structure, (0, 0))
 
+    FPW_MOUNTS = ('A', 'B')
+
+    def get_fpw_mount(self):
+        """보호선 지지 방식: 'A' = 가동브래킷용 하부 밴드에 같이 걸림 (표준, 밴드 fpw 포트를 따름),
+        'B' = 별도 독립 밴드 (지금은 데이터셋 wire.offset.FPW 값). 없으면 'A'"""
+        value = str((self.dataset.get('wire') or {}).get('fpw_mount', 'A')).upper()
+        if value not in self.FPW_MOUNTS:
+            raise ValueError(f"wire.fpw_mount 는 {'/'.join(self.FPW_MOUNTS)} 중 하나: {value}")
+        return value
+
     def get_fpw_offset(self, current_structure):
         """구조물에 해당하는 보호선 오프셋"""
         fpw_offset_values = self.dataset['wire']['offset']['FPW']

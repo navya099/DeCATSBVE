@@ -555,3 +555,37 @@ def test_tension_ports_reproduce_constants():
     assert tension_geometry(None) == {}
     pole = SimpleNamespace(equipments=[device('흐름방지장치_강관주용', ComponentRole.ANTICREEP)])
     assert anticreep_height(pole, 9.9) == 5.7 and anticreep_height(SimpleNamespace(equipments=[]), 9.9) == 9.9
+
+
+def test_fpw_type_a_follows_lower_band():
+    """보호선 타입 A: 가동브래킷용 하부 밴드 fpw 포트 (기둥 뒤 0.239, 밴드 높이) — 밴드가 브래킷을 따라 오르면 보호선도.
+    이은 경간만 (첫 실행은 양 끝 데이터셋), 하부 밴드 없음·타입 B 는 데이터셋"""
+    from types import SimpleNamespace
+
+    from core.mast.mast_accessory.mast_accessory import MastAccessory
+    from core.parts.feeders import fpw_port
+    from core.wire.feeder_offset import wire_offsets
+    from enums.component_role import ComponentRole
+    data = _dataset(250)
+
+    def pole(gauge, rotation, structure, side, band_y):
+        bands = [] if band_y is None else [MastAccessory(name='가동브래킷용밴드4호_P10', index=691, rotation=rotation,
+                                                         offset=(gauge, band_y), role=ComponentRole.BAND_BRACKET,
+                                                         spec='하부')]
+        return SimpleNamespace(mast=SimpleNamespace(accessories=bands), equipments=[], structure=structure, side=side,
+                               wire_offsets=None, next_pole=None, next_structure=structure, next_side=side)
+
+    assert fpw_port(pole(-3.0, 0, '토공', -1, 5.1)) == (-3.239, 5.1)             # 데이터셋 토공 (3.239, 5.1) 과 같은 점
+    assert fpw_port(pole(3.5, 180, '교량', 1, 4.9)) == (3.739, 4.9)
+    assert (data.get_fpw_offset('교량')['x'], data.get_fpw_offset('교량')['y']) == (3.739, 4.9)   # 데이터셋 오타 수정
+    a, b = pole(-3.0, 0, '토공', -1, 5.3), pole(-3.5, 0, '교량', -1, 4.9)          # a 밴드가 브래킷을 따라 0.2 오름
+    assert wire_offsets(a, 'FPW', data.get_fpw_offset) == ((-3.239, 5.1), (-3.239, 5.1))    # 잇기 전: 데이터셋
+    a.next_pole = b
+    assert wire_offsets(a, 'FPW', data.get_fpw_offset) == ((-3.239, 5.3), (-3.739, 4.9))
+    assert wire_offsets(a, 'FPW', data.get_fpw_offset, fpw_mount='B')[0] == (-3.239, 5.1)
+    a.mast.accessories = []                                                    # 평행틀 개소 (하부 밴드 없음) → 데이터셋
+    assert wire_offsets(a, 'FPW', data.get_fpw_offset)[0] == (-3.239, 5.1)
+    assert data.get_fpw_mount() == 'A'
+    data.dataset['wire']['fpw_mount'] = 'c'
+    with pytest.raises(ValueError):
+        data.get_fpw_mount()
