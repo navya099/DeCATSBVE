@@ -180,7 +180,8 @@ def test_section_poles_heights():
     assert list(aj) == ['중간주_시점', '중앙주', '중간주_끝']
     f, run = aj['중간주_시점']
     assert (f.name, f.bracket_type, run.name) == ('F형_시점', 'I', 'AJ형_시점')
-    assert f.cantilever.hinge_lower == run.cantilever.hinge_lower == pytest.approx((-2.963, 5.19))
+    # 평행틀 웨브에 붙는 고리: 전주면 + 0.2 + 0.075 (A04C06 측면도 275)
+    assert f.cantilever.hinge_lower == run.cantilever.hinge_lower == pytest.approx((-2.888, 5.19))
     assert f.cantilever.cw == pytest.approx((-0.35, 5.63)) and f.cantilever.mw[1] == pytest.approx(6.88)
     assert f.cantilever.arm[0][1] == pytest.approx(5.63) and f.cantilever.drop is None   # 들린 전차선은 수평파이프에
     assert run.cantilever.cw == pytest.approx((-0.15, 5.08)) and run.cantilever.mw[1] == pytest.approx(6.48)
@@ -192,7 +193,7 @@ def test_section_poles_heights():
     assert [i.z for i in as_['중앙주']] == [-0.8, 0.8] and [i.z for i in as_['중간주_시점']] == [-0.5, 0.5]
     assert as_['중간주_시점'][0].cantilever.cw == pytest.approx((0.7, 5.63))
     tunnel = solve_section(ds, Lib(), load_catalog(), '터널', 798, 'airjoint')
-    assert tunnel['중앙주'][0].cantilever.hinge_lower == pytest.approx((-2.145, 5.08))
+    assert tunnel['중앙주'][0].cantilever.hinge_lower == pytest.approx((-2.07, 5.08))
 
 
 def test_solve_without_lift_unchanged():
