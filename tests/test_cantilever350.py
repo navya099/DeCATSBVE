@@ -55,7 +55,11 @@ def test_settings_from_dataset():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with open(os.path.join(root, 'config', 'railway_350.JSON'), encoding='utf-8') as f:
         ds = json.load(f)
-    assert DatasetGetter(ds).get_cantilever_settings() == DatasetGetter.CANTILEVER_DEFAULTS
+    assert DatasetGetter(ds).get_cantilever_settings() == {**DatasetGetter.CANTILEVER_DEFAULTS, 'i_arm': True}
+    assert DatasetGetter(ds).get_cantilever_settings('토공')['i_arm'] is True
+    assert DatasetGetter(ds).get_cantilever_settings('터널')['i_arm'] is False       # 터널 I 는 메시 형상
+    with pytest.raises(ValueError):
+        DatasetGetter({'bracket': {'cantilever': {'구조물': {'터널': {'i_arm': 1}}}}}).get_cantilever_settings('터널')
     assert DatasetGetter({'bracket': {'cantilever': {'spacing': 1.96}}}).get_cantilever_settings()['spacing'] == 1.96
     with pytest.raises(ValueError):
         DatasetGetter({'bracket': {'cantilever': {'spacing': 'x'}}}).get_cantilever_settings()
@@ -120,3 +124,21 @@ def test_tension_rigid_suspension_is_vertical():
         axis_y = lo[1] + (x0 - lo[0]) * math.tan(c.theta)
         assert (axis_y - y0) * math.cos(c.theta) == pytest.approx(0.05)
         assert c.arm[0][0] < x0 == pytest.approx(c.arm[1][0] - 0.075)  # 수평파이프가 보조파이프 + 캡 75 까지
+
+
+def test_tunnel_i_without_arm():
+    """수평·보조파이프 없는 I (터널 메시 형상): 곡선당김금구 고리는 경사파이프 축이 전차선 + 0.55 인 곳에서 0.07 아래.
+    터널-I 메시(고리 (−2.323, 4.954), 곡선당김금구 (−1.475, 5.561)) 와 3cm 안"""
+    s = {**DatasetGetter({}).get_cantilever_settings(), 'i_arm': False, 'mast_to_fitting': 0.0}
+    old = solve.__globals__['fitting_m']
+    solve.__globals__['fitting_m'] = lambda x1: -0.126        # 메시 하부 고리 높이 재현용
+    try:
+        c = solve(2.323, -0.2, 5.08, 1.4, 'I', s)
+    finally:
+        solve.__globals__['fitting_m'] = old
+    assert c.arm is None and c.rigid is None and set(c.lengths()) == {'slope', 'top', 'strut'}
+    assert math.dist(c.steady, (-1.475, 5.561)) < 0.03
+    o = solve(2.88, 0.2, 5.08, 1.4, 'O', s)                     # O 는 i_arm 과 무관
+    assert o.arm is not None and o.steady == pytest.approx((1.4, 5.63))
+    i = solve(2.88, -0.2, 5.08, 1.4, 'I', DatasetGetter({}).get_cantilever_settings())
+    assert i.arm is not None and i.steady == pytest.approx((-0.7, 5.63))
