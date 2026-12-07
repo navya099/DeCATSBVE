@@ -37,12 +37,12 @@ def test_matches_reference_script(bracket_type):
 
 
 def test_hinges_follow_inputs():
-    """고리는 전주면·브래킷높이로 정해지고 (편위·가고와 무관), 경사파이프 끝은 조가선 근처"""
+    """고리는 전주면·전차선 높이로 정해지고 (편위·가고와 무관), 경사파이프 끝은 조가선 근처"""
     s = DatasetGetter({}).get_cantilever_settings()
-    a = solve(3.145, -0.23, 5.08, 1.4, 'I', s)
-    b = solve(3.145, 0.23, 5.2, 1.2, 'O', s)
-    assert a.hinge_lower == b.hinge_lower == pytest.approx((-2.945, 5.08))
-    assert a.hinge_upper == pytest.approx((-2.945, 6.88))
+    a = solve(2.88, -0.23, 5.08, 1.4, 'I', s)
+    b = solve(2.88, 0.23, 5.08, 1.2, 'O', s)
+    assert a.hinge_lower == b.hinge_lower == pytest.approx((-2.68, 5.08))
+    assert a.hinge_upper == pytest.approx((-2.68, 6.88))
     assert abs(a.slope[1][1] - a.mw[1]) < 0.2 and abs(a.slope[1][0] - a.mw[0]) < 0.1
 
 
@@ -57,3 +57,23 @@ def test_settings_from_dataset():
     assert DatasetGetter({'bracket': {'cantilever': {'spacing': 1.96}}}).get_cantilever_settings()['spacing'] == 1.96
     with pytest.raises(ValueError):
         DatasetGetter({'bracket': {'cantilever': {'spacing': 'x'}}}).get_cantilever_settings()
+
+
+def test_fitting_height_from_contact_wire():
+    """하부 피팅 = 전차선 + m (A04B01: X1 ≤ 2.8 → 0, X1 > 2.8 → 0.11), 고정금구 = 피팅 − f.
+    스크립트 기본 (X1 2.68) 은 4.97 이 나오고, 경사파이프 끝은 m 과 관계없이 조가선 + 0.07 근처"""
+    s = DatasetGetter({}).get_cantilever_settings()
+    near = solve(2.88, -0.23, 5.08, 1.4, 'I', s)
+    far = solve(3.145, -0.23, 5.08, 1.4, 'I', s)          # X1 2.945
+    assert near.m == 0 and near.band_lower == pytest.approx(4.97) and near.band_upper == pytest.approx(6.88)
+    assert far.m == pytest.approx(0.11) and far.hinge_lower[1] == pytest.approx(5.19)
+    assert far.band_lower == pytest.approx(5.08) and far.hinge_upper[1] == pytest.approx(6.99)
+    assert solve(2.88, -0.23, 5.2, 1.4, 'I', s).band_lower == pytest.approx(5.09)    # 전차선을 따라감
+    for c in (near, far):
+        tip = _at_top(c)
+        assert abs(tip - (c.mw[1] + 0.07)) < 0.1
+
+
+def _at_top(c):
+    """경사파이프 축 끝 높이 (축 오프셋 0.11 만큼 기울어진 끝점이라 조가선+0.07 근처)"""
+    return c.slope[1][1]

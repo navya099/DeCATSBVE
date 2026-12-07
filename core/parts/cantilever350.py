@@ -7,27 +7,39 @@ BVE 출력은 구조물별 대표 메시를 그대로 쓰고 (파라메트릭 �
 
 좌표: x = 궤도중심 기준 (전주 쪽 −), y = 레일면 기준 높이.
     전주면 x = −g (건식게이지 g = 전주면 ~ 궤도중심)
-    하부 피팅(hinge_lower) = (−g + 전주면~피팅, 브래킷높이 + f)
+    하부 피팅(hinge_lower) = (−g + 전주면~피팅, 전차선높이 + m)     m = 표준조립도 A04B01 (아래 fitting_m)
+    하부 고정금구(밴드)   = 하부 피팅 − f   (스크립트 '브래킷 높이' 4970 = 5080 + 0 − 110)
     상부 피팅(hinge_upper) = 하부 피팅 + (0, 브래킷 간격 h)
     전차선 = (편위, 전차선높이), 조가선 = (편위, 전차선높이 + 가고)
-상수(전주면~피팅 0.2, 브래킷높이 4.97, f 0.11, h 1.8, 밴드간격 1.91, 수평파이프 0.6)는 데이터셋 bracket.cantilever.
+상수(전주면~피팅 0.2, f 0.11, h 1.8, 밴드간격 1.91, 수평파이프 0.6)는 데이터셋 bracket.cantilever.
 """
 import math
 from dataclasses import dataclass
 
 PIPE_GAP = 0.05          # 경사파이프 끝 ~ 상부파이프 끝, 보조파이프 이격 (스크립트 50mm)
 ARM_GAP = 0.055          # 경사파이프 축 ~ 수평파이프 시작 (55mm)
-SLOPE_LIFT = 0.07        # 경사파이프 끝이 조가선보다 높은 양 (스크립트 vertical = e + f − 110 + 70)
+SLOPE_LIFT = 0.07        # 경사파이프 끝이 조가선보다 높은 양 (스크립트 vertical = e + f − 110 + 70 = 피팅이 전차선 높이일 때)
 SLOPE_DROP = 0.11        # 경사파이프 축 오프셋 (110mm)
 ARM_END = {'I': -0.5, 'O': 1.375}   # 수평파이프 끝 = 편위 + (I: −600+100, O: 1200+100+75)
 RIGID_BACK = 0.4         # 보조파이프 시작 = 경사파이프 끝에서 400mm 뒤
 RIGID_ARM = 0.5          # 보조파이프 끝 = 수평파이프 끝에서 500mm 안
+M_LIMIT = 2.8            # A04B01: X1(피팅 ~ 궤도중심) ≤ 2800 이면 m = 0, 넘으면 m = 110
+M_RISE = 0.11
+
+
+def fitting_m(x1):
+    """전차선 ~ 하부 피팅 높이 m (표준조립도 A04B01 'LOCATION NOMINAL': 2100 ≤ X1 ≤ 2800 → 0, X1 > 2800 → 110).
+    2100 미만은 도면에 없어 0"""
+    return M_RISE if x1 > M_LIMIT + 1e-9 else 0.0
 
 
 @dataclass
 class Cantilever:
     hinge_lower: tuple
     hinge_upper: tuple
+    band_lower: float       # 하부 고정금구(밴드) 높이 = 하부 피팅 − f
+    band_upper: float       # 상부 밴드 높이 = 하부 밴드 + 밴드간격
+    m: float
     slope: tuple            # 경사파이프 (시작, 끝)
     top: tuple              # 상부파이프
     arm: tuple              # 수평파이프
@@ -65,12 +77,13 @@ def solve(gauge, stagger, cw_height, system_height, bracket_type, settings):
     bracket_type 'I' / 'O', settings = DatasetGetter.get_cantilever_settings()"""
     f = settings['fitting_rise']
     mast_gap = settings['mast_to_fitting']
-    vertical = system_height + f - SLOPE_DROP + SLOPE_LIFT
+    m = fitting_m(gauge - mast_gap)
+    vertical = system_height - m + SLOPE_LIFT       # 하부 피팅 ~ 조가선 + 0.07 (m = 0 이면 스크립트 식과 같음)
     horizontal = gauge - mast_gap + stagger
     slope_l = math.sqrt(horizontal ** 2 + vertical ** 2 - SLOPE_DROP ** 2)
     theta = math.atan(vertical / horizontal) + math.atan(SLOPE_DROP / slope_l)
 
-    lower = (-gauge + mast_gap, settings['bracket_height'] + f)
+    lower = (-gauge + mast_gap, cw_height + m)
     upper = (lower[0], lower[1] + settings['spacing'])
     slope_end = _at(lower, slope_l, theta)
     top_end = _at(slope_end, PIPE_GAP, theta + math.pi / 2)
@@ -84,6 +97,8 @@ def solve(gauge, stagger, cw_height, system_height, bracket_type, settings):
     rigid_end = (arm_end[0] - RIGID_ARM, arm_end[1] + PIPE_GAP)
 
     slope, top = (lower, slope_end), (upper, top_end)
-    return Cantilever(hinge_lower=lower, hinge_upper=upper, slope=slope, top=top, arm=(arm_start, arm_end),
+    band = lower[1] - f
+    return Cantilever(hinge_lower=lower, hinge_upper=upper, band_lower=band, band_upper=band + settings['band_spacing'],
+                      m=m, slope=slope, top=top, arm=(arm_start, arm_end),
                       rigid=(rigid_start, rigid_end), strut=_strut(slope, top, theta), theta=theta,
                       cw=(stagger, cw_height), mw=(stagger, cw_height + system_height))
