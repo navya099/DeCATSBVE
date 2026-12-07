@@ -198,10 +198,11 @@ def set_component(runner, pole, key, name=None, index=None, offset=None, rotatio
         new_name, new_index = resolve(runner.idxlib, name, index)
     new_offset = None if offset is None else (float(offset[0]), float(offset[1]))
     new_rotation = None if rotation is None else float(rotation)
-    saved = {k: getattr(obj, k) for k in ('index', 'name', 'bracket_name', 'label', 'offset', 'rotation', 'attach')
-             if hasattr(obj, k)}
-    from core.parts.bands import follow_pole, following_bands
+    saved = {k: getattr(obj, k) for k in ('index', 'name', 'bracket_name', 'label', 'offset', 'rotation', 'attach',
+                                          'fixed') if hasattr(obj, k)}
+    from core.parts.bands import assemble_pole, following_bands
     band_saved = [(b, b.offset) for b in following_bands(pole)]
+    bracket_saved = [(b, b.offset) for b in pole.brackets]
 
     if new_name is not None:
         obj.index = new_index
@@ -215,11 +216,13 @@ def set_component(runner, pole, key, name=None, index=None, offset=None, rotatio
         obj.offset = new_offset
         if getattr(obj, 'attach', ''):
             obj.attach = ''                     # 사용자가 위치를 정한 밴드는 브래킷을 따르지 않음 (core/parts/bands.py)
+        if isinstance(obj, BracketDATA):
+            obj.fixed = True                    # 사용자가 위치를 정한 브래킷은 포트 조립이 옮기지 않음 (core/parts/brackets.py)
     if new_rotation is not None:
         obj.rotation = new_rotation
     try:
-        if isinstance(obj, BracketDATA):        # 브래킷을 바꾸면 밴드가 따라감 → 그 결과로 기둥 범위 점검
-            follow_pole(pole, getattr(runner, 'idxlib', None))
+        if isinstance(obj, (BracketDATA, FittingDATA)):   # 브래킷·금구를 바꾸면 브래킷·밴드가 따라감 → 그 결과로 기둥 범위 점검
+            assemble_pole(pole, getattr(runner, 'idxlib', None))
             _guard_mast_range(runner, pole, 'mast')
         else:
             _guard_mast_range(runner, pole, key)
@@ -228,6 +231,8 @@ def set_component(runner, pole, key, name=None, index=None, offset=None, rotatio
             setattr(obj, k, v)
         for band, offset in band_saved:
             band.offset = offset
+        for bracket, offset in bracket_saved:
+            bracket.offset = offset
         raise
 
 

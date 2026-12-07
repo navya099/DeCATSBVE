@@ -42,6 +42,7 @@ def normalize(runner):
             pole.section = SectionType.parse(pole.section)
             _repair_mast_offset(runner, pole)
             _mark_legacy_bands(runner, pole)
+            _mark_legacy_brackets(runner, pole)
     if not hasattr(runner, 'wire_overrides') or runner.wire_overrides is None:
         runner.wire_overrides = {}
     _normalize_alignments(runner)
@@ -110,6 +111,25 @@ def _mark_legacy_bands(runner, pole):
             continue
         if table is not None and abs(float(offset[1]) - float(table)) < 1e-6:
             band.attach = hinge
+
+
+def _mark_legacy_brackets(runner, pole):
+    """구버전 .dat (BracketDATA.fixed 없음): 자동 생성 브래킷은 x 가 늘 0 이고 곡선당김금구 훅이 지지관 높이에 있었다.
+    그렇지 않은 브래킷은 사용자가 고친 것으로 보고 고정 (포트 조립이 옮기지 않음, core/parts/brackets.py)"""
+    from core.parts.brackets import hook, tube
+    from core.parts.catalog import load_catalog
+    catalog = None
+    for bracket in getattr(pole, 'brackets', None) or []:
+        if 'fixed' in vars(bracket):
+            continue
+        offset = getattr(bracket, 'offset', None)
+        fixed = isinstance(offset, (tuple, list)) and abs(float(offset[0])) > 1e-9
+        if not fixed:
+            catalog = catalog or load_catalog()
+            idxlib = getattr(runner, 'idxlib', None)
+            point, line = hook(bracket, idxlib, catalog), tube(bracket, idxlib, catalog)
+            fixed = point is not None and line is not None and abs(point[1] - line[2]) > 1e-6
+        bracket.fixed = fixed
 
 
 def _repair_mast_offset(runner, pole):

@@ -1,0 +1,117 @@
+"""포트 조립 3b — 브래킷은 곡선당김금구(전차선)와 밴드(기둥) 사이에 놓인다 (docs/port_assembly.md 3절, 코어, GUI 없이 동작)
+
+시공 순서 (사용자): 브래킷 조립 → 곡선당김금구 조립 → 전차선 높이에 맞춰 브래킷을 전주에 댄다 → 밴드 체결.
+
+    곡선당김금구: registration = 전차선 지지점 (편위, h) — 기준 (지금처럼 전선 위치에 놓임)
+                  clamp = 꼬리 훅 위끝 → 브래킷 수평 지지관(구간 포트 'steady_arm')에 걸린다
+    브래킷 y   = 훅 높이 − 지지관 높이         (전차선 높이에서)
+    브래킷 x   = 밴드 ear − 브래킷 고리 x      (기둥에서 — 기둥·고리 사이 거리는 밴드가 정함, 밴드가 있는 전주만)
+    편위는 클램프를 지지관을 따라 밀어 맞춘다 (150·250급) → 훅이 지지관 선분 안이면 맞물림, 밖이면 "편위 조정 범위 초과"
+
+옮기지 않는 브래킷: 사용자가 위치를 정한 것(BracketDATA.fixed), 카탈로그에 포트가 없는 것(지금 위치 그대로),
+복주 두 번째 전주 브래킷(on_twin — 밴드가 없음). 밴드 높이는 그 다음 core/parts/bands.follow_pole 이 브래킷 고리에 맞춘다.
+"""
+from core.parts.assemble import _clean, _name, component_port
+
+HOOK = 'clamp'
+TUBE = 'steady_arm'
+
+
+def _mirror(rotation):
+    return -1 if abs(float(rotation or 0) % 360 - 180) < 1e-6 else 1
+
+
+def steady_arm(bracket):
+    """브래킷의 곡선당김금구 (역할 FIT_STEADY 또는 이름). 없으면 None"""
+    from enums.component_role import ComponentRole
+    for fitting in getattr(bracket, 'fittings', None) or []:
+        if getattr(fitting, 'role', '') == ComponentRole.FIT_STEADY or '곡선당김' in str(getattr(fitting, 'label', '')):
+            return fitting
+    return None
+
+
+def tube(bracket, idxlib, catalog):
+    """브래킷 지지관의 레일 좌표 (x 작은 쪽, x 큰 쪽, y). 카탈로그에 없으면 None"""
+    spec = catalog.get(_name(idxlib, getattr(bracket, 'index', None)))
+    seg = spec.segment(TUBE) if spec is not None else None
+    offset = getattr(bracket, 'offset', None)
+    if seg is None or not isinstance(offset, (tuple, list)):
+        return None
+    m = _mirror(getattr(bracket, 'rotation', 0))
+    (x1, y1, _), (x2, _, _) = seg
+    a, b = offset[0] + m * x1, offset[0] + m * x2
+    return min(a, b), max(a, b), offset[1] + y1
+
+
+def hook(bracket, idxlib, catalog):
+    """곡선당김금구 훅(clamp)의 레일 좌표. 금구가 없거나 카탈로그에 없으면 None"""
+    return component_port(steady_arm(bracket), idxlib, HOOK, catalog)
+
+
+def place_y(bracket, idxlib, catalog):
+    """브래킷 높이를 곡선당김금구 훅에 맞춘다 (지지관 높이 = 훅 높이). 반환: 바꿨는지"""
+    point, line = hook(bracket, idxlib, catalog), tube(bracket, idxlib, catalog)
+    if point is None or line is None:
+        return False
+    y = _clean(bracket.offset[1] + point[1] - line[2])
+    if y == bracket.offset[1]:
+        return False
+    bracket.offset = (bracket.offset[0], y)
+    return True
+
+
+def place_x(pole, idxlib, catalog):
+    """전주 브래킷들의 고리를 밴드 ear 에 맞춘다 (x). 반환: 바꾼 브래킷 수"""
+    from core.parts.bands import following_bands
+    ear = None
+    for band in following_bands(pole):
+        ear = component_port(band, idxlib, 'ear', catalog)
+        if ear is not None:
+            break
+    if ear is None:
+        return 0
+    changed = 0
+    for bracket in getattr(pole, 'brackets', None) or []:
+        if getattr(bracket, 'on_twin', False) or getattr(bracket, 'fixed', False):
+            continue
+        spec = catalog.get(_name(idxlib, getattr(bracket, 'index', None)))
+        if spec is None or not spec.has('hinge_upper'):
+            continue
+        x = _clean(ear[0] - _mirror(bracket.rotation) * spec.port('hinge_upper')[0])
+        if x != bracket.offset[0]:
+            bracket.offset = (x, bracket.offset[1])
+            changed += 1
+    return changed
+
+
+def place_pole(pole, idxlib, catalog):
+    """전주 하나의 브래킷 위치 (y: 곡선당김금구, x: 밴드). 반환: 바꾼 브래킷 수"""
+    changed = 0
+    for bracket in getattr(pole, 'brackets', None) or []:
+        if getattr(bracket, 'on_twin', False) or getattr(bracket, 'fixed', False):
+            continue
+        changed += place_y(bracket, idxlib, catalog)
+    return changed + place_x(pole, idxlib, catalog)
+
+
+def arm_misfits(pole, idxlib, catalog, tolerance):
+    """곡선당김금구 훅이 브래킷 지지관에 걸리지 않는 브래킷 [(브래킷 이름, 금구 이름, 벗어난 x, 높이 차)]"""
+    out = []
+    for bracket in getattr(pole, 'brackets', None) or []:
+        point, line = hook(bracket, idxlib, catalog), tube(bracket, idxlib, catalog)
+        if point is None or line is None:
+            continue
+        lo, hi, y = line
+        dx = point[0] - lo if point[0] < lo else point[0] - hi if point[0] > hi else 0.0
+        dy = point[1] - y
+        if round(abs(dx), 6) > tolerance or round(abs(dy), 6) > tolerance:
+            out.append((getattr(bracket, 'bracket_name', '') or str(bracket.index),
+                        str(getattr(steady_arm(bracket), 'label', '')), dx, dy))
+    return out
+
+
+def describe_arm(item):
+    bracket, arm, dx, dy = item
+    if abs(dx) > abs(dy):
+        return f'{arm} 훅이 {bracket} 지지관 끝에서 {abs(dx):.3f}m 벗어남 (편위 조정 범위 초과)'
+    return f'{arm} 훅이 {bracket} 지지관과 높이 {dy:+.3f}m 어긋남 (맞물림 오차)'

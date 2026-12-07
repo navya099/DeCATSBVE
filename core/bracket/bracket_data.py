@@ -18,3 +18,5 @@ class BracketDATA:
     # 측점 보정 (m): 한 지지점에 같은 방향 브래킷 둘을 평행틀로 나눠 달 때 (core/station/bracket_frames.py).
     # 0 이면 전주 측점 (구버전 .dat 는 속성이 없을 수 있어 getattr 로 읽는다)
     dpos: float = 0.0
+    # 사용자가 위치(offset)를 정한 브래킷 — 포트 조립(core/parts/brackets.py)이 옮기지 않는다. 구버전 .dat 은 False
+    fixed: bool = False

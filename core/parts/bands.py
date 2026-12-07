@@ -68,12 +68,21 @@ def follow_pole(pole, idxlib, catalog=None):
     return changed
 
 
+def assemble_pole(pole, idxlib, catalog=None):
+    """전주 하나 조립: 브래킷(y 는 곡선당김금구, x 는 밴드 — core/parts/brackets.py) → 밴드 높이(브래킷 고리).
+    반환: 바꾼 부품 수"""
+    from core.parts.brackets import place_pole
+    from core.parts.catalog import load_catalog
+    catalog = catalog or load_catalog()
+    return place_pole(pole, idxlib, catalog) + follow_pole(pole, idxlib, catalog)
+
+
 def follow_brackets(runner):
-    """모든 전주의 가동브래킷용 밴드를 브래킷 고리에 맞춘다 (rebuild 가 브래킷 확정 뒤에 부름). 반환: 바꾼 밴드 수"""
+    """모든 전주 조립 (assemble_pole — rebuild 가 브래킷 확정 뒤에 부름). 반환: 바꾼 부품 수"""
     from core.parts.catalog import load_catalog
     catalog = load_catalog()
     idxlib = getattr(runner, 'idxlib', None)
-    return sum(follow_pole(pole, idxlib, catalog) for poles in (runner.poledata or {}).values() for pole in poles)
+    return sum(assemble_pole(pole, idxlib, catalog) for poles in (runner.poledata or {}).values() for pole in poles)
 
 
 def closure(band, bracket, hinge, idxlib, catalog):
