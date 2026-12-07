@@ -1235,7 +1235,19 @@
       "Gc": 1.925
     },
     "checked": true,
-    "_note": "터널 브래킷 (h 5.0 메시) — 하수강에 붙음(밴드 없음), 지지관만"
+    "_note": "터널 브래킷 (h 5.0 메시) — 터널 하수강에 붙음(밴드 없음). hanger_upper/lower = 상·하부 지지금구 블록의 하수강 쪽 면 (x 메시 최소, y 블록 중심) — 터널하수강 face 에 맞댐 (3b)",
+    "ports": {
+      "hanger_upper": [
+        -2.014,
+        5.7485,
+        0.0
+      ],
+      "hanger_lower": [
+        -2.014,
+        4.9455,
+        0.0
+      ]
+    }
   },
   "CaKo250-Tn-O": {
     "kind": "bracket",
@@ -1273,7 +1285,19 @@
       "Gc": 1.925
     },
     "checked": true,
-    "_note": "터널 브래킷 (h 5.0 메시) — 하수강에 붙음(밴드 없음), 지지관만"
+    "_note": "터널 브래킷 (h 5.0 메시) — 터널 하수강에 붙음(밴드 없음). hanger_upper/lower = 상·하부 지지금구 블록의 하수강 쪽 면 (x 메시 최소, y 블록 중심) — 터널하수강 face 에 맞댐 (3b)",
+    "ports": {
+      "hanger_upper": [
+        -2.025,
+        5.7485,
+        0.0
+      ],
+      "hanger_lower": [
+        -2.025,
+        4.9455,
+        0.0
+      ]
+    }
   },
   "CaKo250-Tn-AJ-I": {
     "kind": "bracket",
@@ -1311,7 +1335,19 @@
       "Gc": 1.925
     },
     "checked": true,
-    "_note": "터널 브래킷 (h 5.0 메시) — 하수강에 붙음(밴드 없음), 지지관만"
+    "_note": "터널 브래킷 (h 5.0 메시) — 터널 하수강에 붙음(밴드 없음). hanger_upper/lower = 상·하부 지지금구 블록의 하수강 쪽 면 (x 메시 최소, y 블록 중심) — 터널하수강 face 에 맞댐 (3b)",
+    "ports": {
+      "hanger_upper": [
+        -2.014,
+        5.7485,
+        0.0
+      ],
+      "hanger_lower": [
+        -2.014,
+        4.9455,
+        0.0
+      ]
+    }
   },
   "CaKo250-Tn-AJ-O": {
     "kind": "bracket",
@@ -1349,7 +1385,19 @@
       "Gc": 1.925
     },
     "checked": true,
-    "_note": "터널 브래킷 (h 5.0 메시) — 하수강에 붙음(밴드 없음), 지지관만"
+    "_note": "터널 브래킷 (h 5.0 메시) — 터널 하수강에 붙음(밴드 없음). hanger_upper/lower = 상·하부 지지금구 블록의 하수강 쪽 면 (x 메시 최소, y 블록 중심) — 터널하수강 face 에 맞댐 (3b)",
+    "ports": {
+      "hanger_upper": [
+        -2.025,
+        5.7485,
+        0.0
+      ],
+      "hanger_lower": [
+        -2.025,
+        4.9455,
+        0.0
+      ]
+    }
   },
   "곡선당김금구": {
     "kind": "steady_arm",
@@ -1599,7 +1647,18 @@
     "kind": "bracket",
     "source": "mesh",
     "origin": "rail",
-    "ports": {},
+    "ports": {
+      "hanger_upper": [
+        -1.939,
+        5.75,
+        0.0
+      ],
+      "hanger_lower": [
+        -1.939,
+        4.9535,
+        0.0
+      ]
+    },
     "segments": {
       "messenger": [
         [
@@ -1615,13 +1674,24 @@
       ]
     },
     "checked": true,
-    "_note": "터널 F형 브래킷 (h 5.0 메시) — 하수강에 붙음, 상부 파이프(조가선 지지금구)만"
+    "_note": "터널 브래킷 (h 5.0 메시) — 터널 하수강에 붙음(밴드 없음). hanger_upper/lower = 상·하부 지지금구 블록의 하수강 쪽 면 (x 메시 최소, y 블록 중심) — 터널하수강 face 에 맞댐 (3b)"
   },
   "CaKo250-Tn-F(L)": {
     "kind": "bracket",
     "source": "mesh",
     "origin": "rail",
-    "ports": {},
+    "ports": {
+      "hanger_upper": [
+        -1.939,
+        5.75,
+        0.0
+      ],
+      "hanger_lower": [
+        -1.939,
+        4.9535,
+        0.0
+      ]
+    },
     "segments": {
       "messenger": [
         [
@@ -1637,7 +1707,7 @@
       ]
     },
     "checked": true,
-    "_note": "터널 F형 브래킷 (h 5.0 메시) — 하수강에 붙음, 상부 파이프(조가선 지지금구)만"
+    "_note": "터널 브래킷 (h 5.0 메시) — 터널 하수강에 붙음(밴드 없음). hanger_upper/lower = 상·하부 지지금구 블록의 하수강 쪽 면 (x 메시 최소, y 블록 중심) — 터널하수강 face 에 맞댐 (3b)"
   },
   "조가선지지금구-에어조인트용": {
     "kind": "messenger_fitting",
@@ -1695,5 +1765,32 @@
     },
     "checked": true,
     "_note": "조가선 지지금구: wire = 조가선 잡는 점(원점), pipe = 브래킷 상부 파이프 중심 (조가선 아래 0.1 — 데이터셋 배치 규칙: 지지금구 높이 = 상부 파이프 6.3 + 0.1)"
+  },
+  "터널하수강": {
+    "kind": "hanger",
+    "source": "mesh",
+    "origin": "rail",
+    "ports": {
+      "face": [
+        0.075,
+        0.0,
+        0.0
+      ],
+      "top": [
+        0.0,
+        7.728,
+        0.0
+      ],
+      "bottom": [
+        0.0,
+        4.728,
+        0.0
+      ]
+    },
+    "dims": {
+      "width": 0.15
+    },
+    "checked": true,
+    "_note": "H형 0.15 (레일원점 높이 y 4.728~7.728, x ±0.075). face = 선로 쪽 플랜지 면 (Tn 브래킷 지지금구가 맞닿음). base 포트를 두지 않음 — 기둥처럼 기초에 세우는 조립(core/parts/assemble.py)에 들지 않게. bottom~top = 브래킷이 달릴 수 있는 범위"
   }
 }

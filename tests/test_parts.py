@@ -445,3 +445,36 @@ def test_messenger_fitting_rests_on_upper_pipe():
     mw.offset = (0.3, 6.4)                                              # 파이프 끝 0.254 를 넘는 편위
     ((_, _, dx, dy),) = messenger_misfits(pole, lib, catalog, 0.02)
     assert abs(dx - 0.046) < 1e-9
+
+
+def test_tunnel_bracket_meets_tunnel_hanger():
+    """터널: 하수강을 먼저 앵커하고 Tn 브래킷 지지금구 면(hanger_upper)을 하수강 플랜지 면(face)에 맞댄다 (사용자 결정).
+    하수강은 일반 터널은 기둥 자리(Mast), 에어조인트 터널은 브래킷 금구(역할 HANGER)"""
+    from core.bracket.bracket_data import BracketDATA
+    from core.bracket.fitting_data import FittingDATA
+    from core.mast.mastdata import Mast
+    from core.parts.brackets import place_tunnel, tunnel_misfits
+    from types import SimpleNamespace
+    from enums.component_role import ComponentRole
+    catalog = PartCatalog({
+        'T': {'kind': 'bracket', 'ports': {'hanger_upper': [-2.014, 5.7485, 0], 'hanger_lower': [-2.014, 4.9455, 0]}},
+        'H': {'kind': 'hanger', 'ports': {'face': [0.075, 0, 0], 'top': [0, 7.728, 0], 'bottom': [0, 4.728, 0]}}})
+    lib = _Lib({1: 'T', 9: 'H'})
+    for gauge, rotation in ((-2.15, 0), (2.15, 180)):
+        bracket = BracketDATA(bracket_type='I', index=1, offset=(0, 0), rotation=rotation, bracket_name='T')
+        hanger = Mast(name='H', index=9, offset=(gauge, 0), rotation=rotation, base=None, accessories=[],
+                      role=ComponentRole.HANGER)
+        pole = SimpleNamespace(brackets=[bracket], mast=hanger, equipments=[])
+        assert len(tunnel_misfits(pole, lib, catalog, 0.02)) == 2                 # 메시대로면 6.1cm 떠 있음
+        assert place_tunnel(pole, lib, catalog) == 1
+        m = -1 if rotation else 1
+        assert bracket.offset == (round(m * -0.061, 6), 0)                       # 하수강 쪽으로
+        assert tunnel_misfits(pole, lib, catalog, 0.02) == []
+    pole.mast = None                                                             # 에어조인트 터널: 브래킷 금구로 단 하수강
+    bracket.offset = (0, 0)
+    bracket.fittings.append(FittingDATA(index=9, label='H', offset=(2.15, 0), rotation=180, role=ComponentRole.HANGER))
+    place_tunnel(pole, lib, catalog)
+    assert bracket.offset == (0.061, 0)
+    bracket.offset = (0.061, 3.0)                                                # 하수강 위끝 밖
+    (found, *_) = tunnel_misfits(pole, lib, catalog, 0.02)
+    assert found[2] == 'hanger_upper' and found[6] == 7.728
