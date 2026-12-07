@@ -10,6 +10,7 @@
     평행틀 y    = 브래킷 hinge_upper 높이 − 귀 높이   (밴드처럼 브래킷을 따름 — EquipmentDATA.attach='hinge_upper')
 
 카탈로그에 없는 평행틀(터널 G2.1 등)·평행틀이 없는 전주는 예전 상수와 지금 위치 그대로.
+평행틀은 I·O(AJ)형 브래킷을 따르고, F형(인상) 브래킷은 F 취부 귀(ear_f_*, 150급 +0.3 — KR DR E-03100-16 A–B)에 건다.
 브래킷 상·하부 고리 간격이 평행틀 귀 간격과 다르면(150급 레거시 OpG 1.0m·1.2m ↔ 일반철도용 평행틀 1.2m·1.4m) 평행틀을
 옮기지 않는다 — 어느 메시가 맞는지 도면 확인 전 (docs/decisions.md 보류). 어긋남은 frame_misfits 가 보고.
 """
@@ -18,6 +19,10 @@ from core.parts.assemble import _clean, _name, component_port, placed_port
 FRAME_TYPE = '평행틀'
 EAR = 'ear_upper_rear'
 EAR_LOWER = 'ear_lower_rear'
+# F형(인상) 브래킷 취부 위치 (KR DR E-03100-16 평행틀 "가동브래키트의 취부도" A–B — I·O형 C–D 보다 300 위, 50mm 구멍으로 조정).
+# 카탈로그에 이 포트가 없는 평행틀(250급 — CaKo250 F형 메시는 인상이 메시에 들어 있어 I·O 와 같은 귀)은 일반 귀
+EAR_F = 'ear_f_upper_rear'
+EAR_F_LOWER = 'ear_f_lower_rear'
 PAIR_D = 0.528          # 카탈로그에 없는 1M 틀 (에어조인트 2·4호주, 인류 구간 B — 메시와 같음)
 LEGACY_MIDDLE_D = 0.8   # 카탈로그에 없는 1.6M 틀 (메시 확인 전 — 예전 출력 그대로)
 
@@ -63,6 +68,31 @@ def frame_ear(pole, idxlib, catalog):
     return None
 
 
+def is_f(bracket):
+    """F형(인상) 브래킷인지"""
+    from enums.component_role import ComponentRole
+    return getattr(bracket, 'role', '') == ComponentRole.BRACKET_F or getattr(bracket, 'bracket_type', '') == 'F'
+
+
+def ears_for(spec, bracket):
+    """브래킷이 걸릴 평행틀 귀 (상부, 하부) — F형 브래킷은 F 취부 귀가 있으면 그것"""
+    if is_f(bracket) and spec.has(EAR_F):
+        return EAR_F, EAR_F_LOWER
+    return EAR, EAR_LOWER
+
+
+def frame_reference(pole, idxlib, catalog):
+    """평행틀이 따라갈 브래킷: I·O(AJ)형 — 인상되지 않은 쪽 (도면 C–D). 없으면 bands.reference_bracket"""
+    from core.parts.bands import HINGES, reference_bracket
+    for bracket in getattr(pole, 'brackets', None) or []:
+        if getattr(bracket, 'on_twin', False) or is_f(bracket):
+            continue
+        spec = catalog.get(_name(idxlib, getattr(bracket, 'index', None)))
+        if spec is not None and all(spec.has(h) for h in HINGES):
+            return bracket
+    return reference_bracket(pole, idxlib, catalog)
+
+
 def same_spacing(spec, bracket, idxlib, catalog):
     """브래킷 상·하부 고리 간격 = 평행틀 상·하부 귀 간격인지 (한쪽이라도 포트가 없으면 True — 지금처럼 상부를 따름)"""
     upper = component_port(bracket, idxlib, 'hinge_upper', catalog)
@@ -74,18 +104,17 @@ def same_spacing(spec, bracket, idxlib, catalog):
 
 def follow_frames(pole, idxlib, catalog):
     """브래킷을 따르는 평행틀(attach)의 높이를 기준 브래킷 hinge_upper 에 맞춘다. 반환: 바꾼 수"""
-    from core.parts.bands import reference_bracket
     changed = 0
     bracket = None
     for frame in frames(pole):
         if getattr(frame, 'attach', '') != 'hinge_upper' or not isinstance(getattr(frame, 'offset', None), (tuple, list)):
             continue
         spec = frame_spec(frame, idxlib, catalog)
-        bracket = bracket or reference_bracket(pole, idxlib, catalog)
+        bracket = bracket or frame_reference(pole, idxlib, catalog)
         port = component_port(bracket, idxlib, 'hinge_upper', catalog) if bracket is not None else None
         if spec is None or port is None or not same_spacing(spec, bracket, idxlib, catalog):
             continue
-        y = _clean(port[1] - spec.port(EAR)[1])
+        y = _clean(port[1] - spec.port(ears_for(spec, bracket)[0])[1])
         if y != frame.offset[1]:
             frame.offset = (frame.offset[0], y)
             changed += 1
@@ -102,7 +131,7 @@ def frame_misfits(pole, idxlib, catalog, tolerance):
         for bracket in getattr(pole, 'brackets', None) or []:
             if getattr(bracket, 'on_twin', False):
                 continue
-            for hinge, ear in (('hinge_upper', EAR), ('hinge_lower', EAR_LOWER)):
+            for hinge, ear in zip(('hinge_upper', 'hinge_lower'), ears_for(spec, bracket)):
                 port = component_port(bracket, idxlib, hinge, catalog)
                 if port is None or not spec.has(ear):
                     continue

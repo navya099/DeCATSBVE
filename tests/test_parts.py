@@ -692,3 +692,25 @@ def test_150_frames_match_legacy_brackets():
         frame, br = catalog.get(name), catalog.get(bracket)
         assert frame.port(EAR)[1] == br.port('hinge_upper')[1]
         assert frame.port(EAR_LOWER)[1] == br.port('hinge_lower')[1]
+
+
+def test_f_bracket_hangs_on_f_ears():
+    """KR DR E-03100-16 평행틀 취부도: F형(인상) 브래킷은 I·O형보다 300 위(A–B). 평행틀은 I·O(AJ)형을 따르고 F형은 F 귀에 —
+    F형이 첫 브래킷이어도 평행틀이 인상 높이로 올라가지 않는다"""
+    from types import SimpleNamespace
+
+    from core.bracket.bracket_data import BracketDATA
+    from core.equipment.equipment_data import EquipmentDATA
+    from core.parts.frames import follow_frames, frame_misfits
+    from enums.component_role import ComponentRole
+    catalog = load_catalog()
+    lib = _Lib({630: 'G3.0_O_곡선용', 1780: '일반철도용_평행틀_150-G3.0-1M'})
+    frame = EquipmentDATA(name='일반철도용_평행틀_150-G3.0-1M', index=1780, offset=(-3.0, 0.3), type='평행틀', attach='hinge_upper')
+    f = BracketDATA(bracket_type='F', index=630, offset=(0, 0.3), role=ComponentRole.BRACKET_F)
+    aj = BracketDATA(bracket_type='AJ', index=630, offset=(0, 0), role=ComponentRole.BRACKET_AJ)
+    pole = SimpleNamespace(brackets=[f, aj], equipments=[frame], mast=None)
+    assert follow_frames(pole, lib, catalog) == 1 and frame.offset == (-3.0, 0.0)
+    assert frame_misfits(pole, lib, catalog, 0.02) == []
+    f.offset = (0, 0.37)                                     # 150급 에어섹션 인상 0.37 → F 귀에서 7cm
+    found = frame_misfits(pole, lib, catalog, 0.02)
+    assert [m[2] for m in found] == ['hinge_upper', 'hinge_lower'] and all(m[4] == pytest.approx(0.07) for m in found)
