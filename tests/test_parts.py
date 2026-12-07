@@ -718,3 +718,16 @@ def test_f_bracket_hangs_on_f_ears():
     f.offset = (0, 0.6)                                      # 구멍 범위(위 0.1) 밖 → 맨 위 구멍(0.4)에서 0.2 — 상·하부 고리 보고
     found = frame_misfits(pole, lib, catalog, 0.02)
     assert [m[2] for m in found] == ['hinge_upper', 'hinge_lower'] and all(m[4] == pytest.approx(0.2) for m in found)
+
+
+def test_350_brackets_have_hinges():
+    """350급 구조물별 대표 브래킷(I/O 곡선용) — 기둥 쪽 위·아래 고리 (애자 끝), 상하 간격 약 1.74~1.78m"""
+    from core.parts.catalog import load_catalog
+    catalog = load_catalog()
+    for structure, gauge in (('토공', 3.267), ('교량', 3.5156), ('터널', 2.295)):
+        for io in ('I', 'O'):
+            spec = catalog.get(f'{structure}-{io}_곡선용')
+            assert spec is not None and spec.has('hinge_upper') and spec.has('hinge_lower')
+            up, lo = spec.port('hinge_upper'), spec.port('hinge_lower')
+            assert 1.7 < up[1] - lo[1] < 1.8
+            assert 0 < gauge + up[0] < 0.4           # 고리는 기둥(지지물) 앞쪽 0.4m 안

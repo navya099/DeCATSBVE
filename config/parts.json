@@ -2346,5 +2346,151 @@
     },
     "checked": true,
     "_note": "150급 레거시 메시 (철도표준라이브러리 일반철도 브래킷): 곡선당김금구가 함께 그려져 있어 지지관(steady_arm)·상부 파이프(messenger) 구간 포트는 아직 없음 — 브래킷 x·밴드 높이만 포트로. 고리 = 기둥 쪽 클램프 중심 (P10 밴드 ear 0.234 기준 Gc = G − 0.234)"
+  },
+  "토공-I_곡선용": {
+    "_note": "350급 고속철도 가동브래킷 구조물별 대표 메시 (파라메트릭 아님, port_assembly.md 3절). 고리 = 기둥 쪽 장간애자 축 끝 (메시 애자 정점 PCA 축, 회전 금구 연결점). 곡선당김금구가 함께 그려져 있어 steady_arm·messenger 구간 포트는 아직 없음. 현장마다 치수 가변 — 표준도 기반 메시 측정값",
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "mesh",
+    "origin": "rail",
+    "ports": {
+      "hinge_lower": [
+        -2.909,
+        5.157,
+        0.0
+      ],
+      "hinge_upper": [
+        -2.901,
+        6.893,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.267,
+      "H": 1.736
+    },
+    "checked": false
+  },
+  "토공-O_곡선용": {
+    "_note": "350급 고속철도 가동브래킷 구조물별 대표 메시 (파라메트릭 아님, port_assembly.md 3절). 고리 = 기둥 쪽 장간애자 축 끝 (메시 애자 정점 PCA 축, 회전 금구 연결점). 곡선당김금구가 함께 그려져 있어 steady_arm·messenger 구간 포트는 아직 없음. 현장마다 치수 가변 — 표준도 기반 메시 측정값",
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "mesh",
+    "origin": "rail",
+    "ports": {
+      "hinge_lower": [
+        -2.892,
+        5.196,
+        0.0
+      ],
+      "hinge_upper": [
+        -2.88,
+        6.897,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.267,
+      "H": 1.701
+    },
+    "checked": false
+  },
+  "교량-I_곡선용": {
+    "_note": "350급 고속철도 가동브래킷 구조물별 대표 메시 (파라메트릭 아님, port_assembly.md 3절). 고리 = 기둥 쪽 장간애자 축 끝 (메시 애자 정점 PCA 축, 회전 금구 연결점). 곡선당김금구가 함께 그려져 있어 steady_arm·messenger 구간 포트는 아직 없음. 현장마다 치수 가변 — 표준도 기반 메시 측정값",
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "mesh",
+    "origin": "rail",
+    "ports": {
+      "hinge_lower": [
+        -3.151,
+        5.174,
+        0.0
+      ],
+      "hinge_upper": [
+        -3.144,
+        6.954,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.5156,
+      "H": 1.78
+    },
+    "checked": false
+  },
+  "교량-O_곡선용": {
+    "_note": "350급 고속철도 가동브래킷 구조물별 대표 메시 (파라메트릭 아님, port_assembly.md 3절). 고리 = 기둥 쪽 장간애자 축 끝 (메시 애자 정점 PCA 축, 회전 금구 연결점). 곡선당김금구가 함께 그려져 있어 steady_arm·messenger 구간 포트는 아직 없음. 현장마다 치수 가변 — 표준도 기반 메시 측정값",
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "mesh",
+    "origin": "rail",
+    "ports": {
+      "hinge_lower": [
+        -3.137,
+        5.195,
+        0.0
+      ],
+      "hinge_upper": [
+        -3.122,
+        6.933,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 3.5156,
+      "H": 1.738
+    },
+    "checked": false
+  },
+  "터널-I_곡선용": {
+    "_note": "350급 고속철도 가동브래킷 구조물별 대표 메시 (파라메트릭 아님, port_assembly.md 3절). 고리 = 기둥 쪽 장간애자 축 끝 (메시 애자 정점 PCA 축, 회전 금구 연결점). 곡선당김금구가 함께 그려져 있어 steady_arm·messenger 구간 포트는 아직 없음. 현장마다 치수 가변 — 표준도 기반 메시 측정값 (터널: 애자 끝판 반지름 0.067, 축 중심에 정점 없음 → dims.ring 0.07)",
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "mesh",
+    "origin": "rail",
+    "ports": {
+      "hinge_lower": [
+        -2.125,
+        5.137,
+        0.0
+      ],
+      "hinge_upper": [
+        -2.105,
+        6.864,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 2.295,
+      "H": 1.727,
+      "ring": 0.07
+    },
+    "checked": false
+  },
+  "터널-O_곡선용": {
+    "_note": "350급 고속철도 가동브래킷 구조물별 대표 메시 (파라메트릭 아님, port_assembly.md 3절). 고리 = 기둥 쪽 장간애자 축 끝 (메시 애자 정점 PCA 축, 회전 금구 연결점). 곡선당김금구가 함께 그려져 있어 steady_arm·messenger 구간 포트는 아직 없음. 현장마다 치수 가변 — 표준도 기반 메시 측정값 (터널: 애자 끝판 반지름 0.067, 축 중심에 정점 없음 → dims.ring 0.07)",
+    "kind": "bracket",
+    "family": "cantilever",
+    "source": "mesh",
+    "origin": "rail",
+    "ports": {
+      "hinge_lower": [
+        -2.119,
+        5.132,
+        0.0
+      ],
+      "hinge_upper": [
+        -2.103,
+        6.866,
+        0.0
+      ]
+    },
+    "dims": {
+      "G": 2.295,
+      "H": 1.734,
+      "ring": 0.07
+    },
+    "checked": false
   }
 }
