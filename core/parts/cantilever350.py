@@ -15,8 +15,8 @@ BVE 출력은 구조물별 대표 메시를 그대로 쓰고 (파라메트릭 �
 상수(전주면~피팅 0.2, f 0.11, h 1.8, 밴드간격 1.91, 수평파이프 0.6)는 데이터셋 bracket.cantilever.
 
 에어조인트·에어섹션 (solve_section): 평행틀(A04C06·A04C07, A04C13·A04C14)에 브래킷 2개 — 고리 높이는 같고
-선로 방향으로 ±평행틀 간격/2. 가동고리 금구(A04C05: 설치면 ~ 수직핀 138, ~ 고리 200)가 평행틀 ㄷ150x75 웨브에
-붙으므로 전주면 ~ 고리 = 0.2 + 0.075 = 0.275 (A04C06·A04C07 측면도 275 · 213). 브래킷마다 가고가 다르다 (조립도 A04B01 8-5·8-6, De-CAT350 교재 80쪽):
+선로 방향으로 ±평행틀 간격/2. 전주면 ~ 고리는 일반 브래킷과 같은 하나의 값(데이터셋 mast_to_fitting, 표준 0.2 —
+사용자 결정: 고리 거리는 종류에 상관없이 통일, 부속이 모두 따른다). 브래킷마다 가고가 다르다 (조립도 A04B01 8-5·8-6, De-CAT350 교재 80쪽):
     중간주: 작용 브래킷 가고 1.40 · F형(비작용) 조가선 1.80 / 전차선 + 들림(데이터셋 F형 y, 수평파이프에 바로 — 8-5 '11')
     중앙주: 중간1 (시작 쪽 무효선이 이어지는 계통) 조가선 2.00 · 중간2 1.30, 전차선은 둘 다 기준 높이
 가고는 기준 전차선(데이터셋 CW) 위 조가선 높이.
@@ -191,8 +191,7 @@ def solve_section(dataset, idxlib, catalog, structure, mast_index, kind):
     g = face_gauge(dataset.get_pole_gauge(structure), catalog.get(_name(idxlib, mast_index)))
     if g is None:
         return None
-    settings = dict(dataset.get_cantilever_settings(structure))
-    settings['mast_to_fitting'] += settings['spreader_depth']        # 평행틀 웨브에 붙는 가동고리
+    settings = dataset.get_cantilever_settings(structure)
     offset = dataset.get_airjoint_offset if kind == 'airjoint' else dataset.get_airsection_offset
     cw = float(dataset.get_contact_wire_height(structure))
     heights = {'run': float(dataset.get_system_height(structure)), 'f': settings['f_messenger'],
