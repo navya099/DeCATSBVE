@@ -11,6 +11,7 @@
 
 카탈로그에 없는 평행틀(터널 G2.1 등)·평행틀이 없는 전주는 예전 상수와 지금 위치 그대로.
 평행틀은 I·O(AJ)형 브래킷을 따르고, F형(인상) 브래킷은 F 취부 귀(ear_f_*, 150급 +0.3 — KR DR E-03100-16 A–B)에 건다.
+F 취부는 50mm 간격 볼트 구멍으로 위아래 조정 (dims.f_adjust — 150급 에어섹션 인상 0.35 = F 귀 + 한 구멍).
 브래킷 상·하부 고리 간격이 평행틀 귀 간격과 다르면(150급 레거시 OpG 1.0m·1.2m ↔ 일반철도용 평행틀 1.2m·1.4m) 평행틀을
 옮기지 않는다 — 어느 메시가 맞는지 도면 확인 전 (docs/decisions.md 보류). 어긋남은 frame_misfits 가 보고.
 """
@@ -81,6 +82,17 @@ def ears_for(spec, bracket):
     return EAR, EAR_LOWER
 
 
+def f_hole_shift(spec, dy):
+    """F 취부 귀의 구멍 조정 (KR DR E-03100-16: 50mm 간격 볼트 구멍) — dy(고리 − 기준 F 귀)에 가장 가까운 구멍 이동량.
+    카탈로그 dims.f_adjust {pitch, up, down} 이 없으면 0 (조정 없음)"""
+    adjust = (spec.dims or {}).get('f_adjust') if hasattr(spec, 'dims') else None
+    if not adjust:
+        return 0.0
+    pitch = float(adjust['pitch'])
+    k = max(-round(float(adjust.get('down', 0)) / pitch), min(round(float(adjust.get('up', 0)) / pitch), round(dy / pitch)))
+    return k * pitch
+
+
 def frame_reference(pole, idxlib, catalog):
     """평행틀이 따라갈 브래킷: I·O(AJ)형 — 인상되지 않은 쪽 (도면 C–D). 없으면 bands.reference_bracket"""
     from core.parts.bands import HINGES, reference_bracket
@@ -131,12 +143,17 @@ def frame_misfits(pole, idxlib, catalog, tolerance):
         for bracket in getattr(pole, 'brackets', None) or []:
             if getattr(bracket, 'on_twin', False):
                 continue
-            for hinge, ear in zip(('hinge_upper', 'hinge_lower'), ears_for(spec, bracket)):
+            ears = ears_for(spec, bracket)
+            shift = None                          # F 귀 구멍 조정 — 상부 고리로 정하고 하부도 같은 만큼 (브래킷 한 몸)
+            for hinge, ear in zip(('hinge_upper', 'hinge_lower'), ears):
                 port = component_port(bracket, idxlib, hinge, catalog)
                 if port is None or not spec.has(ear):
                     continue
                 at = placed_port(spec, frame.offset, frame.rotation, ear)
                 dx, dy = port[0] - at[0], port[1] - at[1]
+                if ear in (EAR_F, EAR_F_LOWER):
+                    shift = f_hole_shift(spec, dy) if shift is None else shift
+                    dy -= shift
                 if round(max(abs(dx), abs(dy)), 6) > tolerance:
                     out.append((frame.name or str(frame.index), getattr(bracket, 'bracket_name', '') or str(bracket.index),
                                 hinge, dx, dy))
