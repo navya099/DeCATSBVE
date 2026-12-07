@@ -203,6 +203,7 @@ def set_component(runner, pole, key, name=None, index=None, offset=None, rotatio
     from core.parts.bands import assemble_pole, following_bands
     band_saved = [(b, b.offset) for b in following_bands(pole)]
     bracket_saved = [(b, b.offset) for b in pole.brackets]
+    frame_saved = [(e, e.offset) for e in pole.equipments if getattr(e, 'type', '') == '평행틀']
 
     if new_name is not None:
         obj.index = new_index
@@ -221,7 +222,8 @@ def set_component(runner, pole, key, name=None, index=None, offset=None, rotatio
     if new_rotation is not None:
         obj.rotation = new_rotation
     try:
-        if isinstance(obj, (BracketDATA, FittingDATA)):   # 브래킷·금구를 바꾸면 브래킷·밴드가 따라감 → 그 결과로 기둥 범위 점검
+        if isinstance(obj, (BracketDATA, FittingDATA)) or getattr(obj, 'type', '') == '평행틀':
+            # 브래킷·금구·평행틀을 바꾸면 브래킷·평행틀·밴드가 따라감 → 그 결과로 기둥 범위 점검
             assemble_pole(pole, getattr(runner, 'idxlib', None))
             _guard_mast_range(runner, pole, 'mast')
         else:
@@ -229,7 +231,7 @@ def set_component(runner, pole, key, name=None, index=None, offset=None, rotatio
     except ValueError:
         for k, v in saved.items():              # 시공 불가 → 바꾸기 전으로
             setattr(obj, k, v)
-        for band, offset in band_saved:
+        for band, offset in band_saved + frame_saved:
             band.offset = offset
         for bracket, offset in bracket_saved:
             bracket.offset = offset

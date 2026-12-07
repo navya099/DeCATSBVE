@@ -6,6 +6,7 @@
                   clamp = 꼬리 훅 위끝 → 브래킷 수평 지지관(구간 포트 'steady_arm')에 걸린다
     브래킷 y   = 훅 높이 − 지지관 높이         (전차선 높이에서)
     브래킷 x   = 밴드 ear − 브래킷 고리 x      (기둥에서 — 기둥·고리 사이 거리는 밴드가 정함, 밴드가 있는 전주만)
+                 평행틀이 있는 전주는 평행틀 귀 (core/parts/frames.py)
     편위는 클램프를 지지관을 따라 밀어 맞춘다 (150·250급) → 훅이 지지관 선분 안이면 맞물림, 밖이면 "편위 조정 범위 초과"
 
 옮기지 않는 브래킷: 사용자가 위치를 정한 것(BracketDATA.fixed), 카탈로그에 포트가 없는 것(지금 위치 그대로),
@@ -61,10 +62,11 @@ def place_y(bracket, idxlib, catalog):
 
 
 def place_x(pole, idxlib, catalog):
-    """전주 브래킷들의 고리를 밴드 ear 에 맞춘다 (x). 반환: 바꾼 브래킷 수"""
+    """전주 브래킷들의 고리를 평행틀 귀(평행 개소) 또는 밴드 ear 에 맞춘다 (x). 반환: 바꾼 브래킷 수"""
     from core.parts.bands import following_bands
-    ear = None
-    for band in following_bands(pole):
+    from core.parts.frames import frame_ear
+    ear = frame_ear(pole, idxlib, catalog)
+    for band in following_bands(pole) if ear is None else ():
         ear = component_port(band, idxlib, 'ear', catalog)
         if ear is not None:
             break

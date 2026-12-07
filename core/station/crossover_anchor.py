@@ -227,13 +227,13 @@ def attach_anchors(runner):
                         pole.brackets[-1].offset = (0, f_h)
                     pole.brackets[-1].spec = XO_SPEC
                     if getattr(pole, 'support', 'mast') == 'mast' and pole.structure != '터널':
-                        # 에어조인트처럼 브래킷 둘을 측점 ±0.8(C)·±0.528(B)에 두는 평행틀 (pole_units.bracket_stations)
+                        # 에어조인트처럼 브래킷 둘을 평행틀 귀 측점(C 1.6M·B 1M 틀)에 두는 평행틀 (pole_units.bracket_stations)
                         spreader = dp.get_spreader_idx(pole.structure, '1.6m' if role == 'C' else '1m')
                         if spreader is not None:
                             pole.equipments.append(EquipmentDATA(
                                 name=name(spreader), index=spreader, offset=(pole.gauge, 0),
                                 rotation=180 if pole.side == 1 else 0, type='평행틀', role=ComponentRole.SPREADER,
-                                spec=XO_SPEC))
+                                spec=XO_SPEC, attach='hinge_upper'))
                     if not throat:
                         offsets = dict(pole.wire_offsets or {})
                         offsets['CW'], offsets['CW_XO'] = (round(own_x, 6), None), True

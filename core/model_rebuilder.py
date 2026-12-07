@@ -43,6 +43,7 @@ def normalize(runner):
             _repair_mast_offset(runner, pole)
             _mark_legacy_bands(runner, pole)
             _mark_legacy_brackets(runner, pole)
+            _mark_legacy_frames(pole)
     if not hasattr(runner, 'wire_overrides') or runner.wire_overrides is None:
         runner.wire_overrides = {}
     _normalize_alignments(runner)
@@ -111,6 +112,18 @@ def _mark_legacy_bands(runner, pole):
             continue
         if table is not None and abs(float(offset[1]) - float(table)) < 1e-6:
             band.attach = hinge
+
+
+def _mark_legacy_frames(pole):
+    """구버전 .dat (EquipmentDATA.attach 없음): 자동 생성 평행틀은 늘 (게이지, 0) 이었다 → 브래킷을 따르게 표시
+    (core/parts/frames.py). 다른 위치는 사용자가 고친 것으로 보고 그대로 (attach='')"""
+    for frame in getattr(pole, 'equipments', None) or []:
+        if getattr(frame, 'type', '') != '평행틀' or 'attach' in vars(frame):
+            continue
+        offset = getattr(frame, 'offset', None)
+        auto = isinstance(offset, (tuple, list)) and abs(float(offset[1])) < 1e-9 \
+            and abs(float(offset[0]) - float(getattr(pole, 'gauge', 0) or 0)) < 1e-6
+        frame.attach = 'hinge_upper' if auto else ''
 
 
 def _mark_legacy_brackets(runner, pole):
