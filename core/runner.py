@@ -27,6 +27,10 @@ class AutoRunner(BaseRunner):
             self.track_mode, self.track_direction,tunnel_direction=self.tunnel_direction
         )
 
+        # 전주 잇기 → 포트 조립(밴드·브래킷·평행틀 — core/parts): 편집 후(rebuild)와 같이, 전선 전에.
+        # 밴드 높이·급전선·보호선·장력장치 끝을 데이터셋 표 대신 포트에서 (포트 조립 4단계)
+        self.link_and_assemble()
+
         self.wire_processor = WireProcessor(self.dataprocessor, self.alignment_by_track, self.poledata, self.curvelist)
         self.wire_data = self.wire_processor.process_to_wire()
         self.pole_errors = list(self.pole_processor.errors)
@@ -47,3 +51,13 @@ class AutoRunner(BaseRunner):
             for message in errors:
                 self.log(f'  {message}')
         self.log('모든 작업 완료')
+
+    def link_and_assemble(self):
+        """트랙마다 전주를 잇고(PoleUpdator.update_all — 레일 단절 구간은 잇지 않음) 포트로 조립 (core/parts/bands.follow_brackets).
+        정거장 단면·가상 본선 숨김 등 rebuild 의 나머지는 하지 않는다 (정거장 계획이 첫 실행 상태를 기준으로 함)"""
+        from core.model_rebuilder import alignment_for
+        from core.parts.bands import follow_brackets
+        from core.pole.pole_updator import PoleUpdator
+        for track, poles in (self.poledata or {}).items():
+            PoleUpdator.update_all(poles, alignment_for(self, track))
+        follow_brackets(self)
