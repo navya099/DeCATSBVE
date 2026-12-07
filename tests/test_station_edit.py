@@ -843,6 +843,10 @@ def test_crossover_anchor(cfg_xo):
         assert [x.role for x in c.brackets] == [ComponentRole.BRACKET_AJ] * 2
         assert [x.role for x in b.brackets] == [ComponentRole.BRACKET_AJ, ComponentRole.BRACKET_F]
         assert b.brackets[1].offset == (0, f_h) and c.brackets[1].offset == (0, mid.get('y', 0))
+        # F형은 무효선 편위 방향으로 (에어조인트 규칙): 브래킷 로컬 −x(기둥 쪽) F(S)=I, +x F(L)=O
+        from core.station.crossover_anchor import _bracket_index
+        local = -b.wire_offsets[key][0] if b.side == 1 else b.wire_offsets[key][0]
+        assert b.brackets[1].index == _bracket_index(runner, b, 'I' if local < 0 else 'O', 'F')
         assert all(x.fittings for x in c.brackets + b.brackets)                       # 에어조인트 금구
         # 브래킷 측점도 에어조인트처럼 (기둥 전주): C ±0.8, B ±0.528 — 건넘선 브래킷이 인류(A) 쪽, 평행틀 1.6m·1m
         from core.pole import pole_units

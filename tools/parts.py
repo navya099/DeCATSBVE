@@ -6,7 +6,8 @@
 지금 검사하는 종류: mast (base = 메시 최저점), foundation (top = 메시 최고점), hanger (base·top = 메시 최저·최고점),
 bracket (hinge_upper·hinge_lower = 그 자리에 핀 고리 정점이 있는지, 구간 포트 steady_arm = 양 끝에 지지관 정점이 있는지),
 band (ear = 메시 x 최대), steady_arm (곡선당김금구 registration·clamp = 그 자리에 정점이 있는지),
-spreader (평행틀 ear_* = 그 자리(x, y, z)에 귀판 정점이 있는지).
+spreader (평행틀 ear_* = 그 자리(x, y, z)에 귀판 정점이 있는지),
+messenger_fitting (조가선 지지금구 pipe = 그 자리에 파이프 클램프 정점이 있는지), 구간 포트 messenger(상부 파이프) 양 끝.
 """
 import math
 import argparse
@@ -27,6 +28,7 @@ RULES = {
 RING = 0.03          # 핀 고리 반지름 (CaKo250 브래킷 메시 0.022~0.025) — 포트(고리 중심)에서 가장 가까운 정점까지
 NEAR = {'bracket': ('hinge_upper', 'hinge_lower'),       # 포트 자리에 정점이 있어야 하는 종류
         'steady_arm': ('registration', 'clamp'),
+        'messenger_fitting': ('pipe',),
         'spreader': ('ear_upper_front', 'ear_upper_rear', 'ear_lower_front', 'ear_lower_rear')}
 SOLID = {'spreader'}                                      # 3차원 거리 (평행틀 귀판은 z 로 갈림)
 EAR = {'band': 'ear'}                                     # x = 메시 x 최대

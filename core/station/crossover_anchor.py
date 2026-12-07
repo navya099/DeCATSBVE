@@ -223,7 +223,10 @@ def attach_anchors(runner):
                         adder.add_paired_bracket(pole, xo_kind, _bracket_index(runner, pole, xo_kind, 'AJ'),
                                                  x, mid_y, end=not end)
                     else:
-                        adder.add_f_bracket(pole, _bracket_index(runner, pole, xo_kind, 'F'), x, f_y, spec=xo_kind)
+                        # F형은 무효선 편위 방향으로 (에어조인트 규칙): 기둥 쪽(브래킷 로컬 −x)이면 F(S)=I, 바깥이면 F(L)=O.
+                        # 모선 AJ 종류를 따르면 바깥 +0.3 에 짧은 F(S) 가 달려 조가선 지지금구가 상부 파이프 끝 밖 (포트 점검)
+                        f_kind = 'I' if (-x if pole.side == 1 else x) < 0 else 'O'
+                        adder.add_f_bracket(pole, _bracket_index(runner, pole, f_kind, 'F'), x, f_y, spec=f_kind)
                         pole.brackets[-1].offset = (0, f_h)
                     pole.brackets[-1].spec = XO_SPEC
                     if getattr(pole, 'support', 'mast') == 'mast' and pole.structure != '터널':
