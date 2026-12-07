@@ -112,15 +112,15 @@ class BVECSV:
                     write_equipment(pos, eqs)
 
                 elif section_role(section) in [SectionType.AJ_2, SectionType.AJ_MIDDLE, SectionType.AJ_4]:
-                    poss = (pos - 0.528, pos + 0.528) if section_role(section) in [SectionType.AJ_2, SectionType.AJ_4] else (
-                    pos - 0.8, pos + 0.8)
+                    from core.pole.pole_units import bracket_stations     # 평행틀 귀 (core/parts/frames.py)
+                    stations = bracket_stations(pole)
                     write_mast(pos, mast)
                     write_mast_accessories(pos, mast)
                     write_base(pos, mast)
                     write_equipment(pos, eqs)
-                    for p, br in zip(poss, brs):
+                    for br, dpos in stations:
                         self.lines.append(',;가동브래킷구문\n')
-                        write_brackets(p, [br])
+                        write_brackets(pos + dpos, [br])
 
                 elif section in [SectionType.AS1_1, SectionType.AS1_5, SectionType.AS2_4]:
                     write_mast(pos, mast)
@@ -130,15 +130,15 @@ class BVECSV:
                     write_equipment(pos, eqs)
 
                 elif section in [SectionType.AS1_2, SectionType.AS1_3, SectionType.AS1_4_S,SectionType.AS1_4_D, SectionType.AS2_1, SectionType.AS2_2, SectionType.AS2_3]:
-                    # 에어섹션 평행개소는 모두 ±0.528 오프셋 (elif 조건과 동일 목록이라 else 분기는 도달 불가였음)
-                    poss = (pos - 0.528, pos + 0.528)
+                    # 에어섹션 평행개소는 모두 1M 평행틀 귀 (±0.528)
+                    from core.pole.pole_units import bracket_stations
                     write_mast(pos, mast)
                     write_mast_accessories(pos, mast)
                     write_base(pos, mast)
                     write_equipment(pos, eqs)
-                    for p, br in zip(poss, brs):
+                    for br, dpos in bracket_stations(pole):
                         self.lines.append(',;가동브래킷구문\n')
-                        write_brackets(p, [br])
+                        write_brackets(pos + dpos, [br])
 
                 else:
                     write_equipment(pos, eqs)

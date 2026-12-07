@@ -45,7 +45,7 @@ def following_bands(pole):
     """브래킷 고리를 따르는 밴드 (기둥 부속 + 정거장 기둥 밴드)"""
     mast = getattr(pole, 'mast', None)
     items = list((mast.accessories or []) if mast is not None else []) + list(getattr(pole, 'equipments', None) or [])
-    return [b for b in items if getattr(b, 'attach', '') in HINGES]
+    return [b for b in items if getattr(b, 'attach', '') in HINGES and getattr(b, 'type', '') != '평행틀']
 
 
 def follow_pole(pole, idxlib, catalog=None):
@@ -69,12 +69,13 @@ def follow_pole(pole, idxlib, catalog=None):
 
 
 def assemble_pole(pole, idxlib, catalog=None):
-    """전주 하나 조립: 브래킷(y 는 곡선당김금구, x 는 밴드 — core/parts/brackets.py) → 밴드 높이(브래킷 고리).
+    """전주 하나 조립: 브래킷(y 는 곡선당김금구, x 는 평행틀·밴드 — core/parts/brackets.py) → 평행틀·밴드 높이(브래킷 고리).
     반환: 바꾼 부품 수"""
     from core.parts.brackets import place_pole
     from core.parts.catalog import load_catalog
+    from core.parts.frames import follow_frames
     catalog = catalog or load_catalog()
-    return place_pole(pole, idxlib, catalog) + follow_pole(pole, idxlib, catalog)
+    return place_pole(pole, idxlib, catalog) + follow_frames(pole, idxlib, catalog) + follow_pole(pole, idxlib, catalog)
 
 
 def follow_brackets(runner):

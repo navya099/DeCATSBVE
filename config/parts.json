@@ -1112,5 +1112,157 @@
     },
     "checked": true,
     "_note": "CaKo250 곡선당김금구: registration = 전차선 지지점(메시 원점), clamp = 꼬리 훅 위끝 (브래킷 수평 지지관에 걸림, 훅 폭 0.595~0.670)"
+  },
+  "일반철도용_평행틀-G3.0-1M": {
+    "kind": "spreader",
+    "source": "mesh",
+    "origin": "local",
+    "ports": {
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ear_upper_front": [
+        0.253,
+        6.3,
+        -0.528
+      ],
+      "ear_upper_rear": [
+        0.253,
+        6.3,
+        0.528
+      ],
+      "ear_lower_front": [
+        0.253,
+        5.1,
+        -0.528
+      ],
+      "ear_lower_rear": [
+        0.253,
+        5.1,
+        0.528
+      ]
+    },
+    "dims": {
+      "G": 3.0,
+      "length": "1m"
+    },
+    "checked": true,
+    "_note": "axis = 기둥 축(메시 원점, y 는 레일 기준), ear_* = 틀 끝 귀판(브래킷 고리 핀) 중심 — x 귀판 바깥면, z ±(틀 몸체 끝 + 0.028). 1.6M 측점 ±0.828 (사용자 결정, 예전 상수 0.8)"
+  },
+  "일반철도용_평행틀-G3.0-1.6M": {
+    "kind": "spreader",
+    "source": "mesh",
+    "origin": "local",
+    "ports": {
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ear_upper_front": [
+        0.252,
+        6.3,
+        -0.828
+      ],
+      "ear_upper_rear": [
+        0.252,
+        6.3,
+        0.828
+      ],
+      "ear_lower_front": [
+        0.252,
+        5.1,
+        -0.828
+      ],
+      "ear_lower_rear": [
+        0.252,
+        5.1,
+        0.828
+      ]
+    },
+    "dims": {
+      "G": 3.0,
+      "length": "1.6m"
+    },
+    "checked": true,
+    "_note": "axis = 기둥 축(메시 원점, y 는 레일 기준), ear_* = 틀 끝 귀판(브래킷 고리 핀) 중심 — x 귀판 바깥면, z ±(틀 몸체 끝 + 0.028). 1.6M 측점 ±0.828 (사용자 결정, 예전 상수 0.8)"
+  },
+  "일반철도용_평행틀-G3.5-1M": {
+    "kind": "spreader",
+    "source": "mesh",
+    "origin": "local",
+    "ports": {
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ear_upper_front": [
+        0.252,
+        6.3,
+        -0.528
+      ],
+      "ear_upper_rear": [
+        0.252,
+        6.3,
+        0.528
+      ],
+      "ear_lower_front": [
+        0.252,
+        4.9,
+        -0.528
+      ],
+      "ear_lower_rear": [
+        0.252,
+        4.9,
+        0.528
+      ]
+    },
+    "dims": {
+      "G": 3.5,
+      "length": "1m"
+    },
+    "checked": true,
+    "_note": "axis = 기둥 축(메시 원점, y 는 레일 기준), ear_* = 틀 끝 귀판(브래킷 고리 핀) 중심 — x 귀판 바깥면, z ±(틀 몸체 끝 + 0.028). 1.6M 측점 ±0.828 (사용자 결정, 예전 상수 0.8)"
+  },
+  "일반철도용_평행틀-G3.5-1.6M": {
+    "kind": "spreader",
+    "source": "mesh",
+    "origin": "local",
+    "ports": {
+      "axis": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "ear_upper_front": [
+        0.252,
+        6.3,
+        -0.828
+      ],
+      "ear_upper_rear": [
+        0.252,
+        6.3,
+        0.828
+      ],
+      "ear_lower_front": [
+        0.252,
+        4.9,
+        -0.828
+      ],
+      "ear_lower_rear": [
+        0.252,
+        4.9,
+        0.828
+      ]
+    },
+    "dims": {
+      "G": 3.5,
+      "length": "1.6m"
+    },
+    "checked": true,
+    "_note": "axis = 기둥 축(메시 원점, y 는 레일 기준), ear_* = 틀 끝 귀판(브래킷 고리 핀) 중심 — x 귀판 바깥면, z ±(틀 몸체 끝 + 0.028). 1.6M 측점 ±0.828 (사용자 결정, 예전 상수 0.8)"
   }
 }

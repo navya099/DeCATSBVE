@@ -80,7 +80,8 @@ class SectionBracketBuilder:
         pole.equipments.append(EquipmentDATA(name=p.feeder_name, index=p.feeder_idx, offset=(pole.gauge, 0),
                                              rotation=mast_rotation, type='급전선설비', role=ComponentRole.FEEDER))
         pole.equipments.append(EquipmentDATA(name=p.spreader_name, index=p.spreader_idx, offset=(pole.gauge, 0),
-                                             rotation=mast_rotation, type='평행틀', role=ComponentRole.SPREADER))
+                                             rotation=mast_rotation, type='평행틀', role=ComponentRole.SPREADER,
+                                             attach='hinge_upper'))       # 높이는 브래킷 고리를 따름 (core/parts/frames.py)
 
     # ── 브래킷 ──────────────────────────────────────
     def _cw_mw_heights(self, pole):

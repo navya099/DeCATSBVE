@@ -1,7 +1,7 @@
 """한 지지점에 같은 방향 브래킷 둘 → 평행틀로 측점을 나눠 단다 (코어, GUI 없이 동작)
 
-에어조인트 단주 평행 개소처럼 (pole_units.bracket_stations): 브래킷 둘을 측점 ±0.528m(인류 구간 C 는 ±0.8m)에
-나누고 지지점에 평행틀(1m·1.6m)을 단다. 사용자 결정 (서해선 34468m): 빔 기둥·하수강에 브래킷 둘이 같은 측점에 겹쳐
+에어조인트 단주 평행 개소처럼 (pole_units.bracket_stations): 브래킷 둘을 평행틀 귀 측점(1M 틀 ±0.528m, 인류 구간 C 는
+1.6M 틀 ±0.828m — core/parts/frames.py, 카탈로그에 없는 틀은 ±0.528 / ±0.8)에 나누고 지지점에 평행틀을 단다. 사용자 결정 (서해선 34468m): 빔 기둥·하수강에 브래킷 둘이 같은 측점에 겹쳐
 공중에 뜬 것처럼 보였다 — 분기 목·분기주축의 모선 + 붙은 선로 브래킷, 빔 지지 인류 구간 C·B.
 
 지지점 = 선로 x + 건식게이지 (기둥 전주·빔 기둥·하수강 모두). 브래킷 방향 = 건식게이지 부호. 하수강 양쪽으로 등을
@@ -10,11 +10,10 @@
 여러 선로가 지지점을 같이 쓰거나 건넘선 인류 브래킷일 때만 (사용자가 전주 편집기로 더한 브래킷은 건드리지 않음).
 rebuild 가 attach_anchors 다음에 부른다. 붙이기 전에 이전 결과(spec=FRAME_SPEC, BracketDATA.dpos)를 지운다.
 """
+from core.parts.frames import LEGACY_MIDDLE_D, PAIR_D, spec_half_spacing
 from enums.component_role import ComponentRole
 
 FRAME_SPEC = '브래킷평행틀'
-PAIR_D = 0.528          # 에어조인트 2·4호주 브래킷 측점 간격의 절반 (m)
-MIDDLE_D = 0.8          # 에어조인트 3호주 (인류 구간 C)
 
 
 def _support_x(runner, track, pole):
@@ -59,25 +58,26 @@ def frame_shared_supports(runner):
         if len(members) < 2 and not any(getattr(b, 'spec', '') == XO_SPEC for _, _, b in brackets):
             continue
         chains = [v for _, p in members for k, v in (p.wire_offsets or {}).items() if is_xo_key(k) and v[2] in ('C', 'B')]
-        d = MIDDLE_D if any(c[2] == 'C' for c in chains) else PAIR_D
+        middle = any(c[2] == 'C' for c in chains)
+        track, rep = next(((t, p) for t, p in members if p.mast is not None), members[0])
+        length = '1.6m' if middle else '1m'
+        on_hanger = getattr(rep, 'support', 'mast') == 'beam' and getattr(rep, 'beam_mount', 'hanger') in ('hanger', 'shared')
+        if on_hanger:
+            index = settings['hanger_spreader'].get(length)
+        else:
+            index = dp.get_spreader_idx(column_bracket_structure(dp, rep.gauge, rep.structure), length)
+        name = runner.idxlib.get_name(index) if getattr(runner, 'idxlib', None) is not None and index is not None else ''
+        d = spec_half_spacing(name, LEGACY_MIDDLE_D if middle else PAIR_D)     # 평행틀 귀
         if chains:                            # 인류 구간: 건넘선 브래킷이 인류(A) 쪽
             toward = -d if chains[0][3] < 0 else d
             for _, _, b in brackets:
                 b.dpos = toward if getattr(b, 'spec', '') == XO_SPEC else -toward
         else:                                 # 분기 목: 대표(먼저 나온 선로) 앞, 붙은 선로 뒤
             brackets[0][2].dpos, brackets[1][2].dpos = -d, d
-        track, rep = next(((t, p) for t, p in members if p.mast is not None), members[0])
-        length = '1.6m' if d == MIDDLE_D else '1m'
-        on_hanger = getattr(rep, 'support', 'mast') == 'beam' and getattr(rep, 'beam_mount', 'hanger') in ('hanger', 'shared')
-        if on_hanger:
-            index = settings['hanger_spreader'].get(length)
-        else:
-            index = dp.get_spreader_idx(column_bracket_structure(dp, rep.gauge, rep.structure), length)
         if index is None or rep.structure == '터널':
             continue
-        name = runner.idxlib.get_name(index) if getattr(runner, 'idxlib', None) is not None else ''
         rep.equipments.append(EquipmentDATA(name=name, index=index, offset=(rep.gauge, 0),
                                             rotation=180 if rep.gauge > 0 else 0, type='평행틀',
-                                            role=ComponentRole.SPREADER, spec=FRAME_SPEC))
+                                            role=ComponentRole.SPREADER, spec=FRAME_SPEC, attach='hinge_upper'))
         framed += 1
     return framed

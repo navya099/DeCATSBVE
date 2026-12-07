@@ -266,12 +266,13 @@ def _hung(stagger, rotation=0, gauge=-3.0, h=5.2, arm='A'):
     return SimpleNamespace(brackets=[bracket], mast=SimpleNamespace(accessories=[band]), equipments=[]), bracket, band
 
 
-_HUNG = PartCatalog({
+_HUNG_ENTRIES = {
     'B': {'kind': 'bracket', 'ports': {'hinge_upper': [-2.766, 6.3, 0], 'hinge_lower': [-2.766, 5.1, 0]},
           'segments': {'steady_arm': [[-1.586, 5.5855, 0], [-0.038, 5.5855, 0]]}},
     'A': {'kind': 'steady_arm', 'ports': {'registration': [0, 0, 0], 'clamp': [-0.633, 0.3855, 0]}},
     'E': {'kind': 'band', 'ports': {'axis': [0, 0, 0], 'ear': [0.234, 0, 0]}},
-})
+}
+_HUNG = PartCatalog(_HUNG_ENTRIES)
 _HUNG_LIB = _Lib({1: 'B', 2: 'A', 10: 'E'})
 
 
@@ -333,3 +334,63 @@ def test_legacy_brackets_keep_user_positions():
         for pole in poles:
             _mark_legacy_brackets(SimpleNamespace(idxlib=_HUNG_LIB), pole)
     assert [p.brackets[0].fixed for p in poles] == [False, True, True]
+
+
+_FRAMED = PartCatalog({
+    **_HUNG_ENTRIES,
+    'F': {'kind': 'spreader', 'ports': {'axis': [0, 0, 0], 'ear_upper_front': [0.253, 6.3, -0.528],
+                                        'ear_upper_rear': [0.253, 6.3, 0.528], 'ear_lower_front': [0.253, 5.1, -0.528],
+                                        'ear_lower_rear': [0.253, 5.1, 0.528]}},
+})
+
+
+def test_paired_brackets_hang_on_spreader_ears():
+    """평행 개소: 브래킷 x = 평행틀 귀 (밴드 대신), 평행틀 y = 브래킷 고리, 측점 = ±귀 z (카탈로그 없으면 예전 상수)"""
+    from core.equipment.equipment_data import EquipmentDATA
+    from core.parts.bands import assemble_pole
+    from core.parts.frames import frame_misfits, half_spacing
+    for gauge, rotation in ((-3.0, 0), (3.0, 180)):
+        pole, bracket, band = _hung(-0.2 if rotation == 0 else 0.2, rotation, gauge, h=5.5)
+        pole.mast.accessories = []
+        frame = EquipmentDATA(name='F', index=20, offset=(gauge, 0), rotation=rotation, type='평행틀',
+                              attach='hinge_upper')
+        pole.equipments = [frame]
+        assemble_pole(pole, _HUNG_LIB, _FRAMED)
+        m = -1 if rotation else 1
+        assert bracket.offset == (round(m * 0.019, 6), 0.3)                   # 귀 0.253 (브래킷은 0.234 기준), 전차선 +0.3
+        assert frame.offset == (gauge, 0.3)                                    # 평행틀이 브래킷 고리를 따라 오름
+        assert frame_misfits(pole, _HUNG_LIB, _FRAMED, 0.02) == []
+        assert half_spacing(pole, 0.8, _HUNG_LIB, _FRAMED) == 0.528
+    frame.offset, frame.attach = (gauge, 0.1), ''                              # 사용자가 옮긴 평행틀은 그대로 → 어긋남 보고
+    assemble_pole(pole, _HUNG_LIB, _FRAMED)
+    assert frame.offset == (gauge, 0.1)
+    (found,) = [f for f in frame_misfits(pole, _HUNG_LIB, _FRAMED, 0.02) if f[2] == 'hinge_upper']
+    assert abs(found[4] - 0.2) < 1e-9
+    frame.name, frame.index = '터널평행틀', 99                                 # 카탈로그에 없는 평행틀 → 예전 상수
+    assert half_spacing(pole, 0.8, _HUNG_LIB, _FRAMED) == 0.8
+
+
+def test_aj_middle_stations_follow_spreader_ears():
+    """에어조인트 3호주: 1.6M 평행틀 귀 ±0.828 (사용자 결정 — 메시 값, 예전 0.8). 틀이 없으면(터널) 예전 0.8"""
+    from types import SimpleNamespace
+    from core.equipment.equipment_data import EquipmentDATA
+    from core.pole.pole_units import bracket_stations
+    from enums.section_type import SectionType
+    pole = SimpleNamespace(brackets=['a', 'b'], section=SectionType.AJ_MIDDLE, twin=None,
+                           equipments=[EquipmentDATA(name='일반철도용_평행틀-G3.5-1.6M', index=535, type='평행틀')])
+    assert bracket_stations(pole) == [('a', -0.828), ('b', 0.828)]
+    pole.equipments[0].name = '일반철도용_평행틀-G3.0-1M'
+    assert bracket_stations(pole) == [('a', -0.528), ('b', 0.528)]
+    pole.equipments = []
+    assert bracket_stations(pole) == [('a', -0.8), ('b', 0.8)]
+
+
+def test_legacy_frames_follow_unless_moved():
+    from types import SimpleNamespace
+    from core.equipment.equipment_data import EquipmentDATA
+    from core.model_rebuilder import _mark_legacy_frames
+    frames = [EquipmentDATA(name='F', index=1, offset=o, type='평행틀') for o in ((-3.0, 0), (-3.0, 0.2))]
+    for f in frames:
+        del f.__dict__['attach']
+    _mark_legacy_frames(SimpleNamespace(gauge=-3.0, equipments=frames))
+    assert [f.attach for f in frames] == ['hinge_upper', '']

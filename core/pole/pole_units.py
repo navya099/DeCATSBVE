@@ -78,7 +78,8 @@ def find_unit(poles, key):
 
 def bracket_stations(pole):
     """브래킷별 측점 보정값 [(브래킷, dpos)] — BVE CSV 와 도면이 같은 규칙을 쓴다.
-    복주: 달린 전주 위치(∓간격/2). 단주 평행 개소: 브래킷 2개를 ±0.528m(에어조인트 중간주는 ±0.8m).
+    복주: 달린 전주 위치(∓간격/2). 단주 평행 개소: 브래킷 2개를 평행틀 귀 ±z (core/parts/frames.py — 1M 틀 0.528,
+    1.6M 틀 0.828. 카탈로그에 없는 틀·평행틀 없는 전주(터널)는 예전 상수 0.528 / 중간주 0.8).
     구간 시작·끝 전주(에어조인트 1·5호주, 에어섹션 AS1_1·AS1_5·AS2_4)는 첫 브래킷만. 일반 전주는 모두 측점에."""
     from enums.section_type import SectionType, section_role
     brackets = list(pole.brackets or [])
@@ -88,11 +89,14 @@ def bracket_stations(pole):
     role = section_role(pole.section)
     if role in (SectionType.AJ_START, SectionType.AJ_END, SectionType.AS1_1, SectionType.AS1_5, SectionType.AS2_4):
         return [(brackets[0], 0)] if brackets else []
+    from core.parts.frames import LEGACY_MIDDLE_D, PAIR_D, half_spacing
     if role == SectionType.AJ_MIDDLE:
-        return list(zip(brackets, (-0.8, 0.8)))
+        d = half_spacing(pole, LEGACY_MIDDLE_D)
+        return list(zip(brackets, (-d, d)))
     if role in (SectionType.AJ_2, SectionType.AJ_4, SectionType.AS1_2, SectionType.AS1_3, SectionType.AS1_4_S,
                 SectionType.AS1_4_D, SectionType.AS2_1, SectionType.AS2_2, SectionType.AS2_3):
-        return list(zip(brackets, (-0.528, 0.528)))
+        d = half_spacing(pole, PAIR_D)
+        return list(zip(brackets, (-d, d)))
     if any(getattr(b, 'dpos', 0.0) for b in brackets):     # 평행틀로 나눈 브래킷 (bracket_frames)
         return [(b, getattr(b, 'dpos', 0.0)) for b in brackets]
     anchor = _crossover_anchor_stations(pole, brackets)
@@ -102,7 +106,8 @@ def bracket_stations(pole):
 
 
 def _crossover_anchor_stations(pole, brackets):
-    """건넘선 인류 구간 C·B 기둥 전주 (core/station/crossover_anchor.py): 에어조인트처럼 C(3호주) ±0.8, B(2·4호주) ±0.528.
+    """건넘선 인류 구간 C·B 기둥 전주 (core/station/crossover_anchor.py): 에어조인트처럼 평행틀 귀 — C(3호주) 1.6M 틀,
+    B(2·4호주) 1M 틀 (카탈로그에 없으면 ±0.8 / ±0.528).
     건넘선 브래킷이 인류(A) 쪽. 빔 지지(하수강·기둥)는 평행틀이 없어 모두 측점에. 해당 없으면 None"""
     from core.station.crossover_anchor import XO_SPEC, is_xo_key
     if getattr(pole, 'support', 'mast') != 'mast' or len(brackets) != 2:
@@ -113,6 +118,7 @@ def _crossover_anchor_stations(pole, brackets):
     if len(chains) != 1:
         return None
     _, _, role, direction = chains[0]
-    d = 0.8 if role == 'C' else 0.528
+    from core.parts.frames import LEGACY_MIDDLE_D, PAIR_D, half_spacing
+    d = half_spacing(pole, LEGACY_MIDDLE_D if role == 'C' else PAIR_D)
     toward_anchor = -d if direction < 0 else d
     return [(b, toward_anchor if getattr(b, 'spec', '') == XO_SPEC else -toward_anchor) for b in brackets]
