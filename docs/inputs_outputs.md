@@ -45,7 +45,7 @@ BVE `.freeobj(N)` 인덱스 ↔ 오브젝트 이름·경로 (`xref_module/index_
 | `mast.band.index` / `yoffset` | `가동브래킷용`(상부·하부)·`완철용`·`기타` × 규격(P10/P12/H…) → 밴드 인덱스·높이 |
 | `bracket.index` | `일반개소`/`에어조인트`/`에어섹션`/`F브래킷` × 구조물 × I/O |
 | `bracket.fitting` | 전차선지지금구·조가선지지금구(일반용·에어조인트용·무효인상용)·곡선당김금구(I/O/F × L/R) |
-| `feeder`, `spreader` | 구조물별 급전선설비, 평행틀(1m·1.6m) |
+| `feeder`, `spreader` | 구조물별 급전선설비, 평행틀(1m·1.6m) — 귀 간격이 그 급의 브래킷 고리 간격(밴드간격 H)과 같아야 함 (150급 1780~1783, 250급 531~535) |
 | `equipment` | 장력장치·지선·인류장치·장간애자·흐름방지장치·봉강지선 인덱스 (없으면 이전 고정값) |
 | `wire.offset` / `system_height` | 전차선 높이(CW), AF·FPW 위치(x, y), 구조물별 가고 |
 | `airjoint` / `airsection` | `offset`(F형·AJ형/AS형 시점·중간·끝 x, y), `bracket_height` |
