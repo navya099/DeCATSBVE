@@ -23,10 +23,10 @@ TOLERANCE = 0.02     # 닫힘 오차 허용값 (사용자 결정 2cm)
 RULES = {
     'mast': {'base': lambda b: (0.0, b[1][0]), 'top': lambda b: (0.0, b[1][1])},
     'foundation': {'top': lambda b: (0.0, b[1][1])},
-    'hanger': {'base': lambda b: (0.0, b[1][0]), 'top': lambda b: (0.0, b[1][1])},
+    'hanger': {'base': lambda b: (0.0, b[1][0]), 'bottom': lambda b: (0.0, b[1][0]), 'top': lambda b: (0.0, b[1][1])},
 }
 RING = 0.03          # 핀 고리 반지름 (CaKo250 브래킷 메시 0.022~0.025) — 포트(고리 중심)에서 가장 가까운 정점까지
-NEAR = {'bracket': ('hinge_upper', 'hinge_lower'),       # 포트 자리에 정점이 있어야 하는 종류
+NEAR = {'bracket': ('hinge_upper', 'hinge_lower', 'hanger_upper', 'hanger_lower'),       # 포트 자리에 정점이 있어야 하는 종류
         'steady_arm': ('registration', 'clamp'),
         'messenger_fitting': ('pipe',),
         'spreader': ('ear_upper_front', 'ear_upper_rear', 'ear_lower_front', 'ear_lower_rear')}

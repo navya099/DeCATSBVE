@@ -7,6 +7,7 @@
 곡선당김금구 훅이 브래킷 지지관(구간 포트)에 걸리지 않으면 보고 (core/parts/brackets.arm_misfits — 편위 조정 범위 초과),
 평행틀 귀와 브래킷 고리가 2cm 넘게 떨어지면 보고 (core/parts/frames.frame_misfits).
 조가선 지지금구: 'pipe' 포트가 브래킷 상부 파이프(구간 포트)에 걸리지 않으면 보고 (brackets.messenger_misfits).
+터널: Tn 브래킷 지지금구 면이 터널 하수강 면에서 2cm 넘게 떨어지거나 하수강 bottom~top 밖이면 보고 (brackets.tunnel_misfits).
 하수강: 정거장 하수강에 단 브래킷 고리가 하수강 base~top 밖이면 보고 (hanger_violations — 하수강은 빔이, 브래킷은 전차선이 정함).
 """
 TOLERANCE = 0.02     # 닫힘 오차 허용값 (사용자 결정 2cm)
@@ -78,7 +79,8 @@ def describe(violation):
 def check_assembly(runner):
     """모든 전주(복주 두 번째 전주 포함)의 기둥 범위·브래킷 맞물림 점검 → 메시지 목록 ('[트랙] 측점m 전주번호: …')"""
     from core.parts.bands import closures, describe_closure
-    from core.parts.brackets import arm_misfits, describe_arm, describe_messenger, messenger_misfits
+    from core.parts.brackets import (arm_misfits, describe_arm, describe_messenger, describe_tunnel,
+                                     messenger_misfits, tunnel_misfits)
     from core.parts.catalog import load_catalog
     from core.parts.frames import describe_frame, frame_misfits
     from core.tracks import sort_tracks
@@ -97,6 +99,8 @@ def check_assembly(runner):
                 errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe_closure(c)}')
             for a in arm_misfits(pole, idxlib, catalog, TOLERANCE):
                 errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe_arm(a)}')
+            for t in tunnel_misfits(pole, idxlib, catalog, TOLERANCE):
+                errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe_tunnel(t)}')
             for m in messenger_misfits(pole, idxlib, catalog, TOLERANCE):
                 errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe_messenger(m)}')
             for f in frame_misfits(pole, idxlib, catalog, TOLERANCE):
