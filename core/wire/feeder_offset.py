@@ -1,6 +1,6 @@
 """급전선(AF)·보호선(FPW) 시점·종점 오프셋 — 전주가 직접 지정한 값(PoleDATA.wire_offsets, 정거장 빔 지지점: 빔 위
 전주대용물 AF·바깥 기둥 FPW), 없으면 AF 는 급전선설비 af 포트(core/parts/feeders.py, 3c), 보호선 타입 A 는 가동브래킷용
-하부 밴드 fpw 포트(core/parts/feeders.fpw_port), 그것도 없으면 데이터셋 wire.offset × 전주 방향.
+하부 밴드·타입 B 독립 밴드 fpw 포트(core/parts/feeders.fpw_port), 그것도 없으면 데이터셋 wire.offset × 전주 방향.
 
 보호선은 이은 경간에서만 밴드를 따른다 — 첫 자동 실행(전주를 잇기 전, 밴드도 조립 전)은 시점·종점 모두 데이터셋 값,
 rebuild 에서 이은 뒤 양 끝 모두 밴드 (한 끝만 바뀌지 않게)."""
@@ -20,9 +20,9 @@ def _port_offset(pole, label, fpw_mount='A'):
     if label == 'AF':
         from core.parts.feeders import feeder_af
         return feeder_af(pole)
-    if label == 'FPW' and fpw_mount == 'A':
+    if label == 'FPW':
         from core.parts.feeders import fpw_port
-        return fpw_port(pole)
+        return fpw_port(pole, fpw_mount)
     return None
 
 

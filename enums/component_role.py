@@ -16,6 +16,7 @@ class ComponentRole(_StrEnum):
     FOUNDATION = '기초'
     BAND_BRACKET = '가동브래킷용밴드'
     BAND_ARM = '완철용밴드'
+    BAND_FPW = '보호선용밴드'              # 보호선 타입 B 독립 밴드 (KR DR E-03270-02 비절연보호선용 1호)
     BAND = '기타밴드'
     # 브래킷
     BRACKET = '가동브래킷'               # 일반 개소 (spec I/O)
@@ -69,7 +70,7 @@ def known_indices(dataprocessor):
         bands = dataprocessor.dataset['mast']['band']['index']
     except Exception:  # noqa: BLE001
         bands = {}
-    roles = {'가동브래킷용': ComponentRole.BAND_BRACKET, '완철용': ComponentRole.BAND_ARM}
+    roles = {'가동브래킷용': ComponentRole.BAND_BRACKET, '완철용': ComponentRole.BAND_ARM, '보호선용': ComponentRole.BAND_FPW}
     for band_type, by_size in (bands or {}).items():
         role = roles.get(band_type, ComponentRole.BAND)
         for value in (by_size or {}).values():
@@ -105,6 +106,8 @@ def infer_role(kind, obj, known=None):
     if kind == 'acc':
         if '가동브래킷' in name:
             return ComponentRole.BAND_BRACKET, ''
+        if '보호선' in name:
+            return ComponentRole.BAND_FPW, ''
         if '완철' in name:
             return ComponentRole.BAND_ARM, ''
         return ComponentRole.BAND, ''

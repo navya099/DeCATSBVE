@@ -332,6 +332,7 @@ def _probe(ds):
     call('airjoint.bracket_height', g.get_airjoint_f_bracket_height, allow_none=False)
     call('airjoint.double_pole', g.get_double_pole_settings)  # 복주 에어조인트 (없으면 기본값)
     call('wire.fpw_mount', g.get_fpw_mount)                     # 보호선 지지 방식 A/B (없으면 A)
+    call('mast.band.index.보호선용', g.get_fpw_band_index, 'P12')  # 보호선 타입 B 밴드 (없으면 기본값)
     call('station', g.get_station_settings)                    # 정거장구간 빔 (없으면 기본값)
     for name in g.EQUIPMENT_DEFAULTS:
         call(f'equipment.{name}', g.get_equipment_index, name, allow_none=False)

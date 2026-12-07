@@ -45,3 +45,15 @@ class AccessoryBuilder:
                                   role=ComponentRole.BAND, spec=str(sub_type)))
 
         return accessories
+
+    @staticmethod
+    def fpw_band(dataprocessor, idxlib, size, structure, rotation, gauge):
+        """보호선 타입 B 독립 밴드 (KR DR E-03270-02 일반개소(강관주) 비절연보호선용 1호) — 기둥 축, 높이 = 데이터셋 보호선 높이
+        (wire.offset.FPW). 보호선 x 는 밴드 fpw 포트를 따른다 (core/parts/feeders.fpw_port). 그 규격 밴드가 없으면 []"""
+        index = dataprocessor.get_fpw_band_index(size)
+        if index is None:
+            return []
+        y = dataprocessor.get_fpw_offset(structure).get('y')
+        name = (idxlib.get_name(index) if idxlib is not None else None) or f'비절연보호선용밴드1호_{size}'   # 라이브러리에 아직 없을 때
+        return [MastAccessory(name=name, index=index, rotation=rotation,
+                              offset=(gauge, y), role=ComponentRole.BAND_FPW, spec=size)]

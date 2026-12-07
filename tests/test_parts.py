@@ -589,3 +589,50 @@ def test_fpw_type_a_follows_lower_band():
     data.dataset['wire']['fpw_mount'] = 'c'
     with pytest.raises(ValueError):
         data.get_fpw_mount()
+
+
+def test_fpw_type_b_band():
+    """보호선 타입 B 독립 밴드 (KR DR E-03270-02 비절연보호선용 1호): 기둥 축·데이터셋 보호선 높이, 보호선 x = 밴드 fpw 포트.
+    타입 A 하부 밴드보다 먼저. 인덱스 기본값 P10 1113·P12 1114, 350급 H형주는 없음"""
+    from types import SimpleNamespace
+
+    from core.mast.mast_accessory.accessory_builder import AccessoryBuilder
+    from core.parts.feeders import fpw_port
+    from enums.component_role import ComponentRole, infer_role
+    data = _dataset(250)
+    assert (data.get_fpw_band_index('P10'), data.get_fpw_band_index('P12'), data.get_fpw_band_index('H300')) == \
+        (1113, 1114, None)
+    del data.dataset['mast']['band']['index']['보호선용']                       # 구버전 커스텀 데이터셋 → 기본값
+    assert data.get_fpw_band_index('P12') == 1114
+    (band,) = AccessoryBuilder.fpw_band(data, _Lib({}), 'P12', '교량', 180, 3.5)
+    assert (band.name, band.index, band.offset, band.role, band.spec) == \
+        ('비절연보호선용밴드1호_P12', 1114, (3.5, 4.9), ComponentRole.BAND_FPW, 'P12')
+    lower = AccessoryBuilder.build(data, _Lib({691: '가동브래킷용밴드4호_P10'}), '가동브래킷용', 'P10', '교량', 180, 3.5)
+    lower = [b for b in lower if b.spec == '하부']
+    lower[0].offset = (3.5, 5.2)                                               # 하부 밴드가 브래킷을 따라 오름
+    pole = SimpleNamespace(mast=SimpleNamespace(accessories=lower))
+    assert fpw_port(pole) == (3.739, 5.2) and fpw_port(pole, 'B') is None      # 타입 A 는 하부 밴드, B 는 독립 밴드만
+    pole.mast.accessories = lower + [band]
+    assert fpw_port(pole) == fpw_port(pole, 'B') == (3.739, 4.9)               # 독립 밴드가 있으면 그것
+    assert AccessoryBuilder.fpw_band(_dataset(350), None, 'H300', '토공', 0, -3.0) == []
+    assert infer_role('acc', SimpleNamespace(index=None, name='비절연보호선용밴드1호_P10')) == (ComponentRole.BAND_FPW, '')
+
+
+def test_section_mast_gets_fpw_band():
+    """구간 전주(가동브래킷용 밴드 없음)와 fpw_mount B 일반 전주에 타입 B 밴드, 터널·타입 A 일반 전주에는 없음"""
+    from types import SimpleNamespace
+
+    from core.mast.mast_builder import MASTBuilder
+    from enums.component_role import ComponentRole
+    data = _dataset(250)
+
+    def roles(structure, section, mount='A'):
+        data.dataset['wire']['fpw_mount'] = mount
+        pole = SimpleNamespace(structure=structure, section=section, gauge=-3.0)
+        mast = MASTBuilder.build(pole, data, _Lib({}), 0)
+        return [a.role for a in mast.accessories]
+
+    assert ComponentRole.BAND_FPW in roles('토공', 'AJ1_2')
+    assert ComponentRole.BAND_FPW not in roles('토공', None)
+    assert ComponentRole.BAND_FPW in roles('토공', None, mount='B')
+    assert ComponentRole.BAND_FPW not in roles('터널', 'AJ1_2')

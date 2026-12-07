@@ -145,6 +145,14 @@ class DatasetGetter:
             raise ValueError(f"wire.fpw_mount 는 {'/'.join(self.FPW_MOUNTS)} 중 하나: {value}")
         return value
 
+    FPW_BAND_DEFAULTS = {'P10': 1113, 'P12': 1114}   # 비절연보호선용밴드1호 (통합 인덱스 2026-12 추가)
+
+    def get_fpw_band_index(self, size):
+        """보호선 타입 B 독립 밴드 인덱스 (mast.band.index.보호선용, 없으면 기본값). 그 기둥 규격이 없으면 None (350급 H형주)"""
+        table = ((self.dataset.get('mast') or {}).get('band') or {}).get('index') or {}
+        value = table.get('보호선용')
+        return (self.FPW_BAND_DEFAULTS if value is None else value or {}).get(size)
+
     def get_fpw_offset(self, current_structure):
         """구조물에 해당하는 보호선 오프셋"""
         fpw_offset_values = self.dataset['wire']['offset']['FPW']
