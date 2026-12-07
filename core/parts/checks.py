@@ -6,6 +6,7 @@
 맞물림: 브래킷을 따르는 밴드(attach)의 ear 와 브래킷 고리가 2cm 넘게 떨어지면 보고 (core/parts/bands.closures),
 곡선당김금구 훅이 브래킷 지지관(구간 포트)에 걸리지 않으면 보고 (core/parts/brackets.arm_misfits — 편위 조정 범위 초과),
 평행틀 귀와 브래킷 고리가 2cm 넘게 떨어지면 보고 (core/parts/frames.frame_misfits).
+하수강: 정거장 하수강에 단 브래킷 고리가 하수강 base~top 밖이면 보고 (hanger_violations — 하수강은 빔이, 브래킷은 전차선이 정함).
 """
 TOLERANCE = 0.02     # 닫힘 오차 허용값 (사용자 결정 2cm)
 
@@ -39,6 +40,34 @@ def mast_range_violations(mast, idxlib, catalog=None):
     return out
 
 
+def hanger_violations(pole, idxlib, catalog=None):
+    """정거장 하수강(Mast role HANGER)에 단 브래킷 고리가 하수강 base~top 밖 [(브래킷, 고리, 높이, base y, top y)].
+    브래킷 높이는 전차선(곡선당김금구)이, 하수강 높이는 빔이 정하므로 그 사이가 하수강 길이 안이어야 한다"""
+    from core.parts.assemble import component_port
+    from enums.component_role import ComponentRole
+    mast = getattr(pole, 'mast', None)
+    if mast is None or getattr(mast, 'role', '') != ComponentRole.HANGER:
+        return []
+    span = mast_range(mast, idxlib, catalog)
+    if span is None:
+        return []
+    lo, hi = span
+    out = []
+    for bracket in getattr(pole, 'brackets', None) or []:
+        for hinge in ('hinge_upper', 'hinge_lower'):
+            port = component_port(bracket, idxlib, hinge, catalog)
+            if port is not None and (port[1] < lo - TOLERANCE or port[1] > hi + TOLERANCE):
+                out.append((getattr(bracket, 'bracket_name', '') or str(bracket.index), hinge, port[1], lo, hi))
+    return out
+
+
+def describe_hanger(violation):
+    bracket, hinge, y, lo, hi = violation
+    where = '상부' if hinge == 'hinge_upper' else '하부'
+    side = f'아래끝 {lo:g}m 아래' if y < lo else f'위끝 {hi:g}m 위'
+    return f'{bracket} {where} 고리 {y:g}m 가 하수강 {side} (시공 불가)'
+
+
 def describe(violation):
     name, y, lo, hi = violation
     where = f'위끝 {hi:g}m 를 넘음' if y > hi else f'바닥 {lo:g}m 아래'
@@ -61,6 +90,8 @@ def check_assembly(runner):
             for mast in masts:
                 for v in mast_range_violations(mast, idxlib, catalog):
                     errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe(v)}')
+            for h in hanger_violations(pole, idxlib, catalog):
+                errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe_hanger(h)}')
             for c in closures(pole, idxlib, catalog, TOLERANCE):
                 errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe_closure(c)}')
             for a in arm_misfits(pole, idxlib, catalog, TOLERANCE):

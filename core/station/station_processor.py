@@ -47,7 +47,7 @@ class StationSectionProcessor:
         beam_type = settings['beam'][0]['type']
         hanger = settings['hanger'][beam_type]
         pole.mast = Mast(name=idxlib.get_name(hanger) if idxlib is not None else '', index=hanger,
-                         offset=(pole.gauge, hanger_y(settings, beam_type)), rotation=rotation, base=None,
+                         offset=(pole.gauge, hanger_y(settings, beam_type, hanger, idxlib)), rotation=rotation, base=None,
                          accessories=[], role=ComponentRole.HANGER, spec='빔하수강')
 
 
@@ -81,19 +81,33 @@ def set_column_brackets(pole, dataprocessor, idxlib):
         bracket.bracket_name = idxlib.get_name(index) if idxlib is not None else ''
 
 
-def hanger_y(settings, beam_type):
-    """빔 형식별 하수강 높이 (station.hanger_y — 하수강 모델마다 그려진 높이가 달라 위끝을 빔에 맞춤)"""
+def hanger_y(settings, beam_type, index=None, idxlib=None, length=None, catalog=None):
+    """하수강 높이 — 포트 조립 (docs/port_assembly.md 3b): 하수강이 빔에 걸리는 점을 빔에 맞춘다.
+        트러스빔·트러스라멘빔: 하수강 'beam' 포트 = 빔 윗면       강관빔: 하수강 'top'(위끝) = 빔 아랫면 (사용자 결정)
+    하수강이 카탈로그에 없으면 데이터셋 표 (station.hanger_y — 모델마다 그려진 높이가 달라 위끝을 빔에 맞춘 값)"""
+    from core.parts.assemble import _clean, _name
+    from core.parts.catalog import load_catalog
+    from core.station.mesh import beam_bottom, beam_top
+    spec = (catalog or load_catalog()).get(_name(idxlib, index)) if index is not None else None
+    port = 'top' if beam_type == '강관빔' else 'beam'
+    if spec is not None and spec.has(port):
+        try:
+            at = beam_bottom(beam_type, length, settings) if port == 'top' else beam_top(beam_type, length, settings)
+        except (KeyError, TypeError, IndexError):
+            at = None
+        if at is not None:
+            return float(_clean(at - spec.port(port)[1]))
     return float((settings.get('hanger_y') or {}).get(beam_type, 0.0))
 
 
-def set_hanger_for_beam(pole, beam_type, settings, idxlib):
+def set_hanger_for_beam(pole, beam_type, settings, idxlib, length=None):
     """빔 형식에 맞는 하수강(인덱스·높이)으로. 자동으로 붙인 하수강(데이터셋 하수강 중 하나)만 바꾼다 — 사용자가 고친 것은 유지"""
     mast = pole.mast
     hangers = settings['hanger']
     if mast is None or mast.index not in hangers.values() or beam_type not in hangers:
         return False
     index = hangers[beam_type]
-    y = hanger_y(settings, beam_type)
+    y = hanger_y(settings, beam_type, index, idxlib, length)
     offset = tuple(mast.offset) if isinstance(mast.offset, (tuple, list)) else (mast.offset, 0)
     if mast.index == index and abs(float(offset[1]) - y) < 1e-9:
         return False

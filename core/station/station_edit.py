@@ -798,7 +798,7 @@ def build_portals(runner):
             key = rail_index(runner, track)
             beam = beam_by_rail.get(representative.get(key, key))
             if beam is not None:
-                set_hanger_for_beam(pole, beam.type, settings, runner.idxlib)
+                set_hanger_for_beam(pole, beam.type, settings, runner.idxlib, beam.length)
                 if track in (MAIN, SUB):
                     feeders[track] = (pole, rails[key], beam)
         double = (len(feeders) == 2 and feeders[MAIN][2] is feeders[SUB][2]
