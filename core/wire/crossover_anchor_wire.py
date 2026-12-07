@@ -4,6 +4,7 @@
     C–B (인상 높이가 다름)  무효 전차선·조가선 (무효용 경간표 — 에어조인트 무효선과 같은 인덱스)
     B–A (인류)             장력장치에서 오르거나 장력장치로 내려가는 무효 전차선·조가선 (에어조인트 1·4호주와 같은 계산)
 """
+from core.parts.anchors import tension_geometry
 from utils.comom_util import initialrize_tenstion_device
 
 TENSION_CUT = {True: 7, False: 6}     # 에어조인트와 같은 경간 보정 (오르는 쪽 7m, 내려가는 쪽 6m)
@@ -42,11 +43,13 @@ def _add_chain(datap, common, alignment, pole, next_pole, wire, pitch_angle, a, 
         icw = datap.get_inactive_cw_span(pole.span - cut)
         f_y = other[1]
         if rising:
-            _, _, th1, th2, parallel_d, sta2 = initialrize_tenstion_device(pole.pos, anchor[0], pole.span, scw, ssys, f_y)
+            _, _, th1, th2, parallel_d, sta2 = initialrize_tenstion_device(pole.pos, anchor[0], pole.span, scw, ssys, f_y,
+                                                                          **tension_geometry(pole, anchor[0]))
             add(imw, (parallel_d, th2), (other[0], ecw + esys), '건넘선 무효조가선', station=sta2)
             add(icw, (parallel_d, th1), (other[0], ecw + f_y), '건넘선 무효전차선', station=sta2)
         else:
-            _, _, th1, th2, _, _ = initialrize_tenstion_device(pole.pos, other[0], pole.span, scw, ssys, f_y)
+            _, _, th1, th2, _, _ = initialrize_tenstion_device(pole.pos, other[0], pole.span, scw, ssys, f_y,
+                                                          **tension_geometry(next_pole, anchor[0]))
             add(imw, (other[0], scw + ssys), (anchor[0], th2), '건넘선 무효조가선')
             add(icw, (other[0], scw + f_y), (anchor[0], th1), '건넘선 무효전차선')
         return True

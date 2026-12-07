@@ -525,3 +525,33 @@ def test_feeder_frame_ports_and_misfit():
     assert abs(found[3] - 0.13) < 1e-9 and '0.130m' in describe_feeder(found)
     pole.wire_offsets = None                                                   # 지정값 없음 → 포트에서 나오므로 점검 안 함
     assert feeder_misfits(pole, None, catalog, 0.02) == []
+
+
+def test_tension_ports_reproduce_constants():
+    """3d: 무효선 끝 = 장력장치·인류장치 cw·mw 포트 (지금 상수와 같은 값), 흐름방지선 끝 = 흐름방지장치 wire 포트 5.7.
+    건넘선처럼 한 전주에 장력장치가 여럿이면 x 가 가까운 것, 카탈로그에 없으면 {} / 기본값"""
+    import inspect
+    from types import SimpleNamespace
+
+    from core.equipment.equipment_data import EquipmentDATA
+    from core.parts.anchors import anticreep_height, tension_geometry
+    from core.wire.as_wire_processor import SHORT_TENSION
+    from enums.component_role import ComponentRole
+    from utils.comom_util import initialrize_tenstion_device
+
+    def device(name, role, x=-3.0, y=0.0):
+        return EquipmentDATA(name=name, index=1, offset=(x, y), rotation=183.2, role=role)
+
+    defaults = {k: p.default for k, p in inspect.signature(initialrize_tenstion_device).parameters.items()
+                if k in ('tension_device_length', 'cw_height', 'mw_height')}
+    pole = SimpleNamespace(equipments=[device('스프링식자동장력조절장치', ComponentRole.TENSION)])
+    assert tension_geometry(pole) == defaults
+    pole = SimpleNamespace(equipments=[device('인류장치_강관주용', ComponentRole.DEAD_END)])
+    assert tension_geometry(pole) == {**SHORT_TENSION, 'tension_device_length': 4.0}
+    pole = SimpleNamespace(equipments=[device('스프링식자동장력조절장치', ComponentRole.TENSION, x=-2.0),
+                                       device('스프링식자동장력조절장치', ComponentRole.TENSION, x=1.5, y=0.2)])
+    assert tension_geometry(pole, x=1.4)['cw_height'] == 5.763936                # 가까운 장치 (올린 0.2 포함)
+    assert tension_geometry(SimpleNamespace(equipments=[device('모르는장치', ComponentRole.TENSION)])) == {}
+    assert tension_geometry(None) == {}
+    pole = SimpleNamespace(equipments=[device('흐름방지장치_강관주용', ComponentRole.ANTICREEP)])
+    assert anticreep_height(pole, 9.9) == 5.7 and anticreep_height(SimpleNamespace(equipments=[]), 9.9) == 9.9
