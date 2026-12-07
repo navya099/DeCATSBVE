@@ -24,11 +24,14 @@ RULES = {
     'mast': {'base': lambda b: (0.0, b[1][0]), 'top': lambda b: (0.0, b[1][1])},
     'foundation': {'top': lambda b: (0.0, b[1][1])},
     'hanger': {'base': lambda b: (0.0, b[1][0]), 'bottom': lambda b: (0.0, b[1][0]), 'top': lambda b: (0.0, b[1][1])},
+    'feeder_frame': {'beam': lambda b: (0.0, b[1][0])},
 }
 RING = 0.03          # 핀 고리 반지름 (CaKo250 브래킷 메시 0.022~0.025) — 포트(고리 중심)에서 가장 가까운 정점까지
 NEAR = {'bracket': ('hinge_upper', 'hinge_lower', 'hanger_upper', 'hanger_lower'),       # 포트 자리에 정점이 있어야 하는 종류
         'steady_arm': ('registration', 'clamp'),
         'messenger_fitting': ('pipe',),
+        'feeder': ('af',),
+        'feeder_frame': ('af', 'af_left', 'af_right'),
         'spreader': ('ear_upper_front', 'ear_upper_rear', 'ear_lower_front', 'ear_lower_rear')}
 SOLID = {'spreader'}                                      # 3차원 거리 (평행틀 귀판은 z 로 갈림)
 EAR = {'band': 'ear'}                                     # x = 메시 x 최대
@@ -70,7 +73,7 @@ def check(root):
                         continue
                     checked += 1
                     gap = nearest(vertices, spec.port(port), spec.kind in SOLID)
-                    if gap > RING + TOLERANCE:
+                    if gap > float(spec.dims.get('ring', RING)) + TOLERANCE:     # 큰 고리(전주대용물 클램프)는 dims.ring
                         problems.append((name, port, 0.0, gap, spec.checked))
                 for seg in spec.segments:                    # 구간 포트: 양 끝
                     ends = spec.segment(seg)
@@ -80,7 +83,8 @@ def check(root):
                     gap = max(nearest(vertices, end) for end in ends)
                     if gap > RING + TOLERANCE:
                         problems.append((name, f'{seg}(구간)', 0.0, gap, spec.checked))
-                continue
+                if spec.kind not in RULES:      # 둘 다 있는 종류(전주대용물: 현수점 + 바닥)는 아래 규칙도
+                    continue
             if spec.kind in EAR and spec.has(EAR[spec.kind]):
                 checked += 1
                 want = spec.port(EAR[spec.kind])[0]

@@ -9,6 +9,7 @@
 조가선 지지금구: 'pipe' 포트가 브래킷 상부 파이프(구간 포트)에 걸리지 않으면 보고 (brackets.messenger_misfits).
 터널: Tn 브래킷 지지금구 면이 터널 하수강 면에서 2cm 넘게 떨어지거나 하수강 bottom~top 밖이면 보고 (brackets.tunnel_misfits).
 하수강: 정거장 하수강에 단 브래킷 고리가 하수강 base~top 밖이면 보고 (hanger_violations — 하수강은 빔이, 브래킷은 전차선이 정함).
+급전선: 전주가 직접 지정한 AF 현수점(정거장 빔 지지점·사용자 지정)이 그 전주 급전선설비 현수점에서 2cm 넘게 떨어지면 보고 (feeders.feeder_misfits).
 """
 TOLERANCE = 0.02     # 닫힘 오차 허용값 (사용자 결정 2cm)
 
@@ -82,6 +83,7 @@ def check_assembly(runner):
     from core.parts.brackets import (arm_misfits, describe_arm, describe_messenger, describe_tunnel,
                                      messenger_misfits, tunnel_misfits)
     from core.parts.catalog import load_catalog
+    from core.parts.feeders import describe_feeder, feeder_misfits
     from core.parts.frames import describe_frame, frame_misfits
     from core.tracks import sort_tracks
     catalog = load_catalog()
@@ -105,4 +107,6 @@ def check_assembly(runner):
                 errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe_messenger(m)}')
             for f in frame_misfits(pole, idxlib, catalog, TOLERANCE):
                 errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe_frame(f)}')
+            for f in feeder_misfits(pole, idxlib, catalog, TOLERANCE):
+                errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe_feeder(f)}')
     return errors
