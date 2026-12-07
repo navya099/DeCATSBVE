@@ -711,6 +711,10 @@ def test_f_bracket_hangs_on_f_ears():
     pole = SimpleNamespace(brackets=[f, aj], equipments=[frame], mast=None)
     assert follow_frames(pole, lib, catalog) == 1 and frame.offset == (-3.0, 0.0)
     assert frame_misfits(pole, lib, catalog, 0.02) == []
-    f.offset = (0, 0.37)                                     # 150급 에어섹션 인상 0.37 → F 귀에서 7cm
+    f.offset = (0, 0.35)                                     # 150급 에어섹션 인상 0.35 = F 귀 + 한 구멍(50mm)
+    assert frame_misfits(pole, lib, catalog, 0.02) == []
+    f.offset = (0, 0.37)                                     # 구멍 사이 → 가장 가까운 구멍(0.35)에서 2cm 초과 아님(= 허용)
+    assert frame_misfits(pole, lib, catalog, 0.02) == []
+    f.offset = (0, 0.6)                                      # 구멍 범위(위 0.1) 밖 → 맨 위 구멍(0.4)에서 0.2 — 상·하부 고리 보고
     found = frame_misfits(pole, lib, catalog, 0.02)
-    assert [m[2] for m in found] == ['hinge_upper', 'hinge_lower'] and all(m[4] == pytest.approx(0.07) for m in found)
+    assert [m[2] for m in found] == ['hinge_upper', 'hinge_lower'] and all(m[4] == pytest.approx(0.2) for m in found)
