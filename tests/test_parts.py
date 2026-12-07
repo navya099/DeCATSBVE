@@ -170,7 +170,8 @@ def _synthetic_with_brackets():
     names = [(1370, '강관주-P10-9m'), (1371, '강관주-P10-8.5m'), (623, '원형기초'), (626, '교량기초'),
              (685, '가동브래킷용밴드3호_P10'), (691, '가동브래킷용밴드4호_P10'), (790, '완철용밴드3호_P10'),
              (1296, 'CAKO250-OPG3.0-AJ-I'), (1297, 'CAKO250-OPG3.0-AJ-O'),
-             (1298, 'CAKO250-OPG3.5-AJ-I'), (1299, 'CAKO250-OPG3.5-AJ-O')]
+             (1298, 'CAKO250-OPG3.5-AJ-I'), (1299, 'CAKO250-OPG3.5-AJ-O'), (1280, '곡선당김금구'),
+             (1283, '곡선당김금구R'), (1325, 'CAKO250-Tn-AJ-I'), (1326, 'CAKO250-Tn-AJ-O')]
     runner.idxlib = IndexLibrary(pd.DataFrame([{'인덱스': i, '파일명': n, '경로': n + '.csv'} for i, n in names]))
     with contextlib.redirect_stdout(io.StringIO()):
         runner.run()
@@ -250,3 +251,85 @@ def test_legacy_bands_follow_only_at_table_height():
     pole = SimpleNamespace(structure='토공', mast=SimpleNamespace(accessories=[same, moved, new]))
     _mark_legacy_bands(SimpleNamespace(dataprocessor=dp), pole)
     assert (same.attach, moved.attach, new.attach) == ('hinge_upper', '', '')
+
+
+def _hung(stagger, rotation=0, gauge=-3.0, h=5.2, arm='A'):
+    from types import SimpleNamespace
+    from core.bracket.bracket_data import BracketDATA
+    from core.bracket.fitting_data import FittingDATA
+    from core.mast.mast_accessory.mast_accessory import MastAccessory
+    from enums.component_role import ComponentRole
+    bracket = BracketDATA(bracket_type='I', index=1, offset=(0, 0), rotation=rotation, bracket_name='B')
+    bracket.fittings.append(FittingDATA(index=2, label=arm, offset=(stagger, h), rotation=rotation,
+                                        role=ComponentRole.FIT_STEADY))
+    band = MastAccessory(name='E', index=10, offset=(gauge, 0), rotation=rotation, attach='hinge_upper')
+    return SimpleNamespace(brackets=[bracket], mast=SimpleNamespace(accessories=[band]), equipments=[]), bracket, band
+
+
+_HUNG = PartCatalog({
+    'B': {'kind': 'bracket', 'ports': {'hinge_upper': [-2.766, 6.3, 0], 'hinge_lower': [-2.766, 5.1, 0]},
+          'segments': {'steady_arm': [[-1.586, 5.5855, 0], [-0.038, 5.5855, 0]]}},
+    'A': {'kind': 'steady_arm', 'ports': {'registration': [0, 0, 0], 'clamp': [-0.633, 0.3855, 0]}},
+    'E': {'kind': 'band', 'ports': {'axis': [0, 0, 0], 'ear': [0.234, 0, 0]}},
+})
+_HUNG_LIB = _Lib({1: 'B', 2: 'A', 10: 'E'})
+
+
+def test_bracket_hangs_between_steady_arm_and_band():
+    """시공 순서: 곡선당김금구(전차선) → 브래킷 y, 밴드(기둥) → 브래킷 x, 브래킷 고리 → 밴드 y.
+    편위는 훅을 지지관(구간 포트)을 따라 밀어 맞춘다 — 지지관 밖이면 편위 조정 범위 초과"""
+    from core.parts.bands import assemble_pole
+    from core.parts.brackets import arm_misfits
+    for gauge, rotation, stagger in ((-3.0, 0, -0.2), (3.0, 180, 0.2)):
+        pole, bracket, band = _hung(stagger, rotation, gauge)
+        assemble_pole(pole, _HUNG_LIB, _HUNG)
+        assert bracket.offset == (0, 0) and band.offset == (gauge, 6.3)            # 설계 높이·게이지면 그대로
+        assert arm_misfits(pole, _HUNG_LIB, _HUNG, 0.02) == []
+    pole, bracket, band = _hung(-0.2, h=5.5)                                           # 전차선이 0.3 높으면
+    assemble_pole(pole, _HUNG_LIB, _HUNG)
+    assert bracket.offset == (0, 0.3) and band.offset == (-3.0, 6.6)                  # 브래킷·밴드가 따라 오름
+    pole, bracket, band = _hung(-0.2, gauge=-3.4)                                      # 기둥이 0.4 멀면
+    assemble_pole(pole, _HUNG_LIB, _HUNG)
+    assert bracket.offset == (-0.4, 0)                                                # 브래킷 고리가 밴드에 붙음
+    assert arm_misfits(pole, _HUNG_LIB, _HUNG, 0.02) == []                            # 훅은 지지관 안 (-1.986 ~ -0.438 에 -0.833)
+    pole, bracket, band = _hung(0.65)                                                  # 편위가 지지관을 벗어나면
+    assemble_pole(pole, _HUNG_LIB, _HUNG)
+    (found,) = arm_misfits(pole, _HUNG_LIB, _HUNG, 0.02)
+    assert found[:2] == ('B', 'A') and abs(found[2] - 0.055) < 1e-9
+    pole, bracket, band = _hung(-0.2, gauge=-3.4)
+    bracket.fixed = True                                                              # 사용자가 정한 브래킷은 그대로
+    assemble_pole(pole, _HUNG_LIB, _HUNG)
+    assert bracket.offset == (0, 0)
+
+
+def test_real_route_brackets_unchanged_and_follow_steady_arm():
+    """합성 노선 + CaKo250 카탈로그: 브래킷은 지금 위치 그대로 (출력 동일), 곡선당김금구를 옮기면 브래킷·밴드가 따라감"""
+    from core.pole import pole_edit as pe
+    runner = _synthetic_with_brackets()
+    assert runner.assembly_errors == []
+    pole = next(p for p in runner.poledata['main'] if p.mast is not None and _bands(p) and p.brackets
+                and p.brackets[0].fittings)
+    bracket = pole.brackets[0]
+    assert bracket.offset in ((0, 0), (0.0, 0.0))
+    arm = next(i for i, f in enumerate(bracket.fittings) if '곡선당김' in str(f.label))
+    x, y = bracket.fittings[arm].offset
+    up = _bands(pole)['hinge_upper'].offset[1]
+    pe.set_component(runner, pole, f'br:0/fit:{arm}', offset=(x, y + 0.1))
+    assert bracket.offset[1] == 0.1 and _bands(pole)['hinge_upper'].offset[1] == round(up + 0.1, 6)
+
+
+def test_legacy_brackets_keep_user_positions():
+    """구버전 .dat (fixed 없음): x 가 0 이 아니거나 훅 높이가 지지관과 다른 브래킷은 사용자가 고친 것 → 고정"""
+    from types import SimpleNamespace
+    from unittest import mock
+    from core.model_rebuilder import _mark_legacy_brackets
+    poles = []
+    for offset in ((0, 0), (0.1, 0), (0, 0.2)):
+        pole, bracket, _ = _hung(-0.2)
+        bracket.offset = offset
+        del bracket.__dict__['fixed']
+        poles.append(pole)
+    with mock.patch('core.parts.catalog.load_catalog', return_value=_HUNG):
+        for pole in poles:
+            _mark_legacy_brackets(SimpleNamespace(idxlib=_HUNG_LIB), pole)
+    assert [p.brackets[0].fixed for p in poles] == [False, True, True]

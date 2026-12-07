@@ -43,6 +43,7 @@
 | 급전선·보호선 위치 | `wire_offsets`: `{'AF': (x, y), 'FPW': (x, y)}` 선로 중심 기준. 없으면 데이터셋 `wire.offset` × 방향 | 정거장 빔 지지점(`set_station_feeder`)이 넣는다 |
 | 홈겸용주 | `PoleDATA.on_platform`, `StationColumn.on_platform` — 승강장 위 (기초 없음) | rebuild 의 `mark_platform_masts`, `compose_portal(platforms)` |
 | 밴드가 따르는 브래킷 고리 | `MastAccessory.attach`·`EquipmentDATA.attach` = `'hinge_upper'`/`'hinge_lower'` (자동 생성 가동브래킷용 밴드), `''` = 위치 고정 (사용자가 고친 밴드·표와 다른 구버전 밴드) | rebuild 의 `follow_brackets` (`core/parts/bands.py`)가 브래킷 고리 높이로 맞춘다 |
+| 사용자가 정한 브래킷 위치 | `BracketDATA.fixed` — 전주 편집기에서 offset 을 고치면 True. False 면 rebuild 가 곡선당김금구(y)·밴드(x)에 맞춰 옮긴다 | `core/parts/brackets.py` |
 | 브래킷 측점 보정 | `BracketDATA.dpos` — 한 지지점에 같은 방향 브래킷 둘을 평행틀로 나눌 때 (±0.528·±0.8) | rebuild 의 `frame_shared_supports` |
 | 건넘선 인류 구간 | `wire_offsets['XO<레일><+/->']` = (x, 인상, 역할 D/C/B/A, 방향) 모선 전주에, 인류 브래킷·장력장치·지선은 `spec='건넘선인류'` | rebuild 의 `attach_anchors` 가 `StationRange.anchors` 로 다시 붙인다 |
 | 빔 브래킷 지지점 | `beam_mount`: `'hanger'`(하수강을 냄) / `'shared'`(짝 선로의 하수강에 브래킷만) / `'column'`(정거장 기둥에 직접) / 건넘선 `'crossover'`·`'track'`·`'end'` | 브래킷 설치 규칙(`core/station/bracket_rules.py`), 건넘선(`core/station/crossover.py`)이 정한다. `support='wire'` 는 오브젝트 없는 전선 지지점 |

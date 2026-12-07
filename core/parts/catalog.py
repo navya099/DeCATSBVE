@@ -5,7 +5,9 @@ config/parts.json (저장소) 위에 사용자 파일 ~/.decatsbve/parts.json �
 이름은 대소문자를 가리지 않는다 (BVE·Windows 파일 이름 — 프리오브젝트 목록의 CAKO250-OPG3.0-AJ-I = CaKo250-OpG3.0-AJ-I).
 
 항목: {"kind": 종류, "source": 원도 코드 | "manual", "origin": "rail"|"local"|"mixed",
-       "ports": {이름: [x, y, z]}, "dims": {...}, "family": 계열, "checked": bool}
+       "ports": {이름: [x, y, z]}, "segments": {이름: [[x1, y1, z1], [x2, y2, z2]]}, "dims": {...}, "family": 계열, "checked": bool}
+구간 포트(segments): 상대 부품이 그 선분 위 어디든 붙을 수 있는 접점 (예: 브래킷 수평 지지관 — 곡선당김금구 클램프를
+밀어 편위를 맞춘다, docs/port_assembly.md 3절).
 포트 좌표는 오브젝트 파일 좌표 (x 선로 직각, y 높이, z 선로 방향, m). 카탈로그에 없는 부품은 None → 지금 방식.
 """
 import fnmatch
@@ -28,6 +30,7 @@ class PartSpec:
     source: str = 'manual'
     origin: str = 'local'
     ports: dict = field(default_factory=dict)
+    segments: dict = field(default_factory=dict)
     dims: dict = field(default_factory=dict)
     family: str = ''
     checked: bool = False
@@ -48,6 +51,13 @@ class PartSpec:
 
     def has(self, name):
         return name in self.ports
+
+    def segment(self, name):
+        """구간 포트 ((x1, y1, z1), (x2, y2, z2)). 없으면 None"""
+        value = self.segments.get(name)
+        if not value:
+            return None
+        return tuple(tuple(float(c) for c in (list(p) + [0.0])[:3]) for p in value[:2])
 
 
 class PartCatalog:

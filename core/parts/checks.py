@@ -3,7 +3,8 @@
 기둥 범위: 기둥에 붙는 부속(밴드 등, Mast.accessories)의 높이는 그 기둥의 base ~ top 안이어야 한다 (사용자: top 을 알면
 밴드가 전주 범위를 넘는지 알 수 있다 — 시공 불가 원천 차단). 기둥 base·top 은 카탈로그 포트를 배치에 적용한 값
 (core/parts/assemble.component_port). 카탈로그에 기둥(또는 base·top)이 없으면 점검하지 않는다.
-맞물림: 브래킷을 따르는 밴드(attach)의 ear 와 브래킷 고리가 2cm 넘게 떨어지면 보고 (core/parts/bands.closures).
+맞물림: 브래킷을 따르는 밴드(attach)의 ear 와 브래킷 고리가 2cm 넘게 떨어지면 보고 (core/parts/bands.closures),
+곡선당김금구 훅이 브래킷 지지관(구간 포트)에 걸리지 않으면 보고 (core/parts/brackets.arm_misfits — 편위 조정 범위 초과).
 """
 TOLERANCE = 0.02     # 닫힘 오차 허용값 (사용자 결정 2cm)
 
@@ -46,6 +47,7 @@ def describe(violation):
 def check_assembly(runner):
     """모든 전주(복주 두 번째 전주 포함)의 기둥 범위·브래킷 맞물림 점검 → 메시지 목록 ('[트랙] 측점m 전주번호: …')"""
     from core.parts.bands import closures, describe_closure
+    from core.parts.brackets import arm_misfits, describe_arm
     from core.parts.catalog import load_catalog
     from core.tracks import sort_tracks
     catalog = load_catalog()
@@ -59,4 +61,6 @@ def check_assembly(runner):
                     errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe(v)}')
             for c in closures(pole, idxlib, catalog, TOLERANCE):
                 errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe_closure(c)}')
+            for a in arm_misfits(pole, idxlib, catalog, TOLERANCE):
+                errors.append(f'[{track}] {pole.pos}m {pole.post_number}: {describe_arm(a)}')
     return errors

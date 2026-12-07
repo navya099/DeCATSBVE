@@ -4,7 +4,8 @@
     python -m tools.parts check [--root assets/preview]  카탈로그 포트와 메시를 비교 (허용 2cm 넘으면 보고)
 
 지금 검사하는 종류: mast (base = 메시 최저점), foundation (top = 메시 최고점),
-bracket (hinge_upper·hinge_lower = 그 자리에 핀 고리 정점이 있는지), band (ear = 메시 x 최대).
+bracket (hinge_upper·hinge_lower = 그 자리에 핀 고리 정점이 있는지, 구간 포트 steady_arm = 양 끝에 지지관 정점이 있는지),
+band (ear = 메시 x 최대), steady_arm (곡선당김금구 registration·clamp = 그 자리에 정점이 있는지).
 """
 import math
 import argparse
@@ -22,7 +23,8 @@ RULES = {
     'foundation': {'top': lambda b: (0.0, b[1][1])},
 }
 RING = 0.03          # 핀 고리 반지름 (CaKo250 브래킷 메시 0.022~0.025) — 포트(고리 중심)에서 가장 가까운 정점까지
-NEAR = {'bracket': ('hinge_upper', 'hinge_lower')}       # 포트 자리에 정점이 있어야 하는 종류
+NEAR = {'bracket': ('hinge_upper', 'hinge_lower'),       # 포트 자리에 정점이 있어야 하는 종류
+        'steady_arm': ('registration', 'clamp')}
 EAR = {'band': 'ear'}                                     # x = 메시 x 최대
 
 
@@ -62,6 +64,14 @@ def check(root):
                     gap = nearest(vertices, spec.port(port))
                     if gap > RING + TOLERANCE:
                         problems.append((name, port, 0.0, gap, spec.checked))
+                for seg in spec.segments:                    # 구간 포트: 양 끝
+                    ends = spec.segment(seg)
+                    if not ends or not vertices:
+                        continue
+                    checked += 1
+                    gap = max(nearest(vertices, end) for end in ends)
+                    if gap > RING + TOLERANCE:
+                        problems.append((name, f'{seg}(구간)', 0.0, gap, spec.checked))
                 continue
             if spec.kind in EAR and spec.has(EAR[spec.kind]):
                 checked += 1
@@ -101,7 +111,7 @@ def main(argv=None):
     problems, checked = check(a.root)
     for name, port, want, y, confirmed in problems:
         tag = '어긋남' if confirmed else '확인 필요'
-        if port.startswith('hinge'):
+        if port.startswith('hinge') or port in ('registration', 'clamp') or port.endswith('(구간)'):
             print(f'[{tag}] {name}.{port}: 포트 자리에서 메시 정점까지 {y:.3f}m (고리 반지름 {RING:g} + 허용)')
         else:
             axis = 'x' if port == 'ear' else 'y'
