@@ -16,6 +16,7 @@
 | 3b | 정거장 하수강: 높이 = 빔에 걸리는 점 (`beam` 포트 = 빔 윗면, 강관빔은 `top` = 빔 아랫면 — `station.hanger_y` 대신), 브래킷 고리가 하수강 base~top 밖이면 시공 불가 (`core/station/station_processor.hanger_y`, `core/parts/checks.hanger_violations`) | 완료 (H하수강·트러스라멘빔용) |
 | 3b | 조가선 지지금구 `pipe` ↔ 브래킷 상부 파이프(구간 포트 `messenger`) 점검 (`core/parts/brackets.messenger_misfits`) | 완료 (CaKo250 + Tn, 지지금구 3종) |
 | 3b | 터널: Tn 브래킷 지지금구 면(`hanger_upper/lower`) = 터널하수강 플랜지 면(`face`), 하수강 bottom~top 범위 점검 (`core/parts/brackets.place_tunnel`·`tunnel_misfits`) | 완료 (Tn I·O·AJ·F 6종, 터널하수강) |
+| 3c | 급전선: 시점·종점 = 급전선설비 `af` 포트 (`wire.offset.AF` 대신), 정거장 전주대용물 바닥 `beam`·현수점 (`station.feeder.frame_base`·`af_height`·`af_spacing` 대신), 지정 AF 가 현수점에서 떨어지면 보고 (`core/parts/feeders.py`) | 완료 (폴리머애자·터널용·전주대용물 1선·2선, 강관빔용은 메시 없어 데이터셋) |
 
 전주는 기초 접합부 하나로 선다 (사용자): 기초는 구조물별 RL 기준 높이(상단)부터 기초 깊이까지 정해지고, 기둥은 그 위에
 세운다.
@@ -372,7 +373,8 @@ H하수강 오브젝트 자체의 높이 기준(라이브러리 모델링), 터�
 | hanger (하수강) | `beam`(빔에 걸리는 점), `top`, `base` | H하수강 `beam` 7.96·top 7.993·base 4.893, 라멘용 3.5·3.5·0 |
 | beam (빔) | `left`, `right`, `top`, `bottom` | 메시를 DeCATSBVE 가 만들므로 코드가 포트를 앎 (`core/station/mesh.py`) |
 | spreader (평행틀) | `axis`, `ear_upper_front/rear`, `ear_lower_front/rear` | 귀 z ±0.528 (1M)·±0.828 (1.6M) = 브래킷 측점 |
-| feeder_frame (전주대용물) | `beam`(바닥), `af` | 바닥 7.96 = 트러스빔 윗면 |
+| feeder (급전선현수조립체, 터널 급전선지지조립체) | `af`(급전선 클램프) | 폴리머애자 (1.363, 7.228381), 터널용 (0.231, 5.479) — 원점 = 기둥 축 레일면 / 선로 반대쪽 건식게이지 |
+| feeder_frame (전주대용물) | `beam`(바닥), `af` (1선용) / `af_left`·`af_right` (2선용) | 바닥 7.96 = 트러스빔 윗면, 현수점 8.76 / ±0.6·8.83. 클램프 고리가 커서 점검 반지름 `dims.ring` (0.068 / 0.127) |
 | tension (장력장치), guy (지선) | `axis`, `wire` | 인류 전선 끝점 |
 
 ## 6. 포트 추출 도구 (`tools/parts.py`, 2단계)
@@ -416,7 +418,7 @@ H하수강 오브젝트 자체의 높이 기준(라이브러리 모델링), 터�
 | 2 | 포트 추출 도구, 점검기, 서해선·한국쾌속철도 보고서 | 그대로 |
 | 3a | 전주: 기둥 `base`(교량 0.381 등) → 밴드 `ear` 를 브래킷 `hinge_*` 에 (`mast.band.yoffset` 대신, #51 같은 곳만 바뀜) | 의도한 곳만 바뀜 (완료) |
 | 3b | 브래킷 부속: 곡선당김금구·조가선지지금구를 브래킷 `steady_arm`·`messenger` 에, 평행틀·브래킷 측점(0.528·0.8 상수 대신), 하수강 `beam`(`station.hanger_y` 대신) | 그대로 |
-| 3c | 급전선 요소: 급전선현수조립체·전주대용물·완철용 밴드 (빔 위 전주대용물 바닥 = 빔 `top`) | 그대로 |
+| 3c | 급전선 요소: 급전선 시점·종점 = 급전선설비 `af` 포트(현수조립체·터널 지지조립체, `wire.offset.AF` 대신), 전주대용물 바닥 `beam`·현수점 `af`/`af_left`·`af_right`(`station.feeder.frame_base`·`af_height(_double)`·`af_spacing` 대신). `core/parts/feeders.py`. 완철용 밴드는 급전선설비가 늘 기둥 축 레일면(y 0)에 있어 표 값 그대로 | 그대로 (완료) |
 | 3d | 보호설비 장치: 보호선·흐름방지장치·장력장치·지선 | 그대로 |
 | 4 | 이관한 데이터셋 숫자 걷어내기 (구버전 커스텀 데이터셋은 계속 읽음, 카탈로그가 없으면 그 값 사용) | 그대로 |
 
@@ -429,6 +431,8 @@ H하수강 오브젝트 자체의 높이 기준(라이브러리 모델링), 터�
 |---|---|
 | `mast.band.yoffset` (가동브래킷용 상·하부, 완철용) | `core/mast/mast_accessory/accessory_builder.py`, `core/station/column_bands.py` |
 | `station.hanger_y` | `core/station/station_processor.py` |
+| `wire.offset.AF` (급전선 현수점) | `core/wire/feeder_offset.py` (3c 이후 카탈로그에 없는 설비만) |
+| `station.feeder.frame_base`·`af_height`·`af_height_double`·`af_spacing` | `core/station/station_edit.py` (3c 이후 카탈로그에 없는 전주대용물 — 강관빔용 등) |
 | `airjoint.bracket_height` (F형 브래킷 인상) | `core/bracket/section_bracket_builder.py` |
 | 교량 기둥 yoffset 0.381 | `core/mast/mast_builder.get_yoffset` |
 | 평행 개소 브래킷 측점 ±0.528·±0.8 | `core/pole/pole_units.bracket_stations`, `bve/bvecsv.py` |

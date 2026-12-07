@@ -856,6 +856,17 @@ def _frame(index, x, dy, idxlib):
                          role=ComponentRole.FEEDER, spec=FEEDER_FRAME_SPEC)
 
 
+def _frame_ports(index, idxlib, base, hangs):
+    """전주대용물 바닥 높이·현수점 [(x, y) 왼쪽부터] — 카탈로그 포트(beam, af·af_left·af_right, 3c), 없으면 데이터셋 값"""
+    from core.parts.catalog import load_catalog
+    from core.parts.feeders import frame_ports
+    name = idxlib.get_name(index) if idxlib is not None and index else None
+    ports = frame_ports(load_catalog().get(name))
+    if ports is None:
+        return base, hangs
+    return ports['beam'], ports['af']
+
+
 def _without_frame(pole):
     """자동으로 단 전주대용물만 뺀 설비 (사용자가 단 설비는 둔다)"""
     return [e for e in (pole.equipments or []) if getattr(e, 'spec', '') != FEEDER_FRAME_SPEC]
@@ -875,13 +886,15 @@ def set_station_feeder(pole, x, portal, beam, side, settings, dataprocessor, idx
 
     feeder = settings['feeder']
     side = 1 if side > 0 else -1
-    dy = beam_top(beam.type, beam.length, settings) - feeder['frame_base']
-    frame_x = side * feeder['offset']
     index = feeder['frame'].get(beam.type)
+    base, hangs = _frame_ports(index, idxlib, feeder['frame_base'], [(0.0, feeder['af_height'])])
+    dy = beam_top(beam.type, beam.length, settings) - base
+    frame_x = side * feeder['offset']
     pole.equipments = _without_frame(pole)
     if index:
         pole.equipments.append(_frame(index, frame_x, dy, idxlib))
-    pole.wire_offsets = {'AF': (round(frame_x, 6), round(feeder['af_height'] + dy, 6)),
+    hang_x, hang_y = hangs[0]
+    pole.wire_offsets = {'AF': (round(frame_x + hang_x, 6), round(hang_y + dy, 6)),
                          'FPW': _fpw(pole, x, portal, side, dataprocessor)}
 
 
@@ -893,15 +906,18 @@ def set_station_feeder_double(main, sub, portal, sides, settings, dataprocessor,
 
     feeder = settings['feeder']
     beam = main[2]
-    dy = beam_top(beam.type, beam.length, settings) - feeder['frame_base']
-    mid = (main[1] + sub[1]) / 2
-    half = feeder['af_spacing'] / 2
     index = feeder['frame_double'].get(beam.type)
+    half = feeder['af_spacing'] / 2
+    base, hangs = _frame_ports(index, idxlib, feeder['frame_base'],
+                               [(-half, feeder['af_height_double']), (half, feeder['af_height_double'])])
+    dy = beam_top(beam.type, beam.length, settings) - base
+    mid = (main[1] + sub[1]) / 2
     for k, (pole, x, _) in enumerate((main, sub)):
         side = 1 if sides.get(pole.uid, pole.side or -1) > 0 else -1
-        af_x = mid + (-half if x < mid else half) - x
+        hang_x, hang_y = hangs[0] if x < mid else hangs[-1]
+        af_x = mid + hang_x - x
         pole.equipments = _without_frame(pole)
         if k == 0 and index:
             pole.equipments.append(_frame(index, mid - x, dy, idxlib))
-        pole.wire_offsets = {'AF': (round(af_x, 6), round(feeder['af_height_double'] + dy, 6)),
+        pole.wire_offsets = {'AF': (round(af_x, 6), round(hang_y + dy, 6)),
                              'FPW': _fpw(pole, x, portal, side, dataprocessor)}

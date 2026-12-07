@@ -1792,5 +1792,82 @@
     },
     "checked": true,
     "_note": "H형 0.15 (레일원점 높이 y 4.728~7.728, x ±0.075). face = 선로 쪽 플랜지 면 (Tn 브래킷 지지금구가 맞닿음). base 포트를 두지 않음 — 기둥처럼 기초에 세우는 조립(core/parts/assemble.py)에 들지 않게. bottom~top = 브래킷이 달릴 수 있는 범위"
+  },
+  "급전선현수조립체-폴리머애자": {
+    "kind": "feeder",
+    "source": "mesh",
+    "origin": "mixed",
+    "ports": {
+      "af": [
+        1.363,
+        7.228381,
+        0.0
+      ]
+    },
+    "checked": true,
+    "_note": "토공·교량 급전선설비 — 기둥 축(건식게이지, 레일면 높이 0)에 회전 0/180 으로 둠. af = 현수애자 아래 급전선 클램프 중심 (메시 x 1.344~1.384, y 7.201~7.252). 데이터셋 wire.offset.AF (토공 1.637 = 3.0 − 1.363, 교량 2.137 = 3.5 − 1.363, y 7.228381) 와 같은 점 (3c)"
+  },
+  "급전선지지조립체-터널용": {
+    "kind": "feeder",
+    "source": "mesh",
+    "origin": "mixed",
+    "ports": {
+      "af": [
+        0.231,
+        5.479,
+        0.0
+      ]
+    },
+    "checked": true,
+    "_note": "터널 급전선설비 — 선로 반대쪽 건식게이지(−gauge)에 둠. af = 지지애자 끝 급전선 클램프 (메시 x 0.209~0.242, y 5.408~5.499). 데이터셋 wire.offset.AF.터널 (1.919 = 2.15 − 0.231, y 5.479) 와 같은 점 (3c)"
+  },
+  "전주대용물-1선용": {
+    "kind": "feeder_frame",
+    "source": "mesh",
+    "origin": "rail",
+    "ports": {
+      "beam": [
+        0.0,
+        7.96,
+        0.0
+      ],
+      "af": [
+        0.0,
+        8.76,
+        0.0
+      ]
+    },
+    "dims": {
+      "ring": 0.068
+    },
+    "checked": true,
+    "_note": "정거장 빔 위 급전선 지지물 (1선). beam = 바닥(트러스빔 윗면 7.96 에 놓임), af = 현수점 (메시 x ±0.068, y 8.76). 데이터셋 station.feeder.frame_base·af_height 대신 (3c)"
+  },
+  "전주대용물-2선용": {
+    "kind": "feeder_frame",
+    "source": "mesh",
+    "origin": "rail",
+    "ports": {
+      "beam": [
+        0.0,
+        7.96,
+        0.0
+      ],
+      "af_left": [
+        -0.6,
+        8.83,
+        0.0
+      ],
+      "af_right": [
+        0.6,
+        8.83,
+        0.0
+      ]
+    },
+    "dims": {
+      "ring": 0.127
+    },
+    "checked": true,
+    "_note": "정거장 빔 위 급전선 지지물 (본선·상선 2선, 가운데에 하나). beam = 바닥 7.96, af_left/right = 좌우 현수점 (메시 클램프 x ±0.473~±0.727 의 가운데 ±0.6, y 8.83). 데이터셋 station.feeder.frame_base·af_height_double·af_spacing 대신 (3c)"
   }
 }

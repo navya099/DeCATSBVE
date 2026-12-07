@@ -478,3 +478,50 @@ def test_tunnel_bracket_meets_tunnel_hanger():
     bracket.offset = (0.061, 3.0)                                                # 하수강 위끝 밖
     (found, *_) = tunnel_misfits(pole, lib, catalog, 0.02)
     assert found[2] == 'hanger_upper' and found[6] == 7.728
+
+
+def _feeder_pole(name, gauge, rotation, structure, side, wire_offsets=None):
+    from types import SimpleNamespace
+
+    from core.equipment.equipment_data import EquipmentDATA
+    from enums.component_role import ComponentRole
+    feeder = EquipmentDATA(name=name, index=1, offset=(gauge, 0), rotation=rotation, type='급전선설비',
+                           role=ComponentRole.FEEDER)
+    return SimpleNamespace(equipments=[feeder], structure=structure, side=side, wire_offsets=wire_offsets,
+                           next_pole=None, next_structure=structure, next_side=side)
+
+
+def test_feeder_af_port_reproduces_dataset_offset():
+    """3c: 급전선 시점 = 급전선설비 af 포트 — 표준 건식게이지에서 데이터셋 wire.offset.AF 와 같은 점"""
+    from core.parts.feeders import feeder_af
+    from core.wire.feeder_offset import _dataset_offset, wire_offsets
+    data = _dataset(250)
+    cases = [('급전선현수조립체-폴리머애자', -3.0, 0, '토공', -1), ('급전선현수조립체-폴리머애자', 3.0, 180, '토공', 1),
+             ('급전선현수조립체-폴리머애자', -3.5, 0, '교량', -1), ('급전선지지조립체-터널용', -2.15, 0, '터널', 1),
+             ('급전선지지조립체-터널용', 2.15, 180, '터널', -1)]
+    for name, gauge, rotation, structure, side in cases:
+        pole = _feeder_pole(name, gauge, rotation, structure, side)
+        assert feeder_af(pole) == _dataset_offset(data.get_af_offset, structure, side)
+    pole = _feeder_pole('급전선현수조립체-폴리머애자', -3.2, 0, '토공', -1)         # 비표준 게이지 → 설비를 따라감
+    pole.next_pole = _feeder_pole('급전선현수조립체-폴리머애자', 3.3, 180, '토공', 1)
+    assert wire_offsets(pole, 'AF', data.get_af_offset) == ((-1.837, 7.228381), (1.937, 7.228381))
+    pole.equipments[0].name = '모르는설비'                                     # 카탈로그에 없으면 데이터셋
+    assert wire_offsets(pole, 'AF', data.get_af_offset)[0] == (-1.637, 7.228381)
+    assert wire_offsets(pole, 'FPW', data.get_fpw_offset)[0] == _dataset_offset(data.get_fpw_offset, '토공', -1)
+
+
+def test_feeder_frame_ports_and_misfit():
+    """정거장 전주대용물: 바닥 beam 7.96, 현수점 1선 (0, 8.76) / 2선 (±0.6, 8.83). 지정 AF 가 현수점에서 떨어지면 보고"""
+    from core.parts.feeders import describe_feeder, feeder_misfits, frame_ports
+    catalog = load_catalog()
+    assert frame_ports(catalog.get('전주대용물-1선용')) == {'beam': 7.96, 'af': [(0.0, 8.76)]}
+    assert frame_ports(catalog.get('전주대용물-2선용')) == {'beam': 7.96, 'af': [(-0.6, 8.83), (0.6, 8.83)]}
+    assert frame_ports(catalog.get('급전선현수조립체-폴리머애자')) is None
+    pole = _feeder_pole('전주대용물-2선용', 1.0, 0, '토공', 1, wire_offsets={'AF': (0.4, 9.13)})
+    pole.equipments[0].offset = (1.0, 0.3)
+    assert feeder_misfits(pole, None, catalog, 0.02) == []                     # 왼쪽 현수점 (1 − 0.6, 8.83 + 0.3)
+    pole.wire_offsets = {'AF': (0.4, 9.0)}
+    (found,) = feeder_misfits(pole, None, catalog, 0.02)
+    assert abs(found[3] - 0.13) < 1e-9 and '0.130m' in describe_feeder(found)
+    pole.wire_offsets = None                                                   # 지정값 없음 → 포트에서 나오므로 점검 안 함
+    assert feeder_misfits(pole, None, catalog, 0.02) == []
