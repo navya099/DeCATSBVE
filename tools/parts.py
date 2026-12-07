@@ -3,7 +3,7 @@
     python -m tools.parts scan <오브젝트.csv>...        메시(변환 명령 적용)에서 포트 후보 (기둥 base, 기초 top …)
     python -m tools.parts check [--root assets/preview]  카탈로그 포트와 메시를 비교 (허용 2cm 넘으면 보고)
 
-지금 검사하는 종류: mast (base = 메시 최저점), foundation (top = 메시 최고점),
+지금 검사하는 종류: mast (base = 메시 최저점), foundation (top = 메시 최고점), hanger (base·top = 메시 최저·최고점),
 bracket (hinge_upper·hinge_lower = 그 자리에 핀 고리 정점이 있는지, 구간 포트 steady_arm = 양 끝에 지지관 정점이 있는지),
 band (ear = 메시 x 최대), steady_arm (곡선당김금구 registration·clamp = 그 자리에 정점이 있는지),
 spreader (평행틀 ear_* = 그 자리(x, y, z)에 귀판 정점이 있는지).
@@ -22,6 +22,7 @@ TOLERANCE = 0.02     # 닫힘 오차 허용값 (사용자 결정 2cm)
 RULES = {
     'mast': {'base': lambda b: (0.0, b[1][0]), 'top': lambda b: (0.0, b[1][1])},
     'foundation': {'top': lambda b: (0.0, b[1][1])},
+    'hanger': {'base': lambda b: (0.0, b[1][0]), 'top': lambda b: (0.0, b[1][1])},
 }
 RING = 0.03          # 핀 고리 반지름 (CaKo250 브래킷 메시 0.022~0.025) — 포트(고리 중심)에서 가장 가까운 정점까지
 NEAR = {'bracket': ('hinge_upper', 'hinge_lower'),       # 포트 자리에 정점이 있어야 하는 종류

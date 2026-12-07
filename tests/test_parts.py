@@ -394,3 +394,31 @@ def test_legacy_frames_follow_unless_moved():
         del f.__dict__['attach']
     _mark_legacy_frames(SimpleNamespace(gauge=-3.0, equipments=frames))
     assert [f.attach for f in frames] == ['hinge_upper', '']
+
+
+def test_hanger_meets_beam():
+    """정거장 하수강 높이 = 빔에 걸리는 점 (트러스빔·트러스라멘빔: 'beam' 포트 = 빔 윗면, 강관빔: 위끝 = 빔 아랫면).
+    트러스·라멘은 예전 데이터셋 표(station.hanger_y 0 / 4.815)와 같다. 카탈로그에 없으면 표"""
+    from core.station.mesh import PIPE_BEAM
+    from core.station.station_processor import hanger_y
+    lib = _Lib({1318: 'H하수강', 748: 'H하수강-트러스라멘빔용', 9: '없는하수강'})
+    settings = {'hanger_y': {'트러스라멘빔': 4.815, '강관빔': 0.5}, 'pipe_beam': []}
+    assert hanger_y(settings, '트러스빔', 1318, lib) == 0
+    assert hanger_y(settings, '트러스라멘빔', 748, lib) == 4.815
+    assert hanger_y(settings, '강관빔', 1318, lib, 12.0) == round(PIPE_BEAM['bottom'] - 7.993, 6)
+    assert hanger_y(settings, '강관빔', 9, lib) == 0.5
+
+
+def test_brackets_must_hang_within_hanger():
+    from core.mast.mastdata import Mast
+    from core.parts.checks import hanger_violations
+    from enums.component_role import ComponentRole
+    catalog = PartCatalog({**_HUNG_ENTRIES, 'H': {'kind': 'hanger', 'ports': {'base': [0, 4.893, 0], 'top': [0, 7.993, 0]}}})
+    lib = _Lib({1: 'B', 2: 'A', 30: 'H'})
+    pole, bracket, _ = _hung(-0.2)
+    pole.mast = Mast(name='H', index=30, offset=(-2.1, 0), rotation=0, base=None, accessories=[],
+                     role=ComponentRole.HANGER)
+    assert hanger_violations(pole, lib, catalog) == []
+    pole.mast.offset = (-2.1, 0.4)                                # 하수강이 올라가 하부 고리 5.1 이 아래끝 5.293 밖
+    (found,) = hanger_violations(pole, lib, catalog)
+    assert found[1] == 'hinge_lower' and abs(found[3] - 5.293) < 1e-9
