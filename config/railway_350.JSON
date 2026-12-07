@@ -159,7 +159,13 @@
       "fitting_rise": 0.11,
       "spacing": 1.8,
       "band_spacing": 1.91,
-      "arm_height": 0.6
+      "arm_height": 0.6,
+      "구조물": {
+        "터널": {
+          "mast_to_fitting": 0.0,
+          "i_arm": false
+        }
+      }
     }
   },
   "feeder": {

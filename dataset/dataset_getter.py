@@ -419,14 +419,24 @@ class DatasetGetter:
     CANTILEVER_DEFAULTS = {'mast_to_fitting': 0.2, 'fitting_rise': 0.11, 'spacing': 1.8,
                            'band_spacing': 1.91, 'arm_height': 0.6}
 
-    def get_cantilever_settings(self):
-        """350급 가동브래킷 계산 상수 (데이터셋 bracket.cantilever, 없는 키는 기본값 — 구버전 데이터셋 호환)"""
+    CANTILEVER_FLAGS = {'i_arm': True}     # I 형 수평·보조파이프 (False: 곡선당김금구를 경사파이프에 — 터널 메시 형상)
+
+    def get_cantilever_settings(self, structure=None):
+        """350급 가동브래킷 계산 상수 (데이터셋 bracket.cantilever, 없는 키는 기본값 — 구버전 데이터셋 호환).
+        structure 를 주면 bracket.cantilever.구조물.<구조물> 의 값으로 덮어씀 (예: 터널은 하수강에 바로 붙음)"""
         given = (self.dataset.get('bracket') or {}).get('cantilever') or {}
-        value = {**self.CANTILEVER_DEFAULTS, **{k: v for k, v in given.items() if k in self.CANTILEVER_DEFAULTS}}
+        known = {**self.CANTILEVER_DEFAULTS, **self.CANTILEVER_FLAGS}
+        value = {**known, **{k: v for k, v in given.items() if k in known}}
+        if structure is not None:
+            over = (given.get('구조물') or {}).get(structure) or {}
+            value.update({k: v for k, v in over.items() if k in known})
         for key, v in value.items():
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+            if key in self.CANTILEVER_FLAGS:
+                if not isinstance(v, bool):
+                    raise ValueError(f'bracket.cantilever.{key} 는 true/false 여야 합니다 ({v!r})')
+            elif isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
                 raise ValueError(f'bracket.cantilever.{key} 는 0 이상의 숫자여야 합니다 ({v!r})')
-        return {k: float(v) for k, v in value.items()}
+        return {k: (v if k in self.CANTILEVER_FLAGS else float(v)) for k, v in value.items()}
 
     def get_mast_band_index(self, band_type, size):
         """전주 밴드 인덱스"""
