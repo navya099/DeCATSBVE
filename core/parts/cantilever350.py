@@ -11,6 +11,7 @@ BVE 출력은 구조물별 대표 메시를 그대로 쓰고 (파라메트릭 �
     하부 고정금구(밴드)   = 하부 피팅 − f   (스크립트 '브래킷 높이' 4970 = 5080 + 0 − 110)
     상부 피팅(hinge_upper) = 하부 피팅 + (0, 브래킷 간격 h)
     전차선 = (편위, 전차선높이), 조가선 = (편위, 전차선높이 + 가고)
+기둥 전주면: face_gauge / solve_for (카탈로그 기둥 face 포트, KRS PW 1802 H형강 H/2).
 상수(전주면~피팅 0.2, f 0.11, h 1.8, 밴드간격 1.91, 수평파이프 0.6)는 데이터셋 bracket.cantilever.
 """
 import math
@@ -102,3 +103,21 @@ def solve(gauge, stagger, cw_height, system_height, bracket_type, settings):
                       m=m, slope=slope, top=top, arm=(arm_start, arm_end),
                       rigid=(rigid_start, rigid_end), strut=_strut(slope, top, theta), theta=theta,
                       cw=(stagger, cw_height), mw=(stagger, cw_height + system_height))
+
+
+def face_gauge(gauge, mast_spec):
+    """건식게이지 g (전주면 ~ 궤도중심) = 데이터셋 게이지(전주 중심) − 기둥 'face' 포트 x (H형강 H/2, 터널 하수강 면).
+    기둥이 카탈로그에 없거나 face 가 없으면 None"""
+    if mast_spec is None or not mast_spec.has('face'):
+        return None
+    return abs(float(gauge)) - abs(mast_spec.port('face')[0])
+
+
+def solve_for(dataset, idxlib, catalog, structure, mast_index, stagger, bracket_type):
+    """데이터셋(DatasetGetter)·카탈로그로 구조물·기둥의 가동브래킷 기하. 기둥 전주면을 모르면 None"""
+    from core.parts.assemble import _name
+    g = face_gauge(dataset.get_pole_gauge(structure), catalog.get(_name(idxlib, mast_index)))
+    if g is None:
+        return None
+    return solve(g, stagger, float(dataset.get_contact_wire_height(structure)),
+                 float(dataset.get_system_height(structure)), bracket_type, dataset.get_cantilever_settings())
