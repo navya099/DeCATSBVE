@@ -108,7 +108,8 @@ def test_plan_validation():
     assert not se.plan_add(runner, 'main', aj.poles[0].pos, 'flowstop').ok
     # 끊긴 경간 포함
     start = free_start(poles, 5, start=20)
-    start.next_pos = start.next_pos + 1  # 다음 전주와 이어지지 않은 상태
+    start.link_next(None)  # 다음 전주와 이어지지 않은 상태 (레일 단절)
+    start.next_pos = start.next_pos + 1
     assert any('끊긴' in m for m in se.plan_add(runner, 'main', start.pos, 'airjoint_2span').problems)
     # 없는 전주·트랙
     assert not se.plan_add(runner, 'main', 12345.6, 'airjoint_2span').ok

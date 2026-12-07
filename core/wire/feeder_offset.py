@@ -6,8 +6,10 @@
 rebuild 에서 이은 뒤 양 끝 모두 밴드 (한 끝만 바뀌지 않게)."""
 
 
-def _dataset_offset(get_offset, structure, side):
+def _dataset_offset(get_offset, structure, side, label=''):
     value = get_offset(structure)
+    if not value:
+        raise ValueError(f'{label} 위치를 정할 수 없습니다: 설비 포트(카탈로그)도 데이터셋 wire.offset.{label}.{structure} 도 없음')
     x, y = value.get('x'), value.get('y')
     # 터널은 항상 side 반대
     return x * (-side if structure == '터널' else side), y
@@ -32,9 +34,9 @@ def wire_offsets(pole, label, get_offset, fpw_mount='A'):
     port_pole = pole if nxt is not None or label != 'FPW' else None      # 보호선: 이은 경간만 밴드를 따름
     own = (pole.wire_offsets or {}).get(label)
     start = tuple(own) if own is not None else (_port_offset(port_pole, label, fpw_mount)
-                                                or _dataset_offset(get_offset, pole.structure, pole.side))
+                                                or _dataset_offset(get_offset, pole.structure, pole.side, label))
     other = (getattr(nxt, 'wire_offsets', None) or {}).get(label) if nxt is not None else None
     if other is None:
         other = _port_offset(nxt, label, fpw_mount)
-    end = tuple(other) if other is not None else _dataset_offset(get_offset, pole.next_structure, pole.next_side)
+    end = tuple(other) if other is not None else _dataset_offset(get_offset, pole.next_structure, pole.next_side, label)
     return start, end

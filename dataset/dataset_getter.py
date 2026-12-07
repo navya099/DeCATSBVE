@@ -131,9 +131,9 @@ class DatasetGetter:
         return values[currentspan]
 
     def get_af_offset(self, current_structure):
-        """구조물에 해당하는 급전선 오프셋"""
-        af_offset_values = self.dataset['wire']['offset']['AF']
-        return af_offset_values.get(current_structure, (0, 0))
+        """구조물에 해당하는 급전선 오프셋 {'x', 'y'} — 급전선설비 af 포트(core/parts/feeders.py)가 없을 때만 쓰는 대체값.
+        데이터셋에 없으면 None (포트 조립 4단계: 카탈로그에 있는 설비만 쓰는 데이터셋은 이 표를 빼도 됨)"""
+        return ((self.dataset.get('wire') or {}).get('offset') or {}).get('AF', {}).get(current_structure)
 
     FPW_MOUNTS = ('A', 'B')
 

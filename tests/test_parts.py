@@ -508,6 +508,14 @@ def test_feeder_af_port_reproduces_dataset_offset():
     pole.equipments[0].name = '모르는설비'                                     # 카탈로그에 없으면 데이터셋
     assert wire_offsets(pole, 'AF', data.get_af_offset)[0] == (-1.637, 7.228381)
     assert wire_offsets(pole, 'FPW', data.get_fpw_offset)[0] == _dataset_offset(data.get_fpw_offset, '토공', -1)
+    # 4단계: 데이터셋 wire.offset.AF 는 대체값 — 없어도 포트가 있으면 그대로, 둘 다 없으면 이유를 알리는 오류
+    del data.dataset['wire']['offset']['AF']
+    assert data.get_af_offset('토공') is None
+    pole.equipments[0].name = '급전선현수조립체-폴리머애자'
+    assert wire_offsets(pole, 'AF', data.get_af_offset)[0] == (-1.837, 7.228381)
+    pole.equipments[0].name = '모르는설비'
+    with pytest.raises(ValueError, match='wire.offset.AF.토공'):
+        wire_offsets(pole, 'AF', data.get_af_offset)
 
 
 def test_feeder_frame_ports_and_misfit():
@@ -636,3 +644,15 @@ def test_section_mast_gets_fpw_band():
     assert ComponentRole.BAND_FPW not in roles('토공', None)
     assert ComponentRole.BAND_FPW in roles('토공', None, mount='B')
     assert ComponentRole.BAND_FPW not in roles('터널', 'AJ1_2')
+
+
+def test_stage4_dataset_keys_removed():
+    """포트 조립 4단계: 저장소 데이터셋에서 station.hanger_y 를 뺐다 — 하수강 높이는 카탈로그 포트, 없을 때만 코드 기본값.
+    구버전 커스텀 데이터셋(표가 있음)은 그대로 읽힌다"""
+    for speed in (150, 250, 350):
+        data = _dataset(speed)
+        assert 'hanger_y' not in data.dataset['station']
+        assert data.get_station_settings()['hanger_y'] == {'트러스라멘빔': 4.815}
+    data = _dataset(250)
+    data.dataset['station']['hanger_y'] = {'트러스라멘빔': 5.0}
+    assert data.get_station_settings()['hanger_y'] == {'트러스라멘빔': 5.0}
