@@ -813,6 +813,15 @@ class AutoPoleApp(tk.Tk):
                     errors += [f'[정거장] {e}' for e in station['problems'] + station['mesh_problems']]
                     if station['meshes']:
                         self.runner.log(f"정거장 오브젝트 {station['meshes']}개 → {station['mesh_dir']}")
+                # 350급 파라메트릭 브래킷 (계산 제원 메시) 목록·메시 — 정거장과 같은 규칙으로 Object 폴더
+                from bve.bracket350_files import write_bracket350_files
+                bracket_dir = None
+                if PathResolver.object_root() and os.path.isdir(PathResolver.object_root()):
+                    bracket_dir = PathResolver.object_path(
+                        self.runner.dataprocessor.get_bracket_parametric()['object_dir'])
+                brackets = write_bracket350_files(self.runner, main_path, '가동브래킷오브젝트.txt', bracket_dir)
+                if brackets:
+                    self.runner.log(f"350급 가동브래킷 오브젝트 {brackets['objects']}개 → {brackets['mesh_dir']}")
                 self.runner.log("txt 저장 성공!")
                 if self.is_create_dxf.get():
                     self.save_drawings(main_path)

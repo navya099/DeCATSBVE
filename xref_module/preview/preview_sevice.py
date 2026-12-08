@@ -94,6 +94,18 @@ class PreviewService:
         items.append(PreviewItem(path=path, category=category,
                                  transform=Transform(x=x, y=dy, z=z, rotation=obj.rotation, pivot=pivot)))
 
+    parametric_settings = None     # DatasetGetter.get_bracket_parametric() (없으면 기본값)
+
+    def _parametric(self, items, bracket, pivot, dy):
+        """BracketDATA.mesh(파이프, 하부 고리 기준) → 생성 메시 (core/parts/cantilever350_mesh.py)"""
+        from core.parts.cantilever350_mesh import mesh_lines
+        from dataset.dataset_getter import DatasetGetter
+        settings = self.parametric_settings or DatasetGetter({}).get_bracket_parametric()
+        items.append(PreviewItem(path=f'<{bracket.bracket_name}>', category=PreviewCategory.BRACKET,
+                                 lines=mesh_lines(bracket.mesh, settings, bracket.bracket_name),
+                                 transform=Transform(x=bracket.offset[0], y=dy, z=bracket.offset[1],
+                                                     rotation=bracket.rotation, pivot=pivot)))
+
     def _mast(self, items, missing, mast, pivot, dy):
         """기둥 + 기초 + 부속(밴드)"""
         if mast is None:
@@ -137,7 +149,10 @@ class PreviewService:
                 continue
             dy = rear_dy if twin is not None and getattr(br, 'on_twin', False) else front_dy
             try:
-                self._component(items, missing, br, br.bracket_name, PreviewCategory.BRACKET, pivot, dy)
+                if getattr(br, 'mesh', None):       # 350급 파라메트릭 브래킷: 계산 제원으로 메시 생성
+                    self._parametric(items, br, pivot, dy)
+                else:
+                    self._component(items, missing, br, br.bracket_name, PreviewCategory.BRACKET, pivot, dy)
                 for fit in br.fittings or []:
                     if fit:
                         self._component(items, missing, fit, fit.label, PreviewCategory.BRACKET, pivot, dy)

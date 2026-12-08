@@ -506,6 +506,43 @@ class DatasetGetter:
                 raise ValueError(f'bracket.cantilever.{key} 는 0 이상의 숫자여야 합니다 ({v!r})')
         return {k: (v if k in self.CANTILEVER_FLAGS else float(v)) for k, v in value.items()}
 
+    # 350급 파라메트릭 브래킷 (사용자 결정 2026-12: 표준 라이브러리 브래킷 대신 계산 제원으로 파이프 메시 생성,
+    # core/parts/cantilever350_mesh.py). 지름은 대표 메시(토공-I/O_곡선용) 측정 근사 — 사양 확인 필요.
+    # 사각파이프는 정사각 단면 한 변. round = 같은 메시로 묶는 치수 단위, sides = 원통 다각형 수
+    PARAMETRIC_DEFAULTS = {'index_start': 4000, 'object_dir': 'DeCATSBVE\\브래킷', 'round': 0.01, 'sides': 8,
+                           'color': [200, 200, 200],
+                           'diameter': {'slope': 0.055, 'top': 0.034, 'arm': 0.04, 'rigid': 0.04, 'strut': 0.04,
+                                        'drop': 0.04}}
+
+    def get_bracket_parametric(self):
+        """350급 파라메트릭 브래킷 설정 (데이터셋 bracket.parametric, 없는 키는 기본값). 형식이 틀리면 ValueError"""
+        base = self.PARAMETRIC_DEFAULTS
+        data = (self.dataset.get('bracket') or {}).get('parametric') or {}
+        value = {**base, **{k: v for k, v in data.items() if k in base}}
+        value['diameter'] = {**base['diameter'], **(data.get('diameter') or {})}
+
+        def number(v, what, minimum=0.0):
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= minimum:
+                raise ValueError(f'bracket.parametric.{what} 는 {minimum} 보다 큰 숫자여야 합니다 ({v!r})')
+            return v
+        if isinstance(value['index_start'], bool) or not isinstance(value['index_start'], int) \
+                or value['index_start'] < 0:
+            raise ValueError(f"bracket.parametric.index_start 는 0 이상의 정수여야 합니다 ({value['index_start']!r})")
+        if not isinstance(value['object_dir'], str) or not value['object_dir'].strip():
+            raise ValueError('bracket.parametric.object_dir 는 폴더 이름(문자)이어야 합니다')
+        number(value['round'], 'round')
+        if isinstance(value['sides'], bool) or not isinstance(value['sides'], int) or value['sides'] < 3:
+            raise ValueError(f"bracket.parametric.sides 는 3 이상의 정수여야 합니다 ({value['sides']!r})")
+        color = value['color']
+        if not isinstance(color, list) or len(color) != 3 or any(
+                isinstance(c, bool) or not isinstance(c, int) or not 0 <= c <= 255 for c in color):
+            raise ValueError(f'bracket.parametric.color 는 [R, G, B] (0~255) 여야 합니다 ({color!r})')
+        for name in base['diameter']:
+            number(value['diameter'][name], f'diameter.{name}')
+        return {'index_start': value['index_start'], 'object_dir': value['object_dir'], 'round': float(value['round']),
+                'sides': value['sides'], 'color': list(color),
+                'diameter': {k: float(value['diameter'][k]) for k in base['diameter']}}
+
     def get_mast_band_index(self, band_type, size):
         """전주 밴드 인덱스"""
         return self.dataset['mast']['band']['index'][band_type][size]

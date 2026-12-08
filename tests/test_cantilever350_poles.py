@@ -146,3 +146,66 @@ def test_spreader_parts_dataset():
     doc.data['spreader_parts']['1m'] = {'upper': 'x'}
     where = ' '.join(p.where for p in doc.errors())
     assert 'middle_spreader' in where and 'spreader_parts' in where
+
+
+def test_parametric_brackets_replace_library():
+    """350급 가동브래킷은 모두 계산 제원 파라메트릭 메시 (인덱스 4000~, 위치 = 하부 고리) — 같은 제원(1cm)은 같은 오브젝트"""
+    from core.parts.cantilever350_mesh import collect, mesh_lines, pipes
+    from core.parts.cantilever350_poles import pole_cantilevers
+    runner = run_350()
+    brackets = [b for p in runner.poledata['main'] for b in p.brackets]
+    assert brackets and all(b.index >= 4000 and b.mesh and b.bracket_name.startswith('가동브래킷350-') for b in brackets)
+    assert runner.cantilever_warnings == []
+    for r in pole_cantilevers(runner):
+        for item in r.items:
+            b = item.bracket
+            assert b.offset == (pytest.approx(item.cantilever.hinge_lower[0]), pytest.approx(item.cantilever.hinge_lower[1]))
+            assert b.mesh == pipes(item.cantilever, 0.01)
+    objects = collect(runner)
+    assert list(objects) == list(range(4000, 4000 + len(objects)))
+    assert len({b.bracket_name for b in brackets}) == len(objects) < len(brackets)    # 묶임
+    settings = runner.dataprocessor.get_bracket_parametric()
+    name, segments = objects[4000]
+    lines = mesh_lines(segments, settings, name)
+    assert sum(line.startswith('CreateMeshBuilder') for line in lines) == len(segments)
+    assert sum(line.startswith('AddVertex') for line in lines) == sum(
+        2 * (4 if s[0] == 'strut' else settings['sides']) for s in segments)
+    assert {s[0] for s in segments} >= {'slope', 'top', 'strut'}
+    assert segments[0][1:3] == (0.0, 0.0)        # 경사파이프는 하부 고리(원점)에서
+
+
+def test_parametric_bracket_right_side_flips_x():
+    """오른쪽 전주(브래킷 180° 회전)는 하부 고리 x 부호를 바꿔 놓는다"""
+    from core.parts.cantilever350 import solve
+    from core.parts.cantilever350_mesh import place
+    from dataset.dataset_getter import DatasetGetter
+    c = solve(3.163, -0.2, 5.08, 1.4, 'I', DatasetGetter({}).get_cantilever_settings())
+    assert place(c, 0) == (pytest.approx(-2.963), pytest.approx(5.19))
+    assert place(c, 180) == (pytest.approx(2.963), pytest.approx(5.19))
+
+
+def test_parametric_bracket_files(tmp_path):
+    """오브젝트 목록(.freeobj(N) DeCATSBVE\\브래킷\\이름.csv) + 메시 파일. 350급이 아니면 아무것도 쓰지 않음"""
+    from bve.bracket350_files import write_bracket350_files
+    from tools import headless
+    runner = run_350()
+    result = write_bracket350_files(runner, str(tmp_path))
+    listing = (tmp_path / 'bracket350_objects.txt').read_text(encoding='utf-8').splitlines()
+    assert listing[1].startswith('.freeobj(4000) DeCATSBVE\\브래킷\\가동브래킷350-')
+    assert len(listing) - 1 == result['objects'] == len(list((tmp_path / 'DeCATSBVE' / '브래킷').glob('*.csv')))
+    runner250 = headless.build_runner(headless.load_config(
+        os.path.join(ROOT, 'tests', 'regression_cases', 'synthetic_single_250', 'case.json')))
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner250.run()
+    assert write_bracket350_files(runner250, str(tmp_path / '250')) is None
+    assert not any(getattr(b, 'mesh', ()) for p in runner250.poledata['main'] for b in p.brackets)
+
+
+def test_parametric_dataset_validation():
+    from core.dataset_edit import DatasetDocument
+    from dataset.dataset_getter import DatasetGetter
+    assert DatasetGetter({}).get_bracket_parametric()['index_start'] == 4000      # 구버전 데이터셋: 기본값
+    doc = DatasetDocument.from_standard(350)
+    doc.data['bracket']['parametric']['diameter']['slope'] = 0
+    doc.data['bracket']['parametric']['sides'] = 2
+    assert any('bracket.parametric' in p.where or 'bracket.parametric' in p.message for p in doc.errors())

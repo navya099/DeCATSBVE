@@ -2,8 +2,8 @@
 
 test 저장소 `스크립트/철도/고속철도가동브래킷피팅계산도구.py` 를 옮긴 것 (단위 m). 고속철도 가동브래킷은 편위·가고·
 전주 위치마다 경사·상부·수평파이프를 절단 가공하므로, 전주마다 이 식으로 고리(피팅)·파이프 끝점·길이를 구한다.
-BVE 출력은 구조물별 대표 메시를 그대로 쓰고 (파라메트릭 메시는 만들지 않음, docs/port_assembly.md 3절),
-이 계산은 고리 좌표(평행틀·밴드가 따를 자리)·물량(파이프 길이)·도면에 쓴다.
+BVE 출력은 이 제원으로 만든 파이프 메시를 쓴다 (core/parts/cantilever350_mesh.py — 사용자 결정 2026-12, 표준
+라이브러리 브래킷 대신). 고리 좌표(평행틀이 따를 자리)·물량(파이프 길이)·도면에도 쓴다.
 
 좌표: x = 궤도중심 기준 (전주 쪽 −), y = 레일면 기준 높이.
     전주면 x = −g (건식게이지 g = 전주면 ~ 궤도중심)
@@ -241,6 +241,7 @@ class PairedCantilever:
     role: str               # 'f' / 'run' / 'high' / 'low'
     z: float                # 선로 방향 위치 (평행틀 지지축 기준, ±간격/2)
     cantilever: Cantilever
+    bracket: object = None  # 배치된 BracketDATA (cantilever350_poles.solve_pole 이 짝지음)
 
 
 def solve_section(dataset, idxlib, catalog, structure, mast_index, kind):

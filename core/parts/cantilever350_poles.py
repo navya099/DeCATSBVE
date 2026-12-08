@@ -1,7 +1,8 @@
-"""350급 가동브래킷 계산(core/parts/cantilever350.py)을 배치된 전주에 연결 — 물량표·도면·경고 (코어, GUI 없이 동작)
+"""350급 가동브래킷 계산(core/parts/cantilever350.py)을 배치된 전주에 연결 — BVE 메시·물량표·도면·경고 (코어, GUI 없이 동작)
 
-BVE CSV 는 그대로 구조물별 대표 메시를 쓴다 (docs/port_assembly.md 3절 — 파라메트릭 메시 없음). 여기서는 전주마다
-브래킷 기하를 계산해
+전주마다 브래킷 기하를 계산해
+    - BVE: 브래킷을 계산 제원으로 만든 파이프 메시로 바꿈 (cantilever350_mesh.apply — 표준 라이브러리 브래킷 대신,
+      인덱스 bracket.parametric.index_start 부터, 위치 = 하부 고리)
     - 물량표: 전주 길이 표시(A10A04·KRS PW 1802)별 개수, 파이프(경사·상부·수평·보조·사각·수직) 개수·총 길이
     - 도면: 전주별 브래킷 단면 (core/drawing/cantilever350_dxf.py)
     - 경고: 길이표에 맞는 전주 없음, 교량 B 구멍 여유 부족 → runner.cantilever_warnings (GUI 처리 오류 알림)
@@ -100,10 +101,13 @@ def solve_pole(dataset, idxlib, catalog, track, pole):
         result = PoleCantilever(track, pole, on_twin, mast.index, face_gauge=g)
         if key is not None:
             kind, pole_key = key
-            names = [n for n in (_section_name(b, kind, pole_key) for b in brackets) if n]
+            named = [(n, b) for n, b in ((_section_name(b, kind, pole_key), b) for b in brackets) if n]
+            names = [n for n, _ in named]
             items = solve_section_pole(dataset, idxlib, catalog, pole.structure, mast.index, kind, pole_key,
                                        names=names, gauge=abs(pole.gauge)) if names else []
             result.items = items or []
+            for item in result.items:
+                item.bracket = next((b for n, b in named if n == item.name), None)
         else:
             for b in brackets:
                 if str(getattr(b, 'role', '')) != ComponentRole.BRACKET or b.bracket_type not in ('I', 'O'):
@@ -111,7 +115,7 @@ def solve_pole(dataset, idxlib, catalog, track, pole):
                 c = solve_for(dataset, idxlib, catalog, pole.structure, mast.index, float(b.stagger),
                               b.bracket_type, gauge=abs(pole.gauge))
                 if c is not None:
-                    result.items.append(PairedCantilever('', b.bracket_type, 'run', 0.0, c))
+                    result.items.append(PairedCantilever('', b.bracket_type, 'run', 0.0, c, bracket=b))
         if result.items:
             out.append(result)
     return out
@@ -190,12 +194,38 @@ def place_frames(results, idxlib=None, catalog=None):
     return changed
 
 
+def unsolved(runner, results):
+    """계산하지 못해 라이브러리 오브젝트로 남은 350급 기둥 전주 가동브래킷 → 경고 목록"""
+    done = {id(item.bracket) for r in results for item in r.items if item.bracket is not None}
+    out = []
+    from core.tracks import sort_tracks
+    for track in sort_tracks(runner.poledata or {}):
+        for pole in runner.poledata[track]:
+            if getattr(pole, 'support', 'mast') != 'mast':
+                continue
+            for b in pole.brackets or []:
+                if str(getattr(b, 'role', '')) in BRACKET_ROLES and b.bracket_type in ('I', 'O') and id(b) not in done:
+                    out.append(f'[{track}] {pole.pos}m {pole.post_number}: 350급 가동브래킷 — 제원을 계산하지 못해 '
+                               f'라이브러리 오브젝트 {b.index} 그대로 (기둥 이름이 인덱스 라이브러리·카탈로그에 있는지, '
+                               f'구간 브래킷 짝 확인)')
+    return out
+
+
+BRACKET_ROLES = {ComponentRole.BRACKET, ComponentRole.BRACKET_F, ComponentRole.BRACKET_AJ}
+
+
 def assemble_cantilevers(runner):
-    """실행·재계산 때: 전주마다 계산해 상·하부 평행틀을 고리에 놓고(place_frames) 경고를 runner.cantilever_warnings 에.
-    반환 경고 목록"""
+    """실행·재계산 때: 전주마다 계산해 브래킷을 파라메트릭 메시로 바꾸고(cantilever350_mesh.apply), 상·하부 평행틀을
+    고리에 놓고(place_frames), 경고를 runner.cantilever_warnings 에. 반환 경고 목록"""
+    from core.parts.cantilever350_mesh import apply
+    dataset = getattr(runner, 'dataprocessor', None)
+    if dataset is None or not applies(dataset):
+        runner.cantilever_warnings = []
+        return runner.cantilever_warnings
     results = pole_cantilevers(runner)
+    apply(results, dataset.get_bracket_parametric())
     place_frames(results, getattr(runner, 'idxlib', None))
-    runner.cantilever_warnings = describe_warnings(results)
+    runner.cantilever_warnings = describe_warnings(results) + unsolved(runner, results)
     return runner.cantilever_warnings
 
 
