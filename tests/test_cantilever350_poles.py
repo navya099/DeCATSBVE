@@ -116,6 +116,10 @@ def test_split_frames_on_hinges():
         assert frames[0].offset[1] == pytest.approx(cantilever.hinge_upper[1])
         assert frames[1].offset[1] == pytest.approx(cantilever.hinge_lower[1])
         assert frames[0].offset[1] > frames[1].offset[1]
+        # x: 귀(0.328) = 계산 고리, 등판(0.128) = 전주면 (고리 − 0.2) — 평행틀이 기둥에 묻히지 않음
+        for frame in frames:
+            assert frame.offset[0] + 0.328 == pytest.approx(cantilever.hinge_lower[0])
+            assert frame.offset[0] + 0.128 == pytest.approx(cantilever.hinge_lower[0] - 0.2)
         checked += 1
     assert checked >= 3
 
@@ -227,3 +231,24 @@ def test_tunnel_section_hanger_is_support():
     runner = SimpleNamespace(poledata={'main': [pole]})
     warnings = unsolved(runner, [])
     assert len(warnings) == 1 and '639' in warnings[0]
+
+
+def test_split_frame_mesh_ear_x():
+    """분할 평행틀 메시: 등판 0.128 ~ 귀 핀 0.2 (tools/split_spreader350.remap_x) — 채널은 그대로, 핀 블록은 통째로"""
+    from tools.split_spreader350 import BACK_X, CHANNEL_X, EAR_X, MAST_TO_FITTING, remap_x
+    for ear in EAR_X.values():
+        assert remap_x(ear, ear) == pytest.approx(BACK_X + MAST_TO_FITTING)
+        assert remap_x(BACK_X, ear) == BACK_X and remap_x(CHANNEL_X, ear) == CHANNEL_X
+        xs = [CHANNEL_X + i * 0.005 for i in range(60)]
+        assert all(remap_x(a, ear) < remap_x(b, ear) for a, b in zip(xs, xs[1:]))     # 단조 (면이 뒤집히지 않음)
+
+
+def test_split_frame_names_without_library():
+    """라이브러리에 1784~1787 이 없어도 생성 메시 이름으로 카탈로그 귀를 찾는다 (평행틀 x·브래킷 측점 ±0.5)"""
+    from core.parts.frames import split_frame_parts
+    from xref_module.index_libmgr import IndexLibrary
+    import pandas as pd
+    empty = IndexLibrary(pd.DataFrame(columns=['인덱스', '파일명', '경로']))
+    assert split_frame_parts(empty, {'upper': 1786, 'lower': 1787}, '1.6m') == \
+        {'upper': (1786, '평행틀상부-1.6M'), 'lower': (1787, '평행틀하부-1.6M')}
+    assert split_frame_parts(None, None, '1m') is None

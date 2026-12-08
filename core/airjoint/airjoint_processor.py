@@ -27,7 +27,8 @@ class AirJointProcessor:
         spreader_idx = dataprocessor.get_spreader_idx(pole.structure, length)
         spreader_name = idxlib.get_name(spreader_idx)
         parts = dataprocessor.get_spreader_parts(length)
-        spreader_parts = None if parts is None else {k: (v, idxlib.get_name(v)) for k, v in parts.items()}
+        from core.parts.frames import split_frame_parts
+        spreader_parts = split_frame_parts(idxlib, parts, length)
         #F브래킷 인상높이
         f_bracket_height = dataprocessor.get_airjoint_f_bracket_height()
 

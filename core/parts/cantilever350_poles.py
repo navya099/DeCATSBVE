@@ -181,8 +181,10 @@ SPLIT_FRAME_EARS = {'hinge_upper': 'ear_upper_rear', 'hinge_lower': 'ear_lower_r
 
 def place_frames(results, idxlib=None, catalog=None):
     """상·하부로 나눈 350급 평행틀(EquipmentDATA type '평행틀', spec '상부'/'하부', attach 'hinge_upper'/'hinge_lower')을
-    계산 상·하부 고리 높이에 놓는다 — 평행틀 y = 고리 y − 귀 y (카탈로그 귀, 없으면 0). 한 기둥의 브래킷은 고리를 같이
-    쓴다 (solve_section_pole). 사용자가 옮긴 평행틀(attach '')·한 몸 평행틀은 그대로. 반환: 바꾼 수"""
+    계산 상·하부 고리에 놓는다 — 평행틀 = 고리 − 카탈로그 귀 (x·y). 전주면 ~ 고리는 하나의 값(mast_to_fitting)이고 부속이
+    모두 따른다 (사용자 결정). x 는 궤도중심 기준 계산 고리(전주 쪽 −)를 평행틀 회전에 맞춰 바꾼다 (180° 면 부호 반대).
+    카탈로그에 귀가 없으면 y 는 귀 0 으로, x 는 그대로. 한 기둥의 브래킷은 고리를 같이 쓴다 (solve_section_pole).
+    사용자가 옮긴 평행틀(attach '')·한 몸 평행틀은 그대로. 반환: 바꾼 수"""
     from core.parts.catalog import load_catalog
     from core.parts.frames import frames
     catalog = catalog or load_catalog()
@@ -197,11 +199,16 @@ def place_frames(results, idxlib=None, catalog=None):
                     or not isinstance(getattr(frame, 'offset', None), (tuple, list)):
                 continue
             spec = catalog.get(getattr(frame, 'name', '') or '')
-            ear_y = spec.port(ear)[1] if spec is not None and spec.has(ear) else 0.0
+            known = spec is not None and spec.has(ear)
+            ear_x, ear_y = (spec.port(ear)[0], spec.port(ear)[1]) if known else (0.0, 0.0)
             hinge = c.hinge_upper if frame.attach == 'hinge_upper' else c.hinge_lower
+            x = frame.offset[0]
+            if known:
+                sign = -1 if abs((float(getattr(frame, 'rotation', 0) or 0) % 360) - 180) < 1e-6 else 1
+                x = round(sign * (hinge[0] - ear_x), 6)
             y = round(hinge[1] - ear_y, 6)
-            if y != frame.offset[1]:
-                frame.offset = (frame.offset[0], y)
+            if (x, y) != tuple(frame.offset):
+                frame.offset = (x, y)
                 changed += 1
     return changed
 
