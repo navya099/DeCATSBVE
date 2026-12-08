@@ -184,12 +184,10 @@ def plan_station(runner, start, end, pairing='', single='', feeder=''):
     first, last = plan.beam_positions[0], plan.beam_positions[-1]
     # 겹치는 에어섹션(과 분기·건넘선에 걸친 에어조인트)은 적용할 때 옮긴다 (section_relocate). 에어조인트는
     # station.airjoint_in_station 이면 빔 지지 에어조인트로 그 자리에, 아니면 정거장 밖으로
-    from core.station.section_relocate import busy_zones, overlapping_sections, stays_inside
-    movable, broken = overlapping_sections(runner, (MAIN, SUB), first, last)
-    if settings['airjoint_in_station']:
-        zones = busy_zones(plan)
-        movable = [inst for inst in movable if not stays_inside(inst, zones)]
-    plan.moves = [f'[{inst.track}] {inst.kind.label} {inst.start_pos:g}m' for inst in movable]
+    from core.station.section_relocate import busy_zones, overlapping_sections, sections_to_move
+    _, broken = overlapping_sections(runner, (MAIN, SUB), first, last)
+    movable = sections_to_move(runner, (MAIN, SUB), first, last, busy_zones(plan), settings['airjoint_in_station'])
+    plan.moves = [f'[{inst.track}] {inst.kind.label} {inst.start_pos:g}m' for inst, _ in movable]
     for inst in broken:
         plan.problems.append(f'[{inst.track}] {inst.start_pos:g}~{inst.end_pos:g}m 은(는) {inst.label} 입니다. '
                              '먼저 구간 편집기에서 정리하세요.')
@@ -308,9 +306,16 @@ def detect_stations(runner, min_positions=None, merge_gap=None, pairing='', sing
             if all(b in blocks for b in range(int(b0), int(b_start), 25)):
                 return True
         return False
+    # 사이 본선 전주가 건넘선 인류 경간 수(anchor_spans) 이하면 한 정거장 — 따로 두면 앞 정거장 건넘선 인류 3경간이
+    # 뒤 정거장 전주까지 들어가 뒤 정거장을 적용할 때 인류 전주가 바뀐다 (호남고속 공주 43200 → 43334m, 전주 2개)
+    spans = int(settings['crossover'].get('anchor_spans', 3))
+    main_positions = [p.pos for p in runner.poledata.get(MAIN, [])]
+
+    def near(a_end, b_start):
+        return sum(1 for pos in main_positions if a_end < pos < b_start) <= spans
     merged = []
     for a, b in sorted(ranges):
-        if merged and (a - merged[-1][1] <= join or bridged(merged[-1][1], a)):
+        if merged and (a - merged[-1][1] <= join or near(merged[-1][1], a) or bridged(merged[-1][1], a)):
             merged[-1][1] = max(merged[-1][1], b)
         else:
             merged.append([a, b])
@@ -351,12 +356,12 @@ def _apply_station(runner, plan, alignment_for):
     first, last = plan.beam_positions[0], plan.beam_positions[-1]
 
     # 0) 겹치는 에어섹션·(분기·건넘선에 걸친) 에어조인트를 옮김 — 나머지 에어조인트는 빔 지지 에어조인트로 그대로
-    from core.station.section_relocate import busy_zones, relocate_sections
-    others = [r.bounds for r in station_ranges(runner)]
-    keep = busy_zones(plan) if settings['airjoint_in_station'] else None
-    moves = relocate_sections(runner, (MAIN, SUB), first, last, alignment_for, others, keep)
+    from core.station.section_relocate import anchor_extents, busy_zones, relocate_sections
+    others = [r.bounds for r in station_ranges(runner)] + anchor_extents(station_ranges(runner))
+    moves = relocate_sections(runner, (MAIN, SUB), first, last, alignment_for, others, busy_zones(plan),
+                              settings['airjoint_in_station'])
     rng.moved = tuple(m.describe() for m in moves)
-    failed = [m for m in moves if m.new_start is None]
+    failed = [m for m in moves if m.new_start is None and not m.optional]
     if failed:
         raise ValueError('정거장 밖으로 옮길 자리가 없는 구간이 있습니다:\n' + '\n'.join(m.describe() for m in failed))
 
