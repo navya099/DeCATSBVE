@@ -16,7 +16,7 @@
 | 3b | 정거장 하수강: 높이 = 빔에 걸리는 점 (`beam` 포트 = 빔 윗면, 강관빔은 `top` = 빔 아랫면 — `station.hanger_y` 대신), 브래킷 고리가 하수강 base~top 밖이면 시공 불가 (`core/station/station_processor.hanger_y`, `core/parts/checks.hanger_violations`) | 완료 (H하수강·트러스라멘빔용) |
 | 3b | 조가선 지지금구 `pipe` ↔ 브래킷 상부 파이프(구간 포트 `messenger`) 점검 (`core/parts/brackets.messenger_misfits`) | 완료 (CaKo250 + Tn, 지지금구 3종) |
 | 3b | 터널: Tn 브래킷 지지금구 면(`hanger_upper/lower`) = 터널하수강 플랜지 면(`face`), 하수강 bottom~top 범위 점검 (`core/parts/brackets.place_tunnel`·`tunnel_misfits`) | 완료 (Tn I·O·AJ·F 6종, 터널하수강) |
-| 3c | 급전선: 시점·종점 = 급전선설비 `af` 포트 (`wire.offset.AF` 대신), 정거장 전주대용물 바닥 `beam`·현수점 (`station.feeder.frame_base`·`af_height`·`af_spacing` 대신), 지정 AF 가 현수점에서 떨어지면 보고 (`core/parts/feeders.py`) | 완료 (폴리머애자·터널용·전주대용물 1선·2선, 강관빔용은 메시 없어 데이터셋) |
+| 3c | 급전선: 시점·종점 = 급전선설비 `af` 포트 (`wire.offset.AF` 대신), 정거장 전주대용물 바닥 `beam`·현수점 (`station.feeder.frame_base`·`af_height`·`af_spacing` 대신), 지정 AF 가 현수점에서 떨어지면 보고 (`core/parts/feeders.py`) | 완료 (폴리머애자·터널용·전주대용물 1선·2선, 350급 `급전선현수애자지지물조립체-토공`·`-교량` 597/898. 강관빔용·350급 터널 598 은 메시 없어 데이터셋) |
 | 3d | 인류 전선 끝: 무효 조가선·전차선 끝 높이·장치 길이 = 장력장치·인류장치 `cw`·`mw` 포트 (`initialrize_tenstion_device` 기본값 6.555·5.563936·6.04784, 에어섹션 `SHORT_TENSION` 4·5.638094·6.237956 대신), 흐름방지선 끝 = 흐름방지장치 `wire` 포트 (5.7 대신) (`core/parts/anchors.py`) — 전선이 걸리는 전주의 장치, 건넘선은 x 가 가까운 장치 | 완료 (스프링식자동장력조절장치·인류장치_강관주용·흐름방지장치_강관주용). 보호선·지선은 보류 (9.2절) |
 
 전주는 기초 접합부 하나로 선다 (사용자): 기초는 구조물별 RL 기준 높이(상단)부터 기초 깊이까지 정해지고, 기둥은 그 위에
@@ -642,7 +642,7 @@ H하수강 오브젝트 자체의 높이 기준(라이브러리 모델링), 터�
 - `core/parts/feeders.feeder_af` 는 클램프 `wire` 포트를 먼저, 없으면 레거시 `af` — 구버전 `.dat` 그대로.
 
 먼저 정할 것: 완철·애자·클램프가 **따로 된 오브젝트**가 라이브러리에 있는지 (지금 보이는
-`급전선현수애자지지물조립체-토공·교량·터널` 597/898/598 도 조립체). 없으면 정거장 빔처럼 DeCATSBVE 가 메시를
+`급전선현수애자지지물조립체-토공·교량·터널` 597/898/598 도 조립체 — 토공·교량은 `af` 포트 등록, 터널은 메시가 저장소에 없어 데이터셋). 없으면 정거장 빔처럼 DeCATSBVE 가 메시를
 만들지(`core/station/mesh.py` 방식), 라이브러리에 새로 그릴지.
 
 참고: 3c 이후 데이터셋 `wire.offset.AF`·`station.feeder.af_height`·`af_spacing` 은 카탈로그에 있는 설비에서는
