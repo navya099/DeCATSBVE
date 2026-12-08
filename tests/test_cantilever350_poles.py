@@ -1,4 +1,5 @@
-"""350급 가동브래킷 계산을 배치된 전주에 연결 (core/parts/cantilever350_poles.py): 물량표·경고·도면, BVE CSV 는 그대로"""
+"""350급 가동브래킷 계산을 배치된 전주에 연결 (core/parts/cantilever350_poles.py): 물량표·경고·도면,
+평행틀 상부·하부(1784~1787)를 계산된 고리 높이에 배치"""
 import contextlib
 import io
 import os
@@ -10,7 +11,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
 ROUTE = os.path.join(ROOT, 'tests', 'regression_cases', 'synthetic_route')
-NAMES = [(619, 'H형주-208X202'), (620, 'H형주-250X255'), (798, '고속철도용터널하수강')]
+NAMES = [(619, 'H형주-208X202'), (620, 'H형주-250X255'), (798, '고속철도용터널하수강'),
+         (1784, '평행틀상부-1M'), (1785, '평행틀하부-1M'), (1786, '평행틀상부-1.6M'), (1787, '평행틀하부-1.6M')]
 
 
 def run_350(**dataset_override):
@@ -96,3 +98,51 @@ def test_cantilever_drawing(tmp_path):
     layers = {e.dxf.layer for e in msp}
     assert {'전주', '브래킷', '브래킷2', '고리'} <= layers
     assert len(msp.query('CIRCLE')) == 2 * sum(len(p.brackets) for p in runner.poledata['main'])
+
+
+def test_split_frames_on_hinges():
+    """에어조인트 전주의 평행틀은 상부·하부 두 오브젝트 — 계산된 상·하부 고리 높이 − 메시 귀 높이(0)"""
+    from core.parts.cantilever350_poles import pole_cantilevers
+    runner = run_350()
+    results = {r.pole.post_number: r for r in pole_cantilevers(runner) if not r.on_twin}
+    checked = 0
+    for pole in runner.poledata['main']:
+        if pole.section is None or pole.section.name not in ('AJ_2', 'AJ_MIDDLE', 'AJ_4'):
+            continue
+        frames = [e for e in pole.equipments if e.type == '평행틀']
+        assert [(e.index, e.spec) for e in frames] == [(1784, '상부'), (1785, '하부')]   # 중앙주도 1m
+        assert frames[0].name == '평행틀상부-1M'
+        cantilever = results[pole.post_number].items[0].cantilever
+        assert frames[0].offset[1] == pytest.approx(cantilever.hinge_upper[1])
+        assert frames[1].offset[1] == pytest.approx(cantilever.hinge_lower[1])
+        assert frames[0].offset[1] > frames[1].offset[1]
+        checked += 1
+    assert checked >= 3
+
+
+def test_frame_ear_sets_bracket_stations():
+    """1m 평행틀 귀 ±0.5 (카탈로그) → 에어조인트 2·3·4호주 브래킷 두 개가 전주 ±0.5 m (예전 대체값 0.528 / 0.8 대신)"""
+    from core.pole.pole_units import bracket_stations
+    runner = run_350()
+    poles = [p for p in runner.poledata['main']
+             if p.section is not None and p.section.name in ('AJ_2', 'AJ_MIDDLE', 'AJ_4')]
+    assert len(poles) >= 3
+    for pole in poles:
+        assert [d for _, d in bracket_stations(pole)] == [pytest.approx(-0.5), pytest.approx(0.5)]
+
+
+def test_spreader_parts_dataset():
+    """spreader_parts·airjoint.middle_spreader — 350 데이터셋 값, 잘못된 값은 검사에서 걸림, 250 은 없음(기존 한 덩어리 틀)"""
+    from core.dataset_edit import DatasetDocument
+    from dataset.dataset_getter import DatasetGetter
+    g350 = DatasetGetter(DatasetDocument.from_standard(350).to_dataset())
+    assert g350.get_spreader_parts('1m') == {'upper': 1784, 'lower': 1785}
+    assert g350.get_spreader_parts('1.6m') == {'upper': 1786, 'lower': 1787}
+    assert g350.get_airjoint_middle_spreader() == '1m'
+    g250 = DatasetGetter(DatasetDocument.from_standard(250).to_dataset())
+    assert g250.get_spreader_parts('1m') is None and g250.get_airjoint_middle_spreader() == '1.6m'
+    doc = DatasetDocument.from_standard(350)
+    doc.data['airjoint']['middle_spreader'] = '2m'
+    doc.data['spreader_parts']['1m'] = {'upper': 'x'}
+    where = ' '.join(p.where for p in doc.errors())
+    assert 'middle_spreader' in where and 'spreader_parts' in where

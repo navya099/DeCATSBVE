@@ -5,6 +5,7 @@ BVE CSV 는 그대로 구조물별 대표 메시를 쓴다 (docs/port_assembly.m
     - 물량표: 전주 길이 표시(A10A04·KRS PW 1802)별 개수, 파이프(경사·상부·수평·보조·사각·수직) 개수·총 길이
     - 도면: 전주별 브래킷 단면 (core/drawing/cantilever350_dxf.py)
     - 경고: 길이표에 맞는 전주 없음, 교량 B 구멍 여유 부족 → runner.cantilever_warnings (GUI 처리 오류 알림)
+    - 평행틀: 상·하부로 나눈 평행틀(데이터셋 spreader_parts)을 계산 상·하부 고리에 놓음 (place_frames — BVE CSV 변경)
 에 쓴다. 계산 대상은 설계속도 350 데이터셋의 기둥 지지 전주(support 'mast')의 가동브래킷·F형·AJ/AS형 브래킷.
 """
 from dataclasses import dataclass, field
@@ -159,7 +160,43 @@ def quantity_rows(results):
     return rows
 
 
-def check_cantilevers(runner):
-    """전주마다 계산해 경고를 runner.cantilever_warnings 에 (실행·재계산 때). 반환 경고 목록"""
-    runner.cantilever_warnings = describe_warnings(pole_cantilevers(runner))
+SPLIT_FRAME_EARS = {'hinge_upper': 'ear_upper_rear', 'hinge_lower': 'ear_lower_rear'}
+
+
+def place_frames(results, idxlib=None, catalog=None):
+    """상·하부로 나눈 350급 평행틀(EquipmentDATA type '평행틀', spec '상부'/'하부', attach 'hinge_upper'/'hinge_lower')을
+    계산 상·하부 고리 높이에 놓는다 — 평행틀 y = 고리 y − 귀 y (카탈로그 귀, 없으면 0). 한 기둥의 브래킷은 고리를 같이
+    쓴다 (solve_section_pole). 사용자가 옮긴 평행틀(attach '')·한 몸 평행틀은 그대로. 반환: 바꾼 수"""
+    from core.parts.catalog import load_catalog
+    from core.parts.frames import frames
+    catalog = catalog or load_catalog()
+    changed = 0
+    for r in results:
+        if r.on_twin or not r.items:
+            continue
+        c = r.items[0].cantilever
+        for frame in frames(r.pole):
+            ear = SPLIT_FRAME_EARS.get(getattr(frame, 'attach', ''))
+            if ear is None or getattr(frame, 'spec', '') not in ('상부', '하부') \
+                    or not isinstance(getattr(frame, 'offset', None), (tuple, list)):
+                continue
+            spec = catalog.get(getattr(frame, 'name', '') or '')
+            ear_y = spec.port(ear)[1] if spec is not None and spec.has(ear) else 0.0
+            hinge = c.hinge_upper if frame.attach == 'hinge_upper' else c.hinge_lower
+            y = round(hinge[1] - ear_y, 6)
+            if y != frame.offset[1]:
+                frame.offset = (frame.offset[0], y)
+                changed += 1
+    return changed
+
+
+def assemble_cantilevers(runner):
+    """실행·재계산 때: 전주마다 계산해 상·하부 평행틀을 고리에 놓고(place_frames) 경고를 runner.cantilever_warnings 에.
+    반환 경고 목록"""
+    results = pole_cantilevers(runner)
+    place_frames(results, getattr(runner, 'idxlib', None))
+    runner.cantilever_warnings = describe_warnings(results)
     return runner.cantilever_warnings
+
+
+check_cantilevers = assemble_cantilevers     # 이전 이름

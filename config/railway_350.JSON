@@ -194,6 +194,10 @@
     "교량": 898,
     "터널": 598
   },
+  "spreader_parts": {
+    "1m": {"upper": 1784, "lower": 1785},
+    "1.6m": {"upper": 1786, "lower": 1787}
+  },
   "spreader": {
     "토공": {
       "1m": 587,
@@ -259,6 +263,7 @@
     }
   },
   "airjoint": {
+    "middle_spreader": "1m",
     "offset": {
       "F형_시점": {
         "x": 0.35,

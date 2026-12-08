@@ -214,14 +214,14 @@ def rebuild(runner):
     # 1-6) 가동브래킷용 밴드는 브래킷 고리를 따른다 (시공 순서: 브래킷 → 전차선 높이 → 밴드, core/parts/bands.py)
     from core.parts.bands import follow_brackets
     follow_brackets(runner)
+    # 1-6b) 350급 가동브래킷 계산: 상·하부 평행틀을 계산 고리에, 전주 길이·B 구멍 경고 (core/parts/cantilever350_poles.py)
+    from core.parts.cantilever350_poles import assemble_cantilevers
+    for message in assemble_cantilevers(runner)[:20]:
+        runner.log(f'⚠️ {message}')
     # 1-7) 조립 점검: 기둥 범위(base~top)를 벗어난 밴드·브래킷 고리와 어긋난 밴드 (core/parts/checks.py)
     from core.parts.checks import check_assembly
     runner.assembly_errors = check_assembly(runner)
     for message in runner.assembly_errors[:20]:
-        runner.log(f'⚠️ {message}')
-    # 1-8) 350급 가동브래킷 계산 (전주 길이·B 구멍) 경고 — BVE CSV 는 대표 메시 그대로 (core/parts/cantilever350_poles.py)
-    from core.parts.cantilever350_poles import check_cantilevers
-    for message in check_cantilevers(runner)[:20]:
         runner.log(f'⚠️ {message}')
 
     # 2) 전선 재생성

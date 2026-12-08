@@ -79,6 +79,15 @@ class SectionBracketBuilder:
         pole.mast = MASTBuilder.build(pole, dataprocessor=self.prosc, idxlib=self.idxlib, rotation=mast_rotation)
         pole.equipments.append(EquipmentDATA(name=p.feeder_name, index=p.feeder_idx, offset=(pole.gauge, 0),
                                              rotation=mast_rotation, type='급전선설비', role=ComponentRole.FEEDER))
+        parts = getattr(p, 'spreader_parts', None)
+        if parts:
+            # 350급: 상부·하부 평행틀을 따로 — 각각 계산 상·하부 고리에 (core/parts/cantilever350_poles.place_frames)
+            for key, attach, spec in (('upper', 'hinge_upper', '상부'), ('lower', 'hinge_lower', '하부')):
+                index, name = parts[key]
+                pole.equipments.append(EquipmentDATA(name=name, index=index, offset=(pole.gauge, 0),
+                                                     rotation=mast_rotation, type='평행틀', role=ComponentRole.SPREADER,
+                                                     spec=spec, attach=attach))
+            return
         pole.equipments.append(EquipmentDATA(name=p.spreader_name, index=p.spreader_idx, offset=(pole.gauge, 0),
                                              rotation=mast_rotation, type='평행틀', role=ComponentRole.SPREADER,
                                              attach='hinge_upper'))       # 높이는 브래킷 고리를 따름 (core/parts/frames.py)
