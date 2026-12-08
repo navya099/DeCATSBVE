@@ -154,7 +154,7 @@ def test_spreader_parts_dataset():
 
 def test_parametric_brackets_replace_library():
     """350급 가동브래킷은 모두 계산 제원 파라메트릭 메시 (인덱스 4000~, 위치 = 하부 고리) — 같은 제원(1cm)은 같은 오브젝트"""
-    from core.parts.cantilever350_mesh import collect, mesh_lines, pipes
+    from core.parts.cantilever350_mesh import clamps, collect, mesh_lines, pipes
     from core.parts.cantilever350_poles import pole_cantilevers
     runner = run_350()
     brackets = [b for p in runner.poledata['main'] for b in p.brackets]
@@ -171,9 +171,11 @@ def test_parametric_brackets_replace_library():
     settings = runner.dataprocessor.get_bracket_parametric()
     name, segments = objects[4000]
     lines = mesh_lines(segments, settings, name)
-    assert sum(line.startswith('CreateMeshBuilder') for line in lines) == len(segments)
-    assert sum(line.startswith('AddVertex') for line in lines) == sum(
-        2 * (4 if s[0] == 'strut' else settings['sides']) for s in segments)
+    pipe_lines = [line for line in lines if line.startswith('CreateMeshBuilder') and '클램프' not in line
+                  and '클레비스' not in line]
+    assert len(pipe_lines) == len(segments)
+    assert sum(line.startswith('CreateMeshBuilder, ;클램프') for line in lines) == len(
+        clamps(segments, settings['diameter']))
     assert {s[0] for s in segments} >= {'slope', 'top', 'strut'}
     assert segments[0][1:3] == (0.0, 0.0)        # 경사파이프는 하부 고리(원점)에서
 
@@ -252,3 +254,21 @@ def test_split_frame_names_without_library():
     assert split_frame_parts(empty, {'upper': 1786, 'lower': 1787}, '1.6m') == \
         {'upper': (1786, '평행틀상부-1.6M'), 'lower': (1787, '평행틀하부-1.6M')}
     assert split_frame_parts(None, None, '1m') is None
+
+
+def test_clamps_at_pipe_joints():
+    """클램프(A05D13): 파이프끼리 붙는 곳마다 — 붙는 파이프 끝(핀)이 상대 파이프 축에서 50mm (수평 시작 55mm).
+    I·O 6곳 (상부·수평·보조 둘·사각 둘), 터널 I(수평파이프 없음) 2곳 (상부, 곡선당김금구용 수직)"""
+    from core.parts.cantilever350 import solve
+    from core.parts.cantilever350_mesh import clamps, pipes
+    from dataset.dataset_getter import DatasetGetter
+    g = DatasetGetter({})
+    dia = g.get_bracket_parametric()['diameter']
+    settings = g.get_cantilever_settings()
+    for bracket_type, stagger in (('I', -0.2), ('O', 0.2)):
+        joints = clamps(pipes(solve(3.163, stagger, 5.08, 1.4, bracket_type, settings), 0.001), dia)
+        assert sorted(j[0] for j in joints) == ['arm', 'slope', 'slope', 'slope', 'slope', 'top']
+        assert all(0.049 <= j[4] <= 0.056 for j in joints)
+    tunnel = {**settings, 'mast_to_fitting': 0.0, 'i_arm': False}
+    joints = clamps(pipes(solve(2.145, -0.2, 5.08, 1.4, 'I', tunnel), 0.001), dia)
+    assert [j[0] for j in joints] == ['slope', 'slope']
