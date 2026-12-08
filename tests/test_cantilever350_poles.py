@@ -192,18 +192,23 @@ def test_parametric_bracket_right_side_flips_x():
 
 def test_parametric_bracket_files(tmp_path):
     """오브젝트 목록(.freeobj(N) DeCATSBVE\\브래킷\\이름.csv) + 메시 파일. 350급이 아니면 아무것도 쓰지 않음"""
-    from bve.bracket350_files import write_bracket350_files
+    from bve.bracket350_files import write_bracket350_files, write_mast350_files
     from tools import headless
     runner = run_350()
     result = write_bracket350_files(runner, str(tmp_path))
     listing = (tmp_path / 'bracket350_objects.txt').read_text(encoding='utf-8').splitlines()
     assert listing[1].startswith('.freeobj(4000) DeCATSBVE\\브래킷\\가동브래킷350-')
     assert len(listing) - 1 == result['objects'] == len(list((tmp_path / 'DeCATSBVE' / '브래킷').glob('*.csv')))
+    result = write_mast350_files(runner, str(tmp_path))
+    listing = (tmp_path / 'mast350_objects.txt').read_text(encoding='utf-8').splitlines()
+    assert listing[1] == '.freeobj(3800) DeCATSBVE\\전주\\H형강주350-208X202-D-10.60m.csv'
+    assert len(listing) - 1 == result['objects'] == len(list((tmp_path / 'DeCATSBVE' / '전주').glob('*.csv')))
     runner250 = headless.build_runner(headless.load_config(
         os.path.join(ROOT, 'tests', 'regression_cases', 'synthetic_single_250', 'case.json')))
     with contextlib.redirect_stdout(io.StringIO()):
         runner250.run()
     assert write_bracket350_files(runner250, str(tmp_path / '250')) is None
+    assert write_mast350_files(runner250, str(tmp_path / '250')) is None
     assert not any(getattr(b, 'mesh', ()) for p in runner250.poledata['main'] for b in p.brackets)
 
 
@@ -214,7 +219,9 @@ def test_parametric_dataset_validation():
     doc = DatasetDocument.from_standard(350)
     doc.data['bracket']['parametric']['diameter']['slope'] = 0
     doc.data['bracket']['parametric']['sides'] = 2
+    doc.data['mast']['parametric']['index_start'] = -1
     assert any('bracket.parametric' in p.where or 'bracket.parametric' in p.message for p in doc.errors())
+    assert any('mast.parametric' in p.where or 'mast.parametric' in p.message for p in doc.errors())
 
 
 def test_tunnel_section_hanger_is_support():
@@ -309,3 +316,83 @@ def test_insulator_settings_validated():
         DatasetGetter(bad).get_bracket_parametric()
     ok = DatasetGetter({'bracket': {'parametric': {'insulator': {'sheds': 9}}}}).get_bracket_parametric()
     assert ok['insulator']['sheds'] == 9 and ok['insulator']['length'] == 0.625
+
+
+def test_parametric_masts_follow_selected_length():
+    """350급 H형강주는 계산이 고른 길이로 만든 파라메트릭 메시 (인덱스 3800~, 원점 = 밑동, 교량은 베이스판).
+    터널 하수강은 그대로, 재계산해도 같은 결과 (원래 라이브러리 인덱스로 전주면을 계속 찾음)"""
+    from core.model_rebuilder import rebuild
+    from core.parts.cantilever350_poles import pole_cantilevers
+    from core.parts.mast350_mesh import collect
+    runner = run_350()
+    results = {id(r.pole): r for r in pole_cantilevers(runner) if not r.on_twin}
+    dp = runner.dataprocessor
+    seen = set()
+    for pole in runner.poledata['main']:
+        if pole.structure == '터널':
+            assert not getattr(pole.mast, 'mesh', ()) if pole.mast else True
+            continue
+        r = results[id(pole)]
+        mark, length, top = r.mast
+        m = pole.mast
+        assert m.index >= 3800 and m.name.endswith(f'-{mark}-{length:.2f}m' + ('-좌판' if pole.structure == '교량' else ''))
+        assert m.offset[1] == pytest.approx(dp.get_mast_lengths(pole.structure)['foot'])
+        assert m.offset[1] + m.mesh[4] == pytest.approx(top)          # 밑동 + 길이 = 상단
+        assert (m.mesh[5] is not None) == (pole.structure == '교량')
+        seen.add(pole.structure)
+    assert seen == {'토공', '교량'}
+    objects = collect(runner)
+    assert list(objects) == list(range(3800, 3800 + len(objects)))
+    before = [(p.mast.index, p.mast.offset, p.mast.name) for p in runner.poledata['main']]
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert [(p.mast.index, p.mast.offset, p.mast.name) for p in runner.poledata['main']] == before
+    assert runner.cantilever_warnings == []
+
+
+def test_mast_mesh_geometry():
+    """H형강: 플랜지 둘(선로 쪽 x = H/2) + 웨브, 베이스판 620×670×30 은 선로 쪽 면에서 135 · 바깥 285 (KRS PW 1802 부도 9)"""
+    from core.parts.mast350_mesh import geometry, mesh_lines, mesh_name
+    from dataset.dataset_getter import DatasetGetter
+    settings = DatasetGetter({}).get_mast_parametric()
+    geom = geometry(settings['sections']['H형주-250X255'], 9.8, settings['base_plate']['교량'])
+    assert mesh_name(geom, 'EG') == 'H형강주350-250X255-EG-9.80m-좌판'
+    lines = mesh_lines(geom, settings)
+    verts = [tuple(map(float, line.split(',')[1:4])) for line in lines if line.startswith('AddVertex')]
+    xs, ys, zs = zip(*verts)
+    assert (min(xs), max(xs)) == (pytest.approx(-0.41), pytest.approx(0.26))
+    assert (min(zs), max(zs)) == (pytest.approx(-0.31), pytest.approx(0.31))
+    assert (min(ys), max(ys)) == (0.0, 9.8)
+    start = lines.index('CreateMeshBuilder, ;플랜지(선로 쪽)')
+    flange = [tuple(map(float, line.split(',')[1:4])) for line in lines[start + 1:start + 9]]
+    assert {round(v[0], 6) for v in flange} == {0.111, 0.125} and min(v[1] for v in flange) == 0.03
+    plain = mesh_lines(geometry(settings['sections']['H형주-208X202'], 10.6, None), settings)
+    assert not any('베이스판' in line for line in plain)
+
+
+def test_mast_parametric_settings_validated():
+    from dataset.dataset_getter import DatasetGetter
+    for bad in ({'sections': {'x': [0.2, 0.2, 0.01]}}, {'base_plate': {'교량': {'depth': 0.6}}},
+                {'index_start': -1}, {'sections': {'x': [0.2, 0.2, 0.01, 0.12]}}):
+        with pytest.raises(ValueError):
+            DatasetGetter({'mast': {'parametric': bad}}).get_mast_parametric()
+    assert DatasetGetter({'mast': {'parametric': {'base_plate': {'교량': None}}}}).get_mast_parametric()['base_plate'] == {}
+
+
+def test_mast_sections_match_catalog_face():
+    """데이터셋 단면 H/2 = 카탈로그 기둥 face 포트 (가동브래킷 전주면 계산과 메시가 같은 면)"""
+    from core.parts.catalog import load_catalog
+    from dataset.dataset_getter import DatasetGetter
+    catalog = load_catalog()
+    for name, (h, *_rest) in DatasetGetter({}).get_mast_parametric()['sections'].items():
+        assert catalog.get(name).port('face')[0] == pytest.approx(h / 2)
+
+
+def test_parametric_mast_preview():
+    """미리보기: 파라메트릭 전주는 Mast.mesh 로 메시를 만든다 (교량 = 베이스판 + 플랜지 둘 + 웨브)"""
+    from xref_module.preview.preview_sevice import PreviewService
+    runner = run_350()
+    pole = next(p for p in runner.poledata['main'] if p.structure == '교량')
+    result = PreviewService().build(pole, 0, idxlib=runner.idxlib)
+    poles = [o for o in result.objects if str(o.category).upper().endswith('POLE')]
+    assert poles and len(poles[0].mesh.meshes) == 4 and result.missing == []

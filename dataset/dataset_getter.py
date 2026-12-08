@@ -528,6 +528,53 @@ class DatasetGetter:
                                          'cap_length': 0.1, 'cap_diameter': 0.065, 'insertion': 0.086,
                                          'sides': 12, 'color': [150, 150, 150]}}
 
+    # 350급 파라메트릭 H형강주 (core/parts/mast350_mesh.py, KRS PW 1802): 단면은 카탈로그 기둥 이름별 [H, B, t1, t2]
+    # (부도 1 200X200 = 208×202×10×16, 부도 9 250×255×14×14), 베이스판은 좌판식(교량) 부도 9 — 620(선로 방향)×670×30,
+    # 선로 쪽 면에서 135 나감. 인덱스 3800~ (가동브래킷 4000 앞)
+    MAST_PARAMETRIC_DEFAULTS = {'index_start': 3800, 'object_dir': 'DeCATSBVE\\전주', 'color': [170, 170, 170],
+                                'sections': {'H형주-208X202': [0.208, 0.202, 0.010, 0.016],
+                                             'H형주-250X255': [0.25, 0.255, 0.014, 0.014]},
+                                'base_plate': {'교량': {'depth': 0.67, 'width': 0.62, 'thickness': 0.03,
+                                                        'inner': 0.135}}}
+
+    def get_mast_parametric(self):
+        """350급 파라메트릭 전주 설정 (데이터셋 mast.parametric, 없는 키는 기본값). 형식이 틀리면 ValueError"""
+        base = self.MAST_PARAMETRIC_DEFAULTS
+        data = (self.dataset.get('mast') or {}).get('parametric') or {}
+        value = {**base, **{k: v for k, v in data.items() if k in base}}
+        where = 'mast.parametric'
+
+        def positive(v, what):
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0:
+                raise ValueError(f'{where}.{what} 는 0 보다 큰 숫자여야 합니다 ({v!r})')
+            return float(v)
+        start = value['index_start']
+        if isinstance(start, bool) or not isinstance(start, int) or start < 0:
+            raise ValueError(f'{where}.index_start 는 0 이상의 정수여야 합니다 ({start!r})')
+        if not isinstance(value['object_dir'], str) or not value['object_dir'].strip():
+            raise ValueError(f'{where}.object_dir 는 폴더 이름(문자)이어야 합니다')
+        color = value['color']
+        if not isinstance(color, list) or len(color) != 3 or any(
+                isinstance(c, bool) or not isinstance(c, int) or not 0 <= c <= 255 for c in color):
+            raise ValueError(f'{where}.color 는 [R, G, B] (0~255) 여야 합니다 ({color!r})')
+        sections = {}
+        for name, dims in (value['sections'] or {}).items():
+            if not isinstance(dims, list) or len(dims) != 4:
+                raise ValueError(f'{where}.sections.{name} 는 [H, B, t1, t2] 여야 합니다 ({dims!r})')
+            h, b, t1, t2 = (positive(v, f'sections.{name}') for v in dims)
+            if 2 * t2 >= h or t1 >= b:
+                raise ValueError(f'{where}.sections.{name}: 두께가 단면보다 큽니다 ({dims!r})')
+            sections[name] = [h, b, t1, t2]
+        plates = {}
+        for structure, plate in (value['base_plate'] or {}).items():
+            if plate is None:
+                continue
+            if not isinstance(plate, dict) or set(plate) != {'depth', 'width', 'thickness', 'inner'}:
+                raise ValueError(f'{where}.base_plate.{structure} 는 {{depth, width, thickness, inner}} 여야 합니다')
+            plates[structure] = {k: positive(v, f'base_plate.{structure}.{k}') for k, v in plate.items()}
+        return {'index_start': start, 'object_dir': value['object_dir'], 'color': list(color),
+                'sections': sections, 'base_plate': plates}
+
     def get_bracket_parametric(self):
         """350급 파라메트릭 브래킷 설정 (데이터셋 bracket.parametric, 없는 키는 기본값). 형식이 틀리면 ValueError"""
         base = self.PARAMETRIC_DEFAULTS

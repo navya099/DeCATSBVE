@@ -88,8 +88,9 @@ class PlotPoleMap(tk.Frame):
             offset = track_offset(self.runner, pole.track, pole.pos)
             try:        # 350급 파라메트릭 브래킷 지름·색 (데이터셋)
                 self.service.parametric_settings = self.runner.dataprocessor.get_bracket_parametric()
+                self.service.mast_settings = self.runner.dataprocessor.get_mast_parametric()
             except (AttributeError, ValueError):
-                self.service.parametric_settings = None
+                self.service.parametric_settings = self.service.mast_settings = None
             result = self.service.build(pole, 0 if pole.track == 'main' else 1, self.runner.track_distance, direction,
                                         mode=self.runner.track_mode, idxlib=self.runner.idxlib, offset_x=offset)
             for obj in result.objects:

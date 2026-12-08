@@ -25,7 +25,8 @@
     stations                         : 정거장 범위 [[시작, 끝], ...] (rail_info 필요). 브래킷 설치 규칙은 세 번째 항목
                                        {"pairing": "nearest"|"left", "single": "hanger"|"column", "feeder": "single"|"double"} (없으면 데이터셋). 실행 뒤 적용 →
                                        station.txt(기둥·빔), station_objects.txt(새 인덱스 오브젝트 목록),
-                                       350급이면 bracket350_objects.txt + DeCATSBVE/브래킷/*.csv (파라메트릭 브래킷)
+                                       350급이면 bracket350_objects.txt + DeCATSBVE/브래킷/*.csv (파라메트릭 브래킷),
+                                       mast350_objects.txt + DeCATSBVE/전주/*.csv (파라메트릭 H형강주)
                                        자동 판정: "auto" 또는 {"auto": {"min_positions": 3, "merge_gap": 1, "pairing": …}}
                                        → 노선 전체에서 찾은 후보 중 적용 가능한 것만 적용 (나머지는 plan_problems)
 """
@@ -246,10 +247,13 @@ def write_outputs(runner, out_dir, log_text):
                                     'last_pole': poles[-1].pos if poles else None}
     with open(os.path.join(out_dir, 'wires.json'), 'w', encoding='utf-8') as f:
         json.dump(wires_dump, f, ensure_ascii=False)
-    from bve.bracket350_files import write_bracket350_files
+    from bve.bracket350_files import write_bracket350_files, write_mast350_files
     brackets = write_bracket350_files(runner, out_dir)      # 350급 파라메트릭 브래킷 목록·메시
     if brackets:
         summary['bracket350'] = {'objects': brackets['objects']}
+    masts = write_mast350_files(runner, out_dir)            # 350급 파라메트릭 H형강주 목록·메시
+    if masts:
+        summary['mast350'] = {'objects': masts['objects']}
     with open(os.path.join(out_dir, 'summary.json'), 'w', encoding='utf-8') as f:
         json.dump(summary, f, ensure_ascii=False, indent=2)
     return summary

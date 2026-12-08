@@ -95,6 +95,7 @@ class PreviewService:
                                  transform=Transform(x=x, y=dy, z=z, rotation=obj.rotation, pivot=pivot)))
 
     parametric_settings = None     # DatasetGetter.get_bracket_parametric() (없으면 기본값)
+    mast_settings = None           # DatasetGetter.get_mast_parametric() (없으면 기본값)
 
     def _parametric(self, items, bracket, pivot, dy):
         """BracketDATA.mesh(파이프, 하부 고리 기준) → 생성 메시 (core/parts/cantilever350_mesh.py)"""
@@ -110,7 +111,16 @@ class PreviewService:
         """기둥 + 기초 + 부속(밴드)"""
         if mast is None:
             return
-        self._component(items, missing, mast, mast.name, PreviewCategory.POLE, pivot, dy)
+        if getattr(mast, 'mesh', None):         # 350급 파라메트릭 H형강주
+            from core.parts.mast350_mesh import mesh_lines
+            from dataset.dataset_getter import DatasetGetter
+            settings = self.mast_settings or DatasetGetter({}).get_mast_parametric()
+            items.append(PreviewItem(path=f'<{mast.name}>', category=PreviewCategory.POLE,
+                                     lines=mesh_lines(mast.mesh, settings, mast.name),
+                                     transform=Transform(x=mast.offset[0], y=dy, z=mast.offset[1],
+                                                         rotation=mast.rotation, pivot=pivot)))
+        else:
+            self._component(items, missing, mast, mast.name, PreviewCategory.POLE, pivot, dy)
         if mast.base is not None:
             self._component(items, missing, mast.base, mast.base.name, PreviewCategory.POLE, pivot, dy)
         for acc in mast.accessories or []:
