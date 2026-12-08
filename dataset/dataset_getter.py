@@ -533,7 +533,16 @@ class DatasetGetter:
     # 선로 쪽 면에서 135 나감. 인덱스 3800~ (가동브래킷 4000 앞)
     MAST_PARAMETRIC_DEFAULTS = {'index_start': 3800, 'object_dir': 'DeCATSBVE\\전주', 'color': [170, 170, 170],
                                 'sections': {'H형주-208X202': [0.208, 0.202, 0.010, 0.016],
-                                             'H형주-250X255': [0.25, 0.255, 0.014, 0.014]},
+                                             'H형주-250X255': [0.25, 0.255, 0.014, 0.014],
+                                             'H형주-300X305': [0.3, 0.305, 0.015, 0.015],
+                                             'H형주-310X305': [0.31, 0.305, 0.015, 0.020]},
+                                # 크기별 길이 범위 [최소, 최대] (부도 1 토공 200 T~I · 250 S~K · 300 C~O, 부도 5 좌판식
+                                # 200·250 ET~EK · 300 ET~EN) — 작은 크기부터. 배치된 기둥 크기부터 고른 길이가 드는 첫 크기
+                                # (사용자 결정: 기본 유지, 넘으면 올림 · 300 계열은 300×305)
+                                'size': {'토공': {'H형주-208X202': [8.6, 12.9], 'H형주-250X255': [9.0, 13.5],
+                                                 'H형주-300X305': [10.2, 15.9]},
+                                         '교량': {'H형주-208X202': [6.6, 11.4], 'H형주-250X255': [6.6, 11.4],
+                                                 'H형주-300X305': [6.6, 12.9]}},
                                 'base_plate': {'교량': {'depth': 0.67, 'width': 0.62, 'thickness': 0.03,
                                                         'inner': 0.135}},
                                 # 묻힘식 콘크리트 기초 (조립도 A10A04 토공개소 — 치수 없는 그림이라 비례로): 정사각 width,
@@ -577,6 +586,19 @@ class DatasetGetter:
             if not isinstance(plate, dict) or set(plate) != {'depth', 'width', 'thickness', 'inner'}:
                 raise ValueError(f'{where}.base_plate.{structure} 는 {{depth, width, thickness, inner}} 여야 합니다')
             plates[structure] = {k: positive(v, f'base_plate.{structure}.{k}') for k, v in plate.items()}
+        sizes = {}
+        for structure, ranges in (value['size'] or {}).items():
+            if not isinstance(ranges, dict):
+                raise ValueError(f'{where}.size.{structure} 는 {{단면 이름: [최소, 최대]}} 여야 합니다')
+            for name, span in ranges.items():
+                if name not in sections:
+                    raise ValueError(f'{where}.size.{structure}: 단면 {name} 이 sections 에 없습니다')
+                if not isinstance(span, list) or len(span) != 2:
+                    raise ValueError(f'{where}.size.{structure}.{name} 는 [최소, 최대] 여야 합니다 ({span!r})')
+                low, high = (positive(v, f'size.{structure}.{name}') for v in span)
+                if low > high:
+                    raise ValueError(f'{where}.size.{structure}.{name}: 최소가 최대보다 큽니다 ({span!r})')
+            sizes[structure] = {name: [float(a) for a in span] for name, span in ranges.items()}
         foundations = {}
         for structure, found in (value['foundation'] or {}).items():
             if found is None:
@@ -585,7 +607,7 @@ class DatasetGetter:
                 raise ValueError(f'{where}.foundation.{structure} 는 {{width, below}} 여야 합니다')
             foundations[structure] = {k: positive(v, f'foundation.{structure}.{k}') for k, v in found.items()}
         return {'index_start': start, 'object_dir': value['object_dir'], 'color': list(value['color']),
-                'concrete': list(value['concrete']), 'sections': sections, 'base_plate': plates,
+                'concrete': list(value['concrete']), 'sections': sections, 'size': sizes, 'base_plate': plates,
                 'foundation': foundations}
 
     def get_bracket_parametric(self):

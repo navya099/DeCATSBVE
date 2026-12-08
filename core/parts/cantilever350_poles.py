@@ -130,6 +130,8 @@ def solve_pole(dataset, idxlib, catalog, track, pole):
                 if c is not None:
                     result.items.append(PairedCantilever('', b.bracket_type, 'run', 0.0, c, bracket=b))
         if result.items:
+            if result.items[0].cantilever.gauge is not None:      # 크기 규칙으로 단면이 바뀌면 전주면도
+                result.face_gauge = result.items[0].cantilever.gauge
             out.append(result)
     return out
 
