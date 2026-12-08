@@ -4,7 +4,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from core.model_rebuilder import alignment_for, rebuild
-from core.station.bracket_rules import FEEDER_MODES, PAIRING_RULES, SINGLE_RULES
+from core.station.bracket_rules import FEEDER_MODES, PAIRING_RULES, SINGLE_RULES, check_middle_spacing
 from core.station.station_edit import (apply_station, detect_stations, plan_station, remove_station,
                                        set_station_rules, station_ranges)
 from event.events import MODEL_CHANGED
@@ -80,6 +80,10 @@ class StationEditor(tk.Toplevel):
         ttk.Label(rules, text='급전선 전주대용물').pack(side='left', padx=(12, 4))
         ttk.Combobox(rules, textvariable=self.feeder_var, values=list(FEEDER_MODES.values()),
                      state='readonly', width=18).pack(side='left')
+        # 정거장별 중간 기둥 간격 (빈칸 = 데이터셋 station.middle_pole_min_spacing) — 이웃 선로 간격이 이 값 이상이면 중간 기둥
+        self.middle_spacing_var = tk.StringVar(value='')
+        ttk.Label(rules, text='중간 기둥 간격(m, 빈칸=기본)').pack(side='left', padx=(12, 4))
+        ttk.Entry(rules, textvariable=self.middle_spacing_var, width=6).pack(side='left')
         ttk.Button(rules, text='선택한 정거장에 적용', command=self.apply_rules).pack(side='left', padx=8)
 
         self.preview_text = tk.Text(self, height=12, wrap='none')
@@ -118,11 +122,11 @@ class StationEditor(tk.Toplevel):
             raise ValueError('시작·끝 측점을 숫자로 입력하세요.')
 
     def _rules(self):
-        """콤보 선택 → (pairing, single) 키"""
+        """콤보·입력 → (pairing, single, feeder, middle_spacing). 중간 기둥 간격이 숫자가 아니면 ValueError"""
         pairing = next(k for k, v in PAIRING_RULES.items() if v == self.pairing_var.get())
         single = next(k for k, v in SINGLE_RULES.items() if v == self.single_var.get())
         feeder = next(k for k, v in FEEDER_MODES.items() if v == self.feeder_var.get())
-        return pairing, single, feeder
+        return pairing, single, feeder, check_middle_spacing(self.middle_spacing_var.get().strip() or 0)
 
     def _plan(self):
         start, end = self._range()
@@ -181,8 +185,13 @@ class StationEditor(tk.Toplevel):
         if not selected:
             messagebox.showinfo('브래킷 설치 규칙', '규칙을 적용할 정거장을 선택하세요.', parent=self)
             return
-        pairing, single, feeder = self._rules()
-        rng, notes = set_station_rules(self.runner, selected[0], pairing, single, alignment_for, feeder)
+        try:
+            pairing, single, feeder, middle_spacing = self._rules()
+        except ValueError as e:
+            messagebox.showerror('브래킷 설치 규칙', str(e), parent=self)
+            return
+        rng, notes = set_station_rules(self.runner, selected[0], pairing, single, alignment_for, feeder,
+                                       middle_spacing)
         self.preview_text.delete('1.0', 'end')
         self.preview_text.insert('1.0', '\n'.join(f'ℹ {m}' for m in notes))
         self._commit(f'{rng.label} 브래킷 규칙: {rng.rules_label}')

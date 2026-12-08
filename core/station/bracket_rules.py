@@ -46,6 +46,24 @@ def check_feeder_mode(mode):
         raise ValueError(f'급전선 전주대용물 방식은 {", ".join(FEEDER_MODES)} 중 하나: {mode}')
 
 
+def check_middle_spacing(value):
+    """정거장별 중간 기둥 간격 (0 = 데이터셋 station.middle_pole_min_spacing). 음수·숫자 아님이면 ValueError"""
+    try:
+        value = float(value or 0)
+    except (TypeError, ValueError):
+        raise ValueError(f'중간 기둥 간격은 숫자여야 합니다: {value}')
+    if value < 0:
+        raise ValueError(f'중간 기둥 간격은 0(기본값) 이상이어야 합니다: {value:g}')
+    return value
+
+
+def with_middle_spacing(settings, value):
+    """정거장 설정에 정거장별 중간 기둥 간격을 덮어씀 (0 이면 그대로). 원래 settings 는 바꾸지 않음"""
+    if not value:
+        return settings
+    return {**settings, 'middle_pole_min_spacing': float(value)}
+
+
 def pair_tracks(xs, pairing, barriers=()):
     """정렬된 선로 x 목록 → 짝 [(i, i+1), ...] (이웃끼리만). barriers: 사이에 있으면 짝짓지 않는 x (건넘선 —
     가운데에 건넘선 애자가 오므로 하수강을 같이 쓸 수 없다)"""

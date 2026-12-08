@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 import uuid
 
 from core.station.bracket_rules import (FEEDER_MODES, PAIRING_RULES, SINGLE_RULES, assign_mounts,
+                                       check_middle_spacing, with_middle_spacing,
                                        check_feeder_mode, check_rules, describe_mounts)
 from core.station.crossover import CROSSOVER_MOUNTS, cluster, crossover_keys_at, find_crossovers
 from core.station.portal import compose_portal, merge_same_track, rail_offset, rails_at, range_rails, station_rails
@@ -43,6 +44,9 @@ class StationRange:
     pairing: str = ''
     single: str = ''
     feeder: str = ''            # 급전선 전주대용물 방식 single/double (빈 값 = 데이터셋 station.feeder.mode)
+    # 이웃 선로 간격이 이 값 이상이면 중간 기둥 (0 = 데이터셋 station.middle_pole_min_spacing). 공주역처럼 본선·부본선
+    # 사이(6.5m)에 중간 기둥이 없는 정거장
+    middle_spacing: float = 0.0
     # 건넘선 전차선 인류 계획 (core/station/crossover_anchor.plan_anchors) — rebuild 가 모선 전주에 붙인다
     anchors: list = field(default_factory=list)
 
@@ -61,10 +65,16 @@ class StationRange:
     def feeder_mode(self, settings):
         return getattr(self, 'feeder', '') or settings['feeder']['mode']
 
+    def settings(self, settings):
+        """이 정거장에 쓰는 정거장 설정 (정거장별 중간 기둥 간격 반영)"""
+        return with_middle_spacing(settings, getattr(self, 'middle_spacing', 0.0))
+
     @property
     def rules_label(self):
+        spacing = getattr(self, 'middle_spacing', 0.0)
         return (f"{PAIRING_RULES.get(self.pairing, '기본값')} / 남는 선로 {SINGLE_RULES.get(self.single, '기본값')}"
-                f" / 급전선 {FEEDER_MODES.get(getattr(self, 'feeder', ''), '기본값')}")
+                f" / 급전선 {FEEDER_MODES.get(getattr(self, 'feeder', ''), '기본값')}"
+                f" / 중간 기둥 {f'{spacing:g}m 이상' if spacing else '기본값'}")
 
 
 @dataclass
@@ -81,6 +91,7 @@ class StationPlan:
     pairing: str = ''
     single: str = ''
     feeder: str = ''
+    middle_spacing: float = 0.0                               # 0 = 데이터셋 middle_pole_min_spacing
     crossovers: list = field(default_factory=list)            # 정거장에 넣는 건넘선 (Crossover)
     crossover_beams: list = field(default_factory=list)       # 건넘선 한가운데에 새로 세울 빔 측점
     turnouts: list = field(default_factory=list)              # 범위 안 분기기 (Turnout)
@@ -117,19 +128,21 @@ def track_of_rail(runner, key):
     return rail_track(key)
 
 
-def plan_station(runner, start, end, pairing='', single='', feeder=''):
+def plan_station(runner, start, end, pairing='', single='', feeder='', middle_spacing=0.0):
     """범위 안에서 빔을 세울 측점과 측점별 선로. 적용 전 확인용 (runner 는 바꾸지 않음).
-    pairing·single = 브래킷 설치 규칙, feeder = 급전선 전주대용물 방식 (빈 값이면 데이터셋 기본값)"""
+    pairing·single = 브래킷 설치 규칙, feeder = 급전선 전주대용물 방식 (빈 값이면 데이터셋 기본값),
+    middle_spacing = 이 정거장의 중간 기둥 간격 (0 이면 데이터셋 station.middle_pole_min_spacing)"""
     start, end = float(min(start, end)), float(max(start, end))
     if pairing or single:
         check_rules(pairing or 'outer', single or 'hanger')
     if feeder:
         check_feeder_mode(feeder)
-    plan = StationPlan(start, end, pairing=pairing, single=single, feeder=feeder)
+    middle_spacing = check_middle_spacing(middle_spacing)
+    plan = StationPlan(start, end, pairing=pairing, single=single, feeder=feeder, middle_spacing=middle_spacing)
     if not getattr(runner, 'rail_alignments', None):
         plan.problems.append('rail_info 의 선로 정보가 없습니다 (info 폴더에 rail_info.txt 가 있어야 합니다).')
         return plan
-    settings = runner.dataprocessor.get_station_settings()
+    settings = with_middle_spacing(runner.dataprocessor.get_station_settings(), middle_spacing)
     # 범위와 겹치는 건넘선은 정거장에 넣는다 (범위를 건넘선 끝까지 넓힘)
     plan.crossovers = find_crossovers(runner, start, end, settings)
     if plan.crossovers:
@@ -227,7 +240,7 @@ class StationDetection:
     min_positions: int = 3
 
 
-def detect_stations(runner, min_positions=None, merge_gap=None, pairing='', single='', feeder=''):
+def detect_stations(runner, min_positions=None, merge_gap=None, pairing='', single='', feeder='', middle_spacing=0.0):
     """노선 전체에서 정거장 구간 자동 판정 (runner 는 바꾸지 않음). 이미 지정한 정거장 범위 안은 건너뛴다.
     min_positions: 정거장으로 볼 최소 빔 측점 수 (없으면 데이터셋 station.auto_min_positions)
     merge_gap: 빔 측점 조건이 안 되는 전주가 이 개수 이하로 끼어 있으면 앞뒤를 한 정거장으로 (station.auto_merge_gap)"""
@@ -320,7 +333,7 @@ def detect_stations(runner, min_positions=None, merge_gap=None, pairing='', sing
         else:
             merged.append([a, b])
     for a, b in merged:
-        result.plans.append(plan_station(runner, a, b, pairing, single, feeder))
+        result.plans.append(plan_station(runner, a, b, pairing, single, feeder, middle_spacing))
     return result
 
 
@@ -352,7 +365,7 @@ def _apply_station(runner, plan, alignment_for):
     settings = runner.dataprocessor.get_station_settings()
     gauge = settings['bracket_gauge']
     rng = StationRange(plan.start, plan.end, positions=plan.beam_positions, pairing=plan.pairing,
-                       single=plan.single, feeder=plan.feeder)
+                       single=plan.single, feeder=plan.feeder, middle_spacing=getattr(plan, 'middle_spacing', 0.0))
     first, last = plan.beam_positions[0], plan.beam_positions[-1]
 
     # 0) 겹치는 에어섹션·(분기·건넘선에 걸친) 에어조인트를 옮김 — 나머지 에어조인트는 빔 지지 에어조인트로 그대로
@@ -625,7 +638,7 @@ def assign_station_mounts(runner, rng, alignment_for, regenerate_poles=True):
     from core.pole.pole_edit import regenerate
     from core.pole.pole_geometry import place_on_alignment, track_lists
 
-    settings = runner.dataprocessor.get_station_settings()
+    settings = rng.settings(runner.dataprocessor.get_station_settings())
     rules = rng.rules(settings)
     if not rng.positions:
         return []
@@ -706,18 +719,22 @@ def set_turnout_staggers(runner, rng, alignment_for):
     return changed
 
 
-def set_station_rules(runner, uid, pairing, single, alignment_for, feeder=None):
-    """정거장 범위의 브래킷 설치 규칙(과 급전선 전주대용물 방식)을 바꾸고 지지점을 다시 정한다.
+def set_station_rules(runner, uid, pairing, single, alignment_for, feeder=None, middle_spacing=None):
+    """정거장 범위의 브래킷 설치 규칙(과 급전선 전주대용물 방식·중간 기둥 간격)을 바꾸고 지지점을 다시 정한다.
     반환: (StationRange, 알림). 호출 측이 rebuild (전주대용물은 rebuild 의 build_portals 가 다시 단다)"""
     check_rules(pairing, single)
     if feeder is not None:
         check_feeder_mode(feeder)
+    if middle_spacing is not None:
+        middle_spacing = check_middle_spacing(middle_spacing)
     rng = next((r for r in station_ranges(runner) if r.uid == uid), None)
     if rng is None:
         raise ValueError('정거장 범위를 찾을 수 없습니다.')
     rng.pairing, rng.single = pairing, single
     if feeder is not None:
         rng.feeder = feeder
+    if middle_spacing is not None:
+        rng.middle_spacing = middle_spacing
     notes = assign_station_mounts(runner, rng, alignment_for)
     set_turnout_staggers(runner, rng, alignment_for)
     return rng, notes
@@ -791,7 +808,9 @@ def build_portals(runner):
             continue
         rails = _rails_of(runner, tracks, pos, alignment_for)
         main_pole = tracks.get(MAIN)
-        portal = compose_portal(pos, rails, settings, post_number=main_pole.post_number if main_pole else '',
+        owner = next((r for r in ranges if r.bounds[0] <= pos <= r.bounds[1]), None)
+        portal = compose_portal(pos, rails, owner.settings(settings) if owner else settings,
+                                post_number=main_pole.post_number if main_pole else '',
                                 obstacles=column_obstacles(runner, pos, rails), platforms=platform_spans(runner, pos))
         portals.append(portal)
         # 건넘선: 그 위치를 지나는 빔에 현수애자 + 조가선지지금구
