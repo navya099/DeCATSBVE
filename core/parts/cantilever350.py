@@ -66,6 +66,8 @@ class Cantilever:
     steady: tuple = None    # 곡선당김금구 고리 (곡선당김금구용 수직파이프 아래 끝)
     mast: tuple = None      # (표시, 길이, 상단 높이) — 전주 길이를 골랐을 때 (select_mast)
     drop: tuple = None      # 곡선당김금구용 수직파이프 (수평파이프 — 터널 인장형은 경사파이프 — 에서 고리까지)
+    section: str = None     # H형강 단면 이름 (크기 규칙 mast_section 이 고른 것, 카탈로그 기둥 이름 형식)
+    gauge: float = None     # 계산에 쓴 전주면 ~ 궤도중심 g
     warnings: list = field(default_factory=list)   # 사양과 맞지 않는 점 (전주 길이 없음, 교량 B 구멍 여유 부족 …)
 
     def lengths(self):
@@ -205,20 +207,52 @@ def _mast_upper(dataset, structure, mw_height, settings):
     return mast, upper, warn
 
 
+def mast_section(dataset, structure, library_name, mast):
+    """H형강 크기 규칙 (KRS PW 1802 부도 1·5 크기별 길이 범위, 사용자 결정 2026-12 '기본 유지, 넘으면 올림'):
+    배치된 기둥(라이브러리 이름)의 크기부터 데이터셋 mast.parametric.size.<구조물> 순서대로, 고른 길이가 범위에 드는 첫
+    크기. 규칙이 없거나 기둥이 표에 없으면 기둥 그대로. 반환 (단면 이름, [H, B, t1, t2] | None, 경고 목록)"""
+    try:
+        settings = dataset.get_mast_parametric()
+    except (AttributeError, ValueError):
+        return library_name, None, []
+    ranges = settings['size'].get(structure) or {}
+    names = list(ranges)
+    if mast is None or library_name not in names:
+        return library_name, settings['sections'].get(library_name), []
+    length = mast[1]
+    for name in names[names.index(library_name):]:
+        low, high = ranges[name]
+        if low - 1e-9 <= length <= high + 1e-9:
+            return name, settings['sections'][name], []
+    return library_name, settings['sections'].get(library_name), [
+        f'{structure} 전주 {mast[0]} {length:.2f}: H형강 크기별 길이 범위(mast.parametric.size)에 맞는 크기가 없어 '
+        f'{library_name} 그대로']
+
+
+def _sized(dataset, structure, library_name, mast, full_gauge, g):
+    """크기 규칙으로 바뀐 단면의 전주면 g = 게이지 − H/2 (크기가 그대로면 카탈로그 g). 반환 (단면, g, 경고)"""
+    section, dims, warnings = mast_section(dataset, structure, library_name, mast)
+    if section != library_name and dims is not None:
+        g = abs(float(full_gauge)) - dims[0] / 2
+    return section, g, warnings
+
+
 def solve_for(dataset, idxlib, catalog, structure, mast_index, stagger, bracket_type, gauge=None):
     """데이터셋(DatasetGetter)·카탈로그로 구조물·기둥의 가동브래킷 기하. 기둥 전주면을 모르면 None.
     gauge = 궤도중심 ~ 전주 중심 (없으면 데이터셋 구조물 게이지).
     전주 길이표(mast.length)가 있으면 전주를 골라 상부 고리 = 구멍 B (_mast_upper). 사양과 맞지 않으면 c.warnings"""
     from core.parts.assemble import _name
-    g = face_gauge(dataset.get_pole_gauge(structure) if gauge is None else gauge,
-                   catalog.get(_name(idxlib, mast_index)))
+    full = dataset.get_pole_gauge(structure) if gauge is None else gauge
+    library = _name(idxlib, mast_index)
+    g = face_gauge(full, catalog.get(library))
     if g is None:
         return None
     settings = dataset.get_cantilever_settings(structure)
     cw, e = float(dataset.get_contact_wire_height(structure)), float(dataset.get_system_height(structure))
     mast, upper_y, warnings = _mast_upper(dataset, structure, cw + e, settings)
+    section, g, more = _sized(dataset, structure, library, mast, full, g)
     c = solve(g, stagger, cw, e, bracket_type, settings, upper_y=upper_y)
-    c.mast, c.warnings = mast, warnings
+    c.mast, c.warnings, c.section, c.gauge = mast, warnings + more, section, g
     return c
 
 
@@ -262,8 +296,9 @@ def solve_section_pole(dataset, idxlib, catalog, structure, mast_index, kind, po
     names = 이 기둥에 단 브래킷의 오프셋 이름들 (없으면 둘 다 — 복주는 기둥마다 하나라 z 0), gauge = 궤도중심 ~ 전주 중심.
     한 기둥의 브래킷은 고리를 같이 쓴다 — 더 높은 조가선으로 전주 길이 (A10A04 E 1.40/1.80/2.00). 기둥 전주면을 모르면 None"""
     from core.parts.assemble import _name
-    g = face_gauge(dataset.get_pole_gauge(structure) if gauge is None else gauge,
-                   catalog.get(_name(idxlib, mast_index)))
+    full = dataset.get_pole_gauge(structure) if gauge is None else gauge
+    library = _name(idxlib, mast_index)
+    g = face_gauge(full, catalog.get(library))
     if g is None:
         return None
     settings = dataset.get_cantilever_settings(structure)
@@ -276,13 +311,15 @@ def solve_section_pole(dataset, idxlib, catalog, structure, mast_index, kind, po
         return []
     spread = settings['spreader_axis'] if kind == 'airsection' and pole == '중앙주' else settings['spreader']
     mast, upper_y, warnings = _mast_upper(dataset, structure, cw + max(heights[r] for _, _, r in brackets), settings)
+    section, g, more = _sized(dataset, structure, library, mast, full, g)
+    warnings = warnings + more
     items = []
     for i, (name, bracket_type, role) in enumerate(brackets):
         value = offset(name)
         stagger = abs(float(value.get('x', 0))) * (-1 if bracket_type == 'I' else 1)   # I 는 전주 쪽
         lift = abs(float(value.get('y', 0) or 0)) if role == 'f' else 0.0
         c = solve(g, stagger, cw, heights[role], bracket_type, settings, lift=lift, upper_y=upper_y)
-        c.mast, c.warnings = mast, list(warnings)
+        c.mast, c.warnings, c.section, c.gauge = mast, list(warnings), section, g
         z = (i - 0.5) * spread if len(brackets) == 2 else 0.0
         items.append(PairedCantilever(name, bracket_type, role, z, c))
     return items

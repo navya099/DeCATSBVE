@@ -386,8 +386,13 @@ def test_mast_sections_match_catalog_face():
     from core.parts.catalog import load_catalog
     from dataset.dataset_getter import DatasetGetter
     catalog = load_catalog()
+    checked = 0
     for name, (h, *_rest) in DatasetGetter({}).get_mast_parametric()['sections'].items():
+        if catalog.get(name) is None:          # 300·310 은 라이브러리 기둥이 아님 — 크기 규칙이 H/2 로 전주면 계산
+            continue
         assert catalog.get(name).port('face')[0] == pytest.approx(h / 2)
+        checked += 1
+    assert checked == 2
 
 
 def test_parametric_mast_preview():
@@ -420,3 +425,36 @@ def test_mast_concrete_foundation():
     assert 'SetColor, 190, 190, 185, 255,' in lines[start:start + 16]
     assert mesh_name(geom[:6], 'D') == 'H형강주350-208X202-D-10.60m'          # 구버전 제원 (기초 없음)
     assert not any('콘크리트' in line for line in mesh_lines(geom[:6], settings))
+
+
+def test_mast_size_rule():
+    """H형강 크기 규칙 (KRS PW 1802 부도 1·5, 기본 유지·넘으면 올림, 300 계열은 300×305):
+    토공 200 T~I → K 250 → L·N·O 300, 교량 250 ET~EK → EL·EM·EN 300"""
+    from core.parts.cantilever350 import mast_section
+    from dataset.dataset_getter import DatasetGetter
+    g = DatasetGetter({})
+    earth = [('D', 10.6, 'H형주-208X202'), ('I', 12.9, 'H형주-208X202'), ('K', 13.5, 'H형주-250X255'),
+             ('L', 13.9, 'H형주-300X305'), ('O', 15.9, 'H형주-300X305')]
+    for mark, length, expected in earth:
+        assert mast_section(g, '토공', 'H형주-208X202', (mark, length, 0))[0] == expected
+    for mark, length, expected in (('EG', 9.8, 'H형주-250X255'), ('EK', 11.4, 'H형주-250X255'),
+                                   ('EL', 11.9, 'H형주-300X305'), ('EN', 12.9, 'H형주-300X305')):
+        assert mast_section(g, '교량', 'H형주-250X255', (mark, length, 0))[0] == expected
+    assert mast_section(g, '교량', 'H형주-250X255', None)[0] == 'H형주-250X255'
+    assert mast_section(g, '터널', '고속철도용터널하수강', ('x', 5.0, 0)) == ('고속철도용터널하수강', None, [])
+    name, _, warnings = mast_section(g, '토공', 'H형주-208X202', ('Z', 17.0, 0))
+    assert name == 'H형주-208X202' and len(warnings) == 1
+
+
+def test_mast_size_rule_moves_face():
+    """크기가 바뀌면 전주면 g = 게이지 − H/2 (300 → 0.15) 로 브래킷을 계산하고, 메시도 그 단면"""
+    from core.parts.cantilever350_poles import pole_cantilevers
+    runner = run_350(토공={'foot': -5.0})            # 깊은 밑동 → 긴 전주 (조가선 6.48 + 0.47 + 2.0 + 5.0 → N 14.90)
+    results = [r for r in pole_cantilevers(runner) if r.pole.structure == '토공' and not r.on_twin]
+    assert results
+    for r in results:
+        c = r.items[0].cantilever
+        assert c.mast[0] in ('L', 'N', 'O') and c.section == 'H형주-300X305'
+        assert c.gauge == pytest.approx(abs(r.pole.gauge) - 0.15) == r.face_gauge
+        assert c.hinge_lower[0] == pytest.approx(-c.gauge + 0.2)
+        assert r.pole.mast.name.startswith('H형강주350-300X305-') and r.pole.mast.mesh[0] == 0.3

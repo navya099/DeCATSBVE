@@ -104,7 +104,8 @@ def apply(results, settings, dataset, idxlib):
             continue
         library = getattr(mast, 'library_index', None)
         library = mast.index if library is None else library
-        section = settings['sections'].get(_library_name(idxlib, library) or '')
+        chosen = r.items[0].cantilever.section if r.items else None      # 크기 규칙 (cantilever350.mast_section)
+        section = settings['sections'].get(chosen or _library_name(idxlib, library) or '')
         table = dataset.get_mast_lengths(r.pole.structure)
         if section is None or not table:
             warnings.append(f'[{r.track}] {r.pole.pos}m {r.pole.post_number}: 350급 전주 — 기둥 {library} '
