@@ -172,7 +172,7 @@ def test_parametric_brackets_replace_library():
     name, segments = objects[4000]
     lines = mesh_lines(segments, settings, name)
     pipe_lines = [line for line in lines if line.startswith('CreateMeshBuilder') and '클램프' not in line
-                  and '클레비스' not in line]
+                  and '클레비스' not in line and '장간애자' not in line]
     assert len(pipe_lines) == len(segments)
     assert sum(line.startswith('CreateMeshBuilder, ;클램프') for line in lines) == len(
         clamps(segments, settings['diameter']))
@@ -272,3 +272,40 @@ def test_clamps_at_pipe_joints():
     tunnel = {**settings, 'mast_to_fitting': 0.0, 'i_arm': False}
     joints = clamps(pipes(solve(2.145, -0.2, 5.08, 1.4, 'I', tunnel), 0.001), dia)
     assert [j[0] for j in joints] == ['slope', 'slope']
+
+
+def test_insulators_on_slope_and_top_pipes():
+    """장간애자(KRS PW 0055): 경사·상부파이프 고리 쪽에 하나씩 — 갓 13장(대 Φ155·소 Φ125 번갈아), 파이프는 캡 안
+    (고리 + 625 + 100 − 86)에서 시작"""
+    import math
+    from core.parts.cantilever350 import solve
+    from core.parts.cantilever350_mesh import mesh_lines, pipe_start, pipes
+    from dataset.dataset_getter import DatasetGetter
+    g = DatasetGetter({})
+    settings = g.get_bracket_parametric()
+    assert pipe_start(settings) == pytest.approx(0.639)
+    segments = pipes(solve(3.163, 0.2, 5.08, 1.4, 'O', g.get_cantilever_settings()), 0.01)
+    lines = mesh_lines(segments, settings)
+    assert sum(line == 'CreateMeshBuilder, ;장간애자 몸체' for line in lines) == 2
+    assert sum(line == 'CreateMeshBuilder, ;장간애자 갓' for line in lines) == 26
+    # 경사파이프 메시 첫 꼭짓점들(시작 단면 중심)이 고리에서 0.639
+    start = lines.index('CreateMeshBuilder, ;경사파이프')
+    ring = [tuple(map(float, line.split(',')[1:3])) for line in lines[start + 1:start + 1 + settings['sides']]]
+    cx, cy = sum(p[0] for p in ring) / len(ring), sum(p[1] for p in ring) / len(ring)
+    assert math.hypot(cx, cy) == pytest.approx(0.639, abs=1e-4)
+    # 갓 지름: 첫 갓 대, 둘째 소
+    sheds = [i for i, line in enumerate(lines) if line == 'CreateMeshBuilder, ;장간애자 갓'][:2]
+    sides = settings['insulator']['sides']
+    for i, diameter in zip(sheds, (0.155, 0.125)):
+        pts = [tuple(map(float, line.split(',')[1:4])) for line in lines[i + 1:i + 1 + sides]]
+        mx, my, mz = (sum(p[k] for p in pts) / sides for k in range(3))
+        assert math.dist(pts[0], (mx, my, mz)) == pytest.approx(diameter / 2, abs=1e-5)
+
+
+def test_insulator_settings_validated():
+    from dataset.dataset_getter import DatasetGetter
+    bad = {'bracket': {'parametric': {'insulator': {'insertion': 0.2}}}}
+    with pytest.raises(ValueError):
+        DatasetGetter(bad).get_bracket_parametric()
+    ok = DatasetGetter({'bracket': {'parametric': {'insulator': {'sheds': 9}}}}).get_bracket_parametric()
+    assert ok['insulator']['sheds'] == 9 and ok['insulator']['length'] == 0.625

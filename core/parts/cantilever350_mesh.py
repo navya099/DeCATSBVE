@@ -8,6 +8,11 @@
 상대 파이프를 감싸는 슬리브 + 핀(붙는 파이프 끝)까지 나가는 클레비스 귀. 핀 ~ 상대 파이프 축 52 — 계산의 파이프 끝 50mm 와
 같은 자리 (데이터셋 bracket.parametric.clamp, 슬리브 반지름 = 상대 파이프 반지름 + wall).
 
+경사·상부파이프의 고리 쪽에는 장간애자 단순 메시 (KRS PW 0055 고속철도용 장간애자 T-mx, 부도 1·2 — 데이터셋
+bracket.parametric.insulator): 아이형 단말(고리 핀이 구멍 중심, 폭 49·두께 16) + 단말 금구 + 몸체 Φ52 + 갓
+(대 Φ155 7장·소 Φ125 6장 번갈아) + 폐쇄형 캡(Φ49 파이프가 86 꽂힘). 취부 길이 625 = 아이 구멍 중심 ~ 캡 시작.
+파이프는 캡 안(캡 끝 − 꽂힘)에서 시작한다 — 계산 제원(segments)은 그대로 고리에서 시작 (클램프·이름은 안 바뀜).
+
 좌표 (메시): 원점 = 하부 고리(hinge_lower), x = 궤도 쪽 +, 전주 쪽 − (Cantilever 와 같은 방향), y = 위, z = 선로 방향.
     BVE 배치: (고리 x, 고리 y) — 전주가 오른쪽이라 브래킷을 180° 돌린 경우 x 부호를 바꾼다 (place).
 같은 메시로 묶기: 파이프 끝점(고리 기준)을 데이터셋 bracket.parametric.round(기본 1cm)로 반올림해 같으면 같은 이름.
@@ -20,6 +25,7 @@ from core.parts.cantilever350_poles import PIPE_NAMES
 
 PIPES = tuple(PIPE_NAMES)          # slope, top, arm, rigid, strut, drop
 SQUARE = {'strut'}                 # 사각파이프: 정사각 단면
+INSULATED = ('slope', 'top')       # 고리 쪽에 장간애자가 달린 파이프 (시작점 = 고리)
 
 
 def _snap(value, step):
@@ -75,6 +81,61 @@ def _prism(label, p0, p1, radius, sides, color, start=0.0):
     lines.append('AddFace2, ' + ', '.join(str(k) for k in range(sides)) + ',')
     lines.append('AddFace2, ' + ', '.join(str(sides + k) for k in range(sides)) + ',')
     lines.append(f'SetColor, {color[0]}, {color[1]}, {color[2]}, 255,')
+    return lines
+
+
+def _box(label, p0, p1, half_width, half_thickness, color):
+    """축 p0→p1 (xy 평면) 직육면체: 축에 수직 xy 쪽 ±half_width, z ±half_thickness"""
+    (x0, y0), (x1, y1) = p0, p1
+    length = math.hypot(x1 - x0, y1 - y0)
+    if length < 1e-9:
+        return []
+    ux, uy = -(y1 - y0) / length, (x1 - x0) / length
+    lines = [f'CreateMeshBuilder, ;{label}']
+    for x, y in ((x0, y0), (x1, y1)):
+        for sa, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            lines.append(f'AddVertex, {_num(x + ux * half_width * sa)}, {_num(y + uy * half_width * sa)}, '
+                         f'{_num(half_thickness * sz)},')
+    for face in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+        lines.append('AddFace2, ' + ', '.join(map(str, face)) + ',')
+    lines.append(f'SetColor, {color[0]}, {color[1]}, {color[2]}, 255,')
+    return lines
+
+
+def insulator_end(settings):
+    """고리 ~ 장간애자 캡 끝 (파이프 축 방향, m)"""
+    ins = settings['insulator']
+    return ins['length'] + ins['cap_length']
+
+
+def pipe_start(settings):
+    """장간애자가 달린 파이프의 메시 시작 = 캡 끝 − 꽂힘 (고리에서, m)"""
+    return insulator_end(settings) - settings['insulator']['insertion']
+
+
+def _insulator(x0, y0, x1, y1, settings):
+    """장간애자 단순 메시 — (x0, y0) = 고리(아이 구멍 중심), (x1, y1) 쪽으로 (KRS PW 0055 부도 1)"""
+    ins, metal = settings['insulator'], settings['color']
+    length = math.hypot(x1 - x0, y1 - y0)
+    if length < 1e-9:
+        return []
+    ax, ay = (x1 - x0) / length, (y1 - y0) / length
+
+    def at(d):
+        return x0 + ax * d, y0 + ay * d
+    sides, color = ins['sides'], ins['color']
+    eye = ins['eye_width'] / 2
+    end_fitting = ins['eye_length'] + ins['end_length']
+    lines = _box('장간애자 아이', at(-eye), at(ins['eye_length']), ins['eye_thickness'] / 2, eye, metal)
+    lines += _prism('장간애자 단말 금구', at(ins['eye_length']), at(end_fitting), ins['end_diameter'] / 2, sides, metal)
+    lines += _prism('장간애자 몸체', at(end_fitting), at(ins['length']), ins['core'] / 2, sides, color)
+    count, half = ins['sheds'], ins['shed_thickness'] / 2
+    a, b = ins['shed_from'], ins['shed_to']
+    for k in range(count):
+        d = a + (b - a) * k / (count - 1) if count > 1 else (a + b) / 2
+        diameter = ins['shed_large'] if k % 2 == 0 else ins['shed_small']
+        lines += _prism('장간애자 갓', at(d - half), at(d + half), diameter / 2, sides, color)
+    lines += _prism('장간애자 캡', at(ins['length']), at(insulator_end(settings)), ins['cap_diameter'] / 2, sides, metal)
     return lines
 
 
@@ -142,6 +203,11 @@ def mesh_lines(segments, settings, title=None):
     """BVE CSV 오브젝트 줄 — segments = pipes(...), settings = DatasetGetter.get_bracket_parametric()"""
     lines = [f';{title or "350급 가동브래킷"} — DeCATSBVE 파라메트릭 (원점 = 하부 고리)']
     for name, x0, y0, x1, y1 in segments:
+        if name in INSULATED:
+            lines += _insulator(x0, y0, x1, y1, settings)
+            length = math.hypot(x1 - x0, y1 - y0)
+            start = min(pipe_start(settings), length)
+            x0, y0 = x0 + (x1 - x0) * start / length, y0 + (y1 - y0) * start / length
         lines += _tube(name, x0, y0, x1, y1, settings['diameter'][name], settings['sides'], settings['color'])
     for joint in clamps(segments, settings['diameter']):
         lines += _clamp(*joint, settings)
