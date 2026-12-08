@@ -337,6 +337,7 @@ def _probe(ds):
     call('bracket.cantilever', g.get_cantilever_settings)      # 350급 가동브래킷 계산 상수 (없으면 기본값)
     for s in STRUCTURES:
         call(f'bracket.cantilever.구조물.{s}', g.get_cantilever_settings, s)
+        call(f'mast.length.{s}', g.get_mast_lengths, s)               # 350급 전주 길이표 (터널은 없음)
     for name in g.EQUIPMENT_DEFAULTS:
         call(f'equipment.{name}', g.get_equipment_index, name, allow_none=False)
     for key in ('F형_시점', 'AJ형_시점', 'AJ형_중간1', 'AJ형_중간2', 'AJ형_끝', 'F형_끝'):
