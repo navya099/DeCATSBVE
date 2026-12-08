@@ -26,6 +26,7 @@ class StationColumn:
     length: float = 9.0            # 기둥 길이 (m)
     position: str = 'outer'        # outer(최외곽) / middle(중간 기둥)
     on_platform: bool = False      # 승강장 위 기둥 = 홈겸용주 (기초 없음, VE 14 — core/station/platform.py)
+    fpw: int = 0                   # 350급 포탈빔 기둥 보호선 지지크램프 쪽 (−1 왼쪽 바깥, +1 오른쪽 바깥, 0 없음)
     index: int | None = None       # BVE 오브젝트 인덱스 (출력 단계에서 정함)
     name: str | None = None
     role: ComponentRole = ComponentRole.MAST

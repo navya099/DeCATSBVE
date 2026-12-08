@@ -15,7 +15,8 @@ def _fmt(value):
 
 
 def column_name(column):
-    return f'{column.kind}-{column.spec}-{_fmt(column.length)}m'
+    fpw = getattr(column, 'fpw', 0)          # 350급 포탈빔 바깥 기둥 보호선 크램프 (왼쪽 L / 오른쪽 R)
+    return f'{column.kind}-{column.spec}-{_fmt(column.length)}m' + (f'-FPW{"L" if fpw < 0 else "R"}' if fpw else '')
 
 
 def beam_name(beam):

@@ -1033,3 +1033,48 @@ def test_station_350_portal_hanger_and_brackets(tmp_path):
     assert f'.freeobj({index})' in listing and '하수강350-A12D01-103-100-3.25m' in listing
     mesh = open(os.path.join(written['mesh_dir'], '하수강350-A12D01-103-100-3.25m.csv'), encoding='utf-8').read()
     assert 'MARK 103' in mesh and mesh.count('CreateMeshBuilder') == 4          # 사각파이프 네 벽
+
+
+def test_station_350_portal_feeder_and_fpw(tmp_path):
+    """350급 정거장 5단계 (호남고속 역구내 표준장주도): 본선·상선마다 원래 전주 쪽 선로 + 0.39 에 전주대용물(고정 하수강
+    A04D49 + 팔 1.213 + 현수애자 0.76) — 팔 = 빔 아랫면 7.52 + 2.55, 급전선 (±1.603, 9.31). 보호선은 그쪽 바깥 기둥
+    지지크램프 (H형강 면 0.15 + 0.049, 높이 5.505), 기둥 메시에 크램프 (이름 -FPWL/-FPWR)"""
+    import pandas as pd
+    from bve.bracket350_files import write_mast350_files
+    from bve.station_csv import column_name
+    from core.parts.cantilever350_poles import pole_cantilevers, quantity_rows
+    from core.station import mesh
+    from tests.test_cantilever350_poles import NAMES
+    from xref_module.index_libmgr import IndexLibrary
+    runner = headless.build_runner({**_station_route(tmp_path), 'speed': 350})
+    runner.idxlib = IndexLibrary(pd.DataFrame([{'인덱스': i, '파일명': n, '경로': n + '.csv'} for i, n in NAMES]))
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner.run()
+    apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    portal = next(p for p in runner.station_portals if 4 in p.rails)
+    main = next(p for p in runner.poledata['main'] if p.pos == portal.pos)
+    sub = next(p for p in runner.poledata['sub'] if p.pos == portal.pos)
+    for pole, side in ((main, -1), (sub, 1)):
+        frame = next(e for e in pole.equipments if e.mesh)
+        assert frame.mesh[0] == '전주대용물350' and frame.mesh[3] == pytest.approx(2.69)
+        assert frame.offset == (pytest.approx(side * 0.39), pytest.approx(7.38))
+        assert frame.rotation == (180 if side > 0 else 0) and frame.name.startswith('전주대용물350-A04D49')
+        assert pole.wire_offsets['AF'] == (pytest.approx(side * 1.603), pytest.approx(9.31))
+        column = portal.columns[0] if side < 0 else portal.columns[-1]
+        x = portal.rails[0 if pole is main else 1]
+        assert pole.wire_offsets['FPW'] == (pytest.approx(column.x - x + side * 0.199), pytest.approx(5.505))
+        assert column.fpw == side and column_name(column).endswith('-FPWL' if side < 0 else '-FPWR')
+    # 기둥 메시: 크램프는 바깥 (왼쪽 기둥 −x, 오른쪽 기둥은 돌려 +x)
+    left = mesh.column_mesh(portal.columns[0], runner.dataprocessor.get_station_settings()).lines
+    right = mesh.column_mesh(portal.columns[-1], runner.dataprocessor.get_station_settings()).lines
+    assert any('보호선 지지크램프' in ln for ln in left) and 'RotateAll, 0, 1, 0, 180,' in right
+    assert not any('RotateAll' in ln for ln in left)
+    # AF 전선이 전주대용물 현수점에서 시작, 물량표·목록
+    rows = quantity_rows(pole_cantilevers(runner))
+    frames = [r for r in rows if r[1] == '전주대용물']
+    assert frames and frames[0][2] == '고정 하수강 A04D49 2.69m' and frames[0][4] >= 2
+    listing = open(write_mast350_files(runner, str(tmp_path))['list'], encoding='utf-8').read()
+    assert '전주대용물350-A04D49-125-2.69m' in listing
+    assert runner.wire_errors == [] if hasattr(runner, 'wire_errors') else True
