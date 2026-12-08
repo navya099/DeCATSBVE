@@ -458,3 +458,12 @@ def test_mast_size_rule_moves_face():
         assert c.gauge == pytest.approx(abs(r.pole.gauge) - 0.15) == r.face_gauge
         assert c.hinge_lower[0] == pytest.approx(-c.gauge + 0.2)
         assert r.pole.mast.name.startswith('H형강주350-300X305-') and r.pole.mast.mesh[0] == 0.3
+
+
+def test_mast_spec_is_section():
+    """350급 기둥 규격 표기 = 실제 단면 (물량표 형식) — 밴드 규격 H250/H300 이 아님, 홈겸용주 표시는 유지"""
+    from core.parts.mast350_mesh import spec_label
+    runner = run_350()
+    specs = {(p.structure, p.mast.spec) for p in runner.poledata['main'] if p.mast and p.structure != '터널'}
+    assert specs == {('토공', 'H208X202'), ('교량', 'H250X255')}
+    assert spec_label((0.3, 0.305), 'H250 홈겸용주') == 'H300X305 홈겸용주'
