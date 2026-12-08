@@ -264,6 +264,9 @@ class DatasetGetter:
             # 정거장 가동브래킷 상부 고리 높이 (레일면 기준, 기둥·하수강 같음 — 사용자 결정, 장주도 7.28). 하부 고리는
             # 350급 계산 그대로 (전차선 + m, A04B01)
             'hinge_upper': 7.28,
+            # 정거장 상부 고리 허용 하한 (사용자 결정: 정거장구간은 역구간 장주도 규칙 — 일반 구간의 조가선 + upper_clearance
+            # 대신 이 값까지 허용). 필요 높이 = min(조가선 + upper_clearance, min_upper)
+            'min_upper': 7.28,
             # 하수강 (KRS PW 1806 부도 5 하수강 A12D01: 사각파이프 100×100×6, 표시별 길이). 위끝 = 빔 윗면 (빔 현재 사이를
             # 지나 윗면 지지금구에 — 장주도), 길이 = 아래끝이 하부 밴드(하부 고리 − f) − gap 이하가 되는 가장 짧은 것
             'hanger': {'part': 'A12D01', 'size': 0.1, 'wall': 0.006, 'gap': 0.05,
@@ -442,6 +445,7 @@ class DatasetGetter:
             raise ValueError(f'{where}.feeder: 두께 < 단면, 급전선 drop 이 기둥 길이보다 짧아야 합니다')
         return {'bottom': positive(data.get('bottom', base['bottom']), 'bottom'), 'color': list(color),
                 'column': column, 'feeder': feeder, 'hinge_upper': positive(data.get('hinge_upper', base['hinge_upper']), 'hinge_upper'),
+                'min_upper': positive(data.get('min_upper', base['min_upper']), 'min_upper'),
                 'hanger': hanger, 'types': types}
 
     def get_station_settings(self):

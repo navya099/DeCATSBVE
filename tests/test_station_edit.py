@@ -1131,8 +1131,9 @@ def test_station_column_bands(cfg):
 
 
 def test_station_350_beam_airjoint(tmp_path):
-    """350급 빔 지지 에어조인트: 2·3·4호주 F형·AJ형도 350급 계산 (하수강 면 0.05, 상부 고리 7.28 — 3호주 위 조가선
-    7.08 + 여유 0.47 보다 낮으면 경고), 메시 이름은 가동브래킷350"""
+    """350급 빔 지지 에어조인트: 2·3·4호주 F형·AJ형도 350급 계산 (하수강 면 0.05, 상부 고리 7.28), 메시 이름은 가동브래킷350.
+    상부 고리 검사는 역구간 장주도 규칙 — 3호주 위 조가선 7.08 + 여유 0.47 보다 낮아도 장주도 하한(min_upper 7.28) 이상이면
+    경고 없음, 하한을 올리면 경고"""
     import pandas as pd
     from core.parts.cantilever350_poles import pole_cantilevers
     from core.section_edit import apply_add, plan_add
@@ -1163,10 +1164,15 @@ def test_station_350_beam_airjoint(tmp_path):
             assert all(i.cantilever.gauge == pytest.approx(abs(pole.gauge) - 0.05) for i in items)
         if role == SectionType.AJ_MIDDLE:
             assert {i.name for i in items} == {'AJ형_중간1', 'AJ형_중간2'}
-            assert any('상부 고리' in w for w in results[pole.uid].warnings)
+        assert not results[pole.uid].warnings, (pole.pos, results[pole.uid].warnings)
         for b in pole.brackets:
             assert b.bracket_name.startswith('가동브래킷350-'), (pole.pos, b.bracket_name)
     assert not runner.wire_errors
+    station = runner.dataprocessor.dataset.setdefault('station', {})
+    station['portal_beam'] = {**(station.get('portal_beam') or {}), 'min_upper': 7.6}
+    results = {r.pole.uid: r for r in pole_cantilevers(runner)}
+    middle = [p for p in joint if section_role(p.section) == SectionType.AJ_MIDDLE]
+    assert middle and all(any('상부 고리' in w for w in results[p.uid].warnings) for p in middle)
 
 
 def test_station_350_crossover_anchor_brackets(tmp_path):

@@ -127,7 +127,8 @@
 - 1·5호주: rebuild 가 build_portals 다음에 장력장치·지선을 그 빔의 가까운 기둥에 (`core/station/station_airjoint.py`),
   무효선 끝도 그 자리 (`PoleDATA.anchor_gauge`, `section_wire_base.anchor_gauge`)
 - 350급: 2·3·4호주 F형·AJ형도 계산 (`solve_station_pole` → `cantilever350.section_items`, 전주면 = 하수강·H형강 면,
-  상부 고리 7.28). 3호주 위 조가선 7.08·F형 6.88 + 여유 0.47 보다 상부 고리가 낮아 경고 (빔 아랫면 7.52 — 확인 필요)
+  상부 고리 7.28). 상부 고리 검사는 역구간 장주도 기준 — 필요 높이 = min(조가선 + 여유 0.47, `portal_beam.min_upper` 7.28),
+  3호주 위 조가선 7.08·F형 6.88 이어도 경고 없음 (사용자 결정, `docs/decisions.md`)
 - 호남고속 공주~익산: 익산 정거장(86388~89856m) 안 에어조인트 86388·88004m 는 그대로, 분기 구역에 걸린 89604m 는
   87168m 로 (구간 끝 89955m 뒤가 없어 장력 구간 540·584m). 정거장 안 장력 구간은 기둥 지지 전주가 없어 흐름방지 없음 알림
 
@@ -255,7 +256,7 @@
   장주도 ≈ 3.3, 아래끝 ≈ 4.9). 하수강 위치는 짝 선로 가운데 (기존 브래킷 규칙 — 건식게이지 = 선로 간격 / 2)
 - 가동브래킷: 하수강·짝·기둥 지지 모두 350급 계산(`cantilever350.solve`) 파라메트릭 메시 — 전주면 = 하수강 면(size/2)·
   H형강 면(H/2), 상부 고리 = `portal_beam.hinge_upper` 7.28 (장주도, 기둥·하수강 같음 — 사용자 결정), 하부 고리 = 전차선 + m
-  (A04B01: 하수강 2.4 → X1 2.15 → m 0 → 5.08, 기둥 3.5 → X1 3.15 → m 0.11 → 5.19). 조가선 + 여유보다 낮으면 경고
+  (A04B01: 하수강 2.4 → X1 2.15 → m 0 → 5.08, 기둥 3.5 → X1 3.15 → m 0.11 → 5.19). min(조가선 + 여유, `min_upper`)보다 낮으면 경고
 - 인덱스: 하수강 제원은 `set_hanger_for_beam` (단면 구성)이, 인덱스는 `assemble_cantilevers` 가 H형강주 다음 번호로
   (`mast350_mesh.apply_hangers`, 목록 `전주오브젝트.txt`). 물량표에 하수강 표시별 개수·길이
 - 코드: `core/station/portal_beam.py` (하수강), `core/parts/cantilever350_poles.solve_station_pole`
