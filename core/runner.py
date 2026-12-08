@@ -61,3 +61,5 @@ class AutoRunner(BaseRunner):
         for track, poles in (self.poledata or {}).items():
             PoleUpdator.update_all(poles, alignment_for(self, track))
         follow_brackets(self)
+        from core.parts.cantilever350_poles import check_cantilevers
+        check_cantilevers(self)

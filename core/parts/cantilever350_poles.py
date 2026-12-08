@@ -1,0 +1,165 @@
+"""350급 가동브래킷 계산(core/parts/cantilever350.py)을 배치된 전주에 연결 — 물량표·도면·경고 (코어, GUI 없이 동작)
+
+BVE CSV 는 그대로 구조물별 대표 메시를 쓴다 (docs/port_assembly.md 3절 — 파라메트릭 메시 없음). 여기서는 전주마다
+브래킷 기하를 계산해
+    - 물량표: 전주 길이 표시(A10A04·KRS PW 1802)별 개수, 파이프(경사·상부·수평·보조·사각·수직) 개수·총 길이
+    - 도면: 전주별 브래킷 단면 (core/drawing/cantilever350_dxf.py)
+    - 경고: 길이표에 맞는 전주 없음, 교량 B 구멍 여유 부족 → runner.cantilever_warnings (GUI 처리 오류 알림)
+에 쓴다. 계산 대상은 설계속도 350 데이터셋의 기둥 지지 전주(support 'mast')의 가동브래킷·F형·AJ/AS형 브래킷.
+"""
+from dataclasses import dataclass, field
+
+from enums.component_role import ComponentRole
+from enums.section_type import SectionType
+
+# 구간 전주 → (kind, SECTION_POLES 전주 이름). 복주 에어조인트는 SectionType.role 로 단주 값
+SECTION_KEYS = {
+    SectionType.AJ_2: ('airjoint', '중간주_시점'),
+    SectionType.AJ_MIDDLE: ('airjoint', '중앙주'),
+    SectionType.AJ_4: ('airjoint', '중간주_끝'),
+    SectionType.AS1_2: ('airsection', '중간주_시점'),
+    SectionType.AS2_3: ('airsection', '중간주_시점'),
+    SectionType.AS1_3: ('airsection', '중앙주'),
+    SectionType.AS2_2: ('airsection', '중앙주'),
+    SectionType.AS1_4_S: ('airsection', '중간주_끝'),
+    SectionType.AS1_4_D: ('airsection', '중간주_끝'),
+    SectionType.AS2_1: ('airsection', '중간주_끝'),
+}
+
+PIPE_NAMES = {'slope': '경사파이프', 'top': '상부파이프', 'arm': '수평파이프', 'rigid': '보조파이프',
+              'strut': '사각파이프', 'drop': '곡선당김금구용수직파이프'}
+
+
+@dataclass
+class PoleCantilever:
+    """기둥 하나(복주면 기둥마다)의 계산 결과"""
+    track: str
+    pole: object
+    on_twin: bool
+    mast_index: int
+    items: list = field(default_factory=list)       # [PairedCantilever] (일반 개소는 이름 '', 역할 'run', z 0)
+    face_gauge: float = 0.0                         # 전주면 ~ 궤도중심 (도면의 기둥 폭 = 2 × (게이지 − 이 값))
+
+    @property
+    def mast(self):
+        """(표시, 길이, 상단 높이) — 같은 기둥의 브래킷은 전주를 같이 쓴다. 길이표가 없으면 None"""
+        return self.items[0].cantilever.mast if self.items else None
+
+    @property
+    def warnings(self):
+        seen = []
+        for item in self.items:
+            for w in item.cantilever.warnings:
+                if w not in seen:
+                    seen.append(w)
+        return seen
+
+
+def applies(dataset):
+    """설계속도 350 데이터셋만 (150·250급은 규격 브래킷 — 포트 조립)"""
+    try:
+        return int(dataset.get_design_speed()) == 350
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def _section_name(bracket, kind, pole_key):
+    """브래킷 → SECTION_POLES 오프셋 이름 (F형 여부 + I/O 로 짝을 찾음). 못 찾으면 None"""
+    from core.parts.cantilever350 import SECTION_POLES
+    is_f = str(getattr(bracket, 'role', '')) == ComponentRole.BRACKET_F
+    spec = str(getattr(bracket, 'spec', '') or getattr(bracket, 'bracket_type', ''))
+    for name, bracket_type, role in dict(SECTION_POLES[kind])[pole_key]:
+        if (role == 'f') == is_f and bracket_type == spec:
+            return name
+    return None
+
+
+def solve_pole(dataset, idxlib, catalog, track, pole):
+    """전주 하나의 [PoleCantilever] (복주면 기둥 둘). 계산할 브래킷이 없거나 기둥 전주면을 모르면 []"""
+    from core.parts.assemble import _name
+    from core.parts.cantilever350 import PairedCantilever, face_gauge, solve_for, solve_section_pole
+    if getattr(pole, 'support', 'mast') != 'mast' or pole.mast is None:
+        return []
+    section = getattr(pole, 'section', None)
+    key = SECTION_KEYS.get(section.role if section is not None else None)
+    twin = getattr(pole, 'twin', None)
+    groups = {False: [], True: []}
+    for b in pole.brackets:
+        groups[bool(getattr(b, 'on_twin', False)) and twin is not None].append(b)
+    out = []
+    for on_twin, brackets in groups.items():
+        if not brackets:
+            continue
+        mast = twin.mast if on_twin else pole.mast
+        if mast is None:
+            continue
+        g = face_gauge(abs(pole.gauge), catalog.get(_name(idxlib, mast.index)))
+        if g is None:
+            continue
+        result = PoleCantilever(track, pole, on_twin, mast.index, face_gauge=g)
+        if key is not None:
+            kind, pole_key = key
+            names = [n for n in (_section_name(b, kind, pole_key) for b in brackets) if n]
+            items = solve_section_pole(dataset, idxlib, catalog, pole.structure, mast.index, kind, pole_key,
+                                       names=names, gauge=abs(pole.gauge)) if names else []
+            result.items = items or []
+        else:
+            for b in brackets:
+                if str(getattr(b, 'role', '')) != ComponentRole.BRACKET or b.bracket_type not in ('I', 'O'):
+                    continue
+                c = solve_for(dataset, idxlib, catalog, pole.structure, mast.index, float(b.stagger),
+                              b.bracket_type, gauge=abs(pole.gauge))
+                if c is not None:
+                    result.items.append(PairedCantilever('', b.bracket_type, 'run', 0.0, c))
+        if result.items:
+            out.append(result)
+    return out
+
+
+def pole_cantilevers(runner, catalog=None):
+    """모든 트랙 전주의 [PoleCantilever] (350급이 아니면 [])"""
+    from core.parts.catalog import load_catalog
+    from core.tracks import sort_tracks
+    dataset = getattr(runner, 'dataprocessor', None)
+    if dataset is None or not applies(dataset):
+        return []
+    catalog = catalog or load_catalog()
+    idxlib = getattr(runner, 'idxlib', None)
+    out = []
+    for track in sort_tracks(runner.poledata or {}):
+        for pole in runner.poledata[track]:
+            out += solve_pole(dataset, idxlib, catalog, track, pole)
+    return out
+
+
+def describe_warnings(results):
+    """경고 메시지 목록 ('[트랙] 측점m 전주번호: …', 처리 오류 알림과 같은 꼴)"""
+    out = []
+    for r in results:
+        where = f'[{r.track}] {r.pole.pos}m {r.pole.post_number}' + (' (복주 두 번째)' if r.on_twin else '')
+        out += [f'{where}: 350급 가동브래킷 — {w}' for w in r.warnings]
+    return out
+
+
+def quantity_rows(results):
+    """물량 [(분류, 역할, 형식, 이름, 개수, 총 길이 m | None)] — 전주 길이 표시별 개수, 파이프 종류별 개수·길이"""
+    masts, pipes = {}, {}
+    for r in results:
+        if r.mast is not None:
+            mark, length, _ = r.mast
+            masts[(mark, length)] = masts.get((mark, length), 0) + 1
+        for item in r.items:
+            for name, length in item.cantilever.lengths().items():
+                n, total = pipes.get(name, (0, 0.0))
+                pipes[name] = (n + 1, total + length)
+    rows = [('전주', '전주길이', f'{mark} {length:.2f}m', 'H형강주', n, round(n * length, 3))
+            for (mark, length), n in sorted(masts.items(), key=lambda kv: kv[0][1])]
+    rows += [('브래킷', '가동브래킷파이프', '350급', PIPE_NAMES[name], n, round(total, 3))
+             for name, (n, total) in sorted(pipes.items(), key=lambda kv: list(PIPE_NAMES).index(kv[0]))]
+    return rows
+
+
+def check_cantilevers(runner):
+    """전주마다 계산해 경고를 runner.cantilever_warnings 에 (실행·재계산 때). 반환 경고 목록"""
+    runner.cantilever_warnings = describe_warnings(pole_cantilevers(runner))
+    return runner.cantilever_warnings
