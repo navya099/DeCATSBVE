@@ -507,16 +507,17 @@ class DatasetGetter:
         return {k: (v if k in self.CANTILEVER_FLAGS else float(v)) for k, v in value.items()}
 
     # 350급 파라메트릭 브래킷 (사용자 결정 2026-12: 표준 라이브러리 브래킷 대신 계산 제원으로 파이프 메시 생성,
-    # core/parts/cantilever350_mesh.py). 지름 (De-CAT350 교육 교재, 사용자 확인 2026-12): 경사·상부·하부(= 보조)파이프 Φ49,
-    # 수평·곡선당김금구용 수직파이프 Φ39, 사각파이프 □28 (정사각 단면 한 변).
+    # core/parts/cantilever350_mesh.py). 지름 (De-CAT350 교육 교재·자재사양서, 사용자 확인 2026-12): 경사·상부·하부(= 보조)
+    # 파이프 Φ49, 수평·곡선당김금구용 수직파이프 Φ38 (A04D16 Φ38-4), 사각파이프 □28 (정사각 단면 한 변).
     # round = 같은 메시로 묶는 치수 단위, sides = 원통 다각형 수
     PARAMETRIC_DEFAULTS = {'index_start': 4000, 'object_dir': 'DeCATSBVE\\브래킷', 'round': 0.01, 'sides': 8,
                            'color': [200, 200, 200],
-                           'diameter': {'slope': 0.049, 'top': 0.049, 'arm': 0.039, 'rigid': 0.049, 'strut': 0.028,
-                                        'drop': 0.039},
-                           # 파이프 조립 클램프 단순 메시 (A05D13 클레비스형 파이프 조립 클램프 Φ49-4.5, KRS PW 1417 부도 4):
-                           # 길이(상대 파이프 축 방향) 65, 슬리브 두께 6, 클레비스 귀 폭 30·두께 16, 핀 너머 R12.5
-                           'clamp': {'length': 0.065, 'wall': 0.006, 'lug_width': 0.03, 'lug_thickness': 0.016,
+                           'diameter': {'slope': 0.049, 'top': 0.049, 'arm': 0.038, 'rigid': 0.049, 'strut': 0.028,
+                                        'drop': 0.038},
+                           # 파이프 클램프 단순 메시 (KRS PW 1417 — Φ49: A05D13 부도 4, Φ38: A04D16 부도 1, 모양 같음):
+                           # 길이(상대 파이프 축 방향) 65, 슬리브 두께 4 (바깥 R ≈ 파이프 반지름 + 4, A04D16 R23.1),
+                           # 클레비스 귀 폭 30·두께 16, 핀 ~ 파이프 축 52, 핀 너머 R12.5
+                           'clamp': {'length': 0.065, 'wall': 0.004, 'lug_width': 0.03, 'lug_thickness': 0.016,
                                      'lug_margin': 0.0125}}
 
     def get_bracket_parametric(self):
