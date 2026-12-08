@@ -12,6 +12,18 @@ class AirJointProcessor:
     @staticmethod
     def process(pole, polyline_with_sta, dataprocessor: DatasetGetter, idxlib):
         """에어조인트 구간별 전주 데이터 생성"""
+        context = AirJointProcessor.context(pole, dataprocessor, idxlib)
+        # 에어조인트 구간별 처리(2호주 ,3호주, 4호주)
+        adder = AirjointBracketAdder(context, dataprocessor, idxlib)
+        adder.add_airjoint_brackets(pole, polyline_with_sta)
+        pole.twin = None
+        section = SectionType.parse(pole.section)
+        if section is not None and section.is_double_pole and section.role in DOUBLE_POLE_PAIRED_ROLES:
+            AirJointProcessor.split_double_pole(pole, dataprocessor, idxlib)
+
+    @staticmethod
+    def context(pole, dataprocessor: DatasetGetter, idxlib):
+        """전주 구조물·구간에 맞는 에어조인트 브래킷·금구·설비 인덱스 (AirjointDataContext)"""
         # 데이터 가져오기
         contact_wire_fitting, messenger_wire_fittings, steady_arm_fittings = dataprocessor.get_fittings()
         mast_idx = dataprocessor.get_mast_index(pole.structure, pole.section)
@@ -48,13 +60,7 @@ class AirJointProcessor:
             f_bracket_height=f_bracket_height,
             spreader_parts=spreader_parts,
         )
-        # 에어조인트 구간별 처리(2호주 ,3호주, 4호주)
-        adder = AirjointBracketAdder(context, dataprocessor, idxlib)
-        adder.add_airjoint_brackets(pole, polyline_with_sta)
-        pole.twin = None
-        section = SectionType.parse(pole.section)
-        if section is not None and section.is_double_pole and section.role in DOUBLE_POLE_PAIRED_ROLES:
-            AirJointProcessor.split_double_pole(pole, dataprocessor, idxlib)
+        return context
 
     @staticmethod
     def split_double_pole(pole, dataprocessor: DatasetGetter, idxlib):

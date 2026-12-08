@@ -34,6 +34,7 @@ class StationSectionProcessor:
         if mount == 'column':
             pole.mast = None
             set_column_brackets(pole, dataprocessor, idxlib)
+            set_airjoint_brackets(pole, dataprocessor, idxlib, mount)
             return
         for bracket in pole.brackets:
             kind = bracket.bracket_type if bracket.bracket_type in settings['bracket'] else pole.base_type
@@ -43,12 +44,71 @@ class StationSectionProcessor:
                 bracket.bracket_name = idxlib.get_name(index) if idxlib is not None else ''
         if mount == 'shared':
             pole.mast = None
+            set_airjoint_brackets(pole, dataprocessor, idxlib, mount)
             return
         beam_type = settings['beam'][0]['type']
         hanger = settings['hanger'][beam_type]
         pole.mast = Mast(name=idxlib.get_name(hanger) if idxlib is not None else '', index=hanger,
                          offset=(pole.gauge, hanger_y(settings, beam_type, hanger, idxlib)), rotation=rotation, base=None,
                          accessories=[], role=ComponentRole.HANGER, spec='빔하수강')
+        set_airjoint_brackets(pole, dataprocessor, idxlib, mount)
+
+
+def set_airjoint_brackets(pole, dataprocessor, idxlib, mount):
+    """빔 지지 에어조인트 (사용자 결정 2026-12 — 정거장 안 빔 구간 에어조인트, 호남고속 익산 병행 구간):
+    2·4호주는 F형(무효선 인상) + AJ형, 3호주는 AJ형 둘을 에어조인트 규칙(core/airjoint/aj_bracket_adder.py — 편위·높이
+    데이터셋 airjoint.offset)으로 만들고, 브래킷 오브젝트만 지지점에 맞춘다: 하수강(hanger·shared)은 AJ형 = 정거장
+    브래킷(station.bracket I/O), 기둥(column)은 기둥 거리에 맞는 구조물 에어조인트 브래킷, F형은 둘 다 기둥 거리에 맞는
+    구조물 F브래킷 (건넘선 인류 C·B 와 같은 규칙). 지지점에 평행틀 (하수강 station.hanger_spreader, 기둥 구조물 평행틀 —
+    3호주 airjoint 중앙 평행틀 길이, 2·4호주 1m). 1·5호주는 브래킷 그대로 — 장력장치·지선은 rebuild 가 그 빔의 기둥에
+    (core/station/station_airjoint.py). 에어조인트가 아니면 아무것도 하지 않는다"""
+    from core.airjoint.aj_bracket_adder import AirjointBracketAdder
+    from core.airjoint.airjoint_processor import AirJointProcessor
+    from core.equipment.equipment_data import EquipmentDATA
+    from enums.section_type import SectionType, section_role
+    role = section_role(pole.section) if pole.section is not None else None
+    if role not in (SectionType.AJ_2, SectionType.AJ_MIDDLE, SectionType.AJ_4):
+        return False
+    context = AirJointProcessor.context(pole, dataprocessor, idxlib)
+    adder = AirjointBracketAdder(context, dataprocessor, idxlib)
+    if role == SectionType.AJ_MIDDLE:
+        adder.add_middle_brackets(pole, ('AJ형_중간1', 'I'), ('AJ형_중간2', 'O'))
+    else:
+        adder.add_f_and_aj_brackets(pole, end=role == SectionType.AJ_4)
+    settings = dataprocessor.get_station_settings()
+    structure = column_bracket_structure(dataprocessor, pole.gauge, pole.structure)
+    on_hanger = mount in ('hanger', 'shared')
+    for bracket in pole.brackets:
+        kind = bracket.spec if bracket.spec in ('I', 'O') else pole.base_type
+        try:
+            if bracket.bracket_type == 'F':
+                index = dataprocessor.get_bracket_codes('F브래킷', structure, kind)
+            elif on_hanger:
+                index = settings['bracket'].get(kind)
+            else:
+                index = dataprocessor.get_bracket_codes('에어조인트', structure, kind)
+        except (KeyError, ValueError):
+            index = None
+        if index is not None:
+            bracket.index = index
+            bracket.bracket_name = idxlib.get_name(index) if idxlib is not None else ''
+    length = dataprocessor.get_airjoint_middle_spreader() if role == SectionType.AJ_MIDDLE else '1m'
+    if on_hanger:
+        index = settings['hanger_spreader'].get(length)
+    else:
+        try:
+            index = dataprocessor.get_spreader_idx(structure, length)
+        except (KeyError, ValueError):
+            index = None
+    if index is not None and pole.structure != '터널':
+        pole.equipments.append(EquipmentDATA(name=idxlib.get_name(index) if idxlib is not None else '', index=index,
+                                             offset=(pole.gauge, 0), rotation=180 if pole.gauge > 0 else 0,
+                                             type='평행틀', role=ComponentRole.SPREADER, spec=STATION_AJ_SPREADER,
+                                             attach='hinge_upper'))
+    return True
+
+
+STATION_AJ_SPREADER = '정거장에어조인트'
 
 
 GAUGE_TOLERANCE = 0.1   # 브래킷 설계 건식게이지가 실제 기둥 거리보다 이만큼까지 짧아도 그 브래킷 (조정 범위)
