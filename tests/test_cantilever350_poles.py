@@ -201,7 +201,7 @@ def test_parametric_bracket_files(tmp_path):
     assert len(listing) - 1 == result['objects'] == len(list((tmp_path / 'DeCATSBVE' / '브래킷').glob('*.csv')))
     result = write_mast350_files(runner, str(tmp_path))
     listing = (tmp_path / 'mast350_objects.txt').read_text(encoding='utf-8').splitlines()
-    assert listing[1] == '.freeobj(3800) DeCATSBVE\\전주\\H형강주350-208X202-D-10.60m-기초.csv'
+    assert listing[1] == '.freeobj(3800) DeCATSBVE\\전주\\H형강주350-208X202-D-10.60m-기초-FPW7.05.csv'
     assert len(listing) - 1 == result['objects'] == len(list((tmp_path / 'DeCATSBVE' / '전주').glob('*.csv')))
     runner250 = headless.build_runner(headless.load_config(
         os.path.join(ROOT, 'tests', 'regression_cases', 'synthetic_single_250', 'case.json')))
@@ -335,7 +335,7 @@ def test_parametric_masts_follow_selected_length():
         r = results[id(pole)]
         mark, length, top = r.mast
         m = pole.mast
-        assert m.index >= 3800 and m.name.endswith(f'-{mark}-{length:.2f}m' + ('-좌판' if pole.structure == '교량' else '-기초'))
+        assert m.index >= 3800 and f'-{mark}-{length:.2f}m' + ('-좌판' if pole.structure == '교량' else '-기초') + '-FPW' in m.name
         assert m.offset[1] == pytest.approx(dp.get_mast_lengths(pole.structure)['foot'])
         assert m.offset[1] + m.mesh[4] == pytest.approx(top)          # 밑동 + 길이 = 상단
         assert (m.mesh[5] is not None) == (pole.structure == '교량')            # 베이스판
@@ -396,13 +396,13 @@ def test_mast_sections_match_catalog_face():
 
 
 def test_parametric_mast_preview():
-    """미리보기: 파라메트릭 전주는 Mast.mesh 로 메시를 만든다 (교량 = 베이스판 + 플랜지 둘 + 웨브)"""
+    """미리보기: 파라메트릭 전주는 Mast.mesh 로 메시를 만든다 (교량 = 베이스판 + 플랜지 둘 + 웨브 + 보호선 크램프)"""
     from xref_module.preview.preview_sevice import PreviewService
     runner = run_350()
     pole = next(p for p in runner.poledata['main'] if p.structure == '교량')
     result = PreviewService().build(pole, 0, idxlib=runner.idxlib)
     poles = [o for o in result.objects if str(o.category).upper().endswith('POLE')]
-    assert poles and len(poles[0].mesh.meshes) == 4 and result.missing == []
+    assert poles and len(poles[0].mesh.meshes) == 5 and result.missing == []
 
 
 def test_mast_concrete_foundation():
@@ -467,3 +467,41 @@ def test_mast_spec_is_section():
     specs = {(p.structure, p.mast.spec) for p in runner.poledata['main'] if p.mast and p.structure != '터널'}
     assert specs == {('토공', 'H208X202'), ('교량', 'H250X255')}
     assert spec_label((0.3, 0.305), 'H250 홈겸용주') == 'H300X305 홈겸용주'
+
+
+def test_mast_fpw_clamp():
+    """보호선 지지크램프 (KR DR E-03270-02 일반개소(철주)): 바깥 플랜지 뒤 clearance, 레일면 + height.
+    208 단면 토공 표준 게이지에서 데이터셋 wire.offset.FPW 와 같은 점, 250 단면은 플랜지를 따라 뒤로. null 이면 크램프 없음"""
+    from types import SimpleNamespace
+
+    from core.parts.feeders import fpw_port
+    from core.parts.mast350_mesh import clamp_spec, fpw_point, geometry, mesh_lines
+    from core.wire.feeder_offset import _dataset_offset, wire_offsets
+    runner = run_350()
+    data = runner.dataprocessor
+    settings = data.get_mast_parametric()
+    assert settings['fpw_clamp'] == {'height': 5.505, 'clearance': 0.049, 'edge': 0.035}
+    checked = set()
+    for pole in runner.poledata['main']:
+        if pole.structure == '터널' or not getattr(pole.mast, 'mesh', ()):
+            assert fpw_port(pole) is None if pole.structure == '터널' else True
+            continue
+        port = fpw_port(pole)
+        assert port == fpw_point(pole.mast) and port[1] == 5.505
+        assert port[0] == pytest.approx(pole.mast.offset[0] + pole.side * (pole.mast.mesh[0] / 2 + 0.049))
+        if pole.mast.mesh[0] == 0.208 and abs(abs(pole.mast.offset[0]) - 3.267) < 1e-9:
+            assert port == pytest.approx(_dataset_offset(data.get_fpw_offset, pole.structure, pole.side))
+        checked.add((pole.structure, pole.mast.mesh[0]))
+        if pole.next_pole is not None and getattr(pole.next_pole.mast, 'mesh', ()):
+            assert wire_offsets(pole, 'FPW', data.get_fpw_offset)[0] == port
+    assert checked == {('토공', 0.208), ('교량', 0.25)}     # 교량 250: 3.5156 + 0.125 + 0.049 = 3.6896 (데이터셋 3.671)
+    mast = SimpleNamespace(mesh=geometry([0.25, 0.255, 0.014, 0.014], 10.0, None, None, (7.0, 0.049, 0.035)),
+                           offset=(3.3, -1.55), rotation=180)
+    assert fpw_point(mast) == (3.474, 5.45)                                    # 오른쪽: 3.3 + 0.125 + 0.049
+    assert ';보호선 지지크램프' in ' '.join(mesh_lines(mast.mesh, settings))
+    assert clamp_spec(None, -1.55, 10.0) is None and clamp_spec(settings['fpw_clamp'], -1.55, 5.0) is None
+    assert fpw_point(SimpleNamespace(mesh=geometry([0.208, 0.202, 0.01, 0.016], 10.6, None), offset=(0, 0))) is None
+    from dataset.dataset_getter import DatasetGetter
+    assert DatasetGetter({'mast': {'parametric': {'fpw_clamp': None}}}).get_mast_parametric()['fpw_clamp'] is None
+    with pytest.raises(ValueError, match='fpw_clamp'):
+        DatasetGetter({'mast': {'parametric': {'fpw_clamp': {'height': 5.5}}}}).get_mast_parametric()

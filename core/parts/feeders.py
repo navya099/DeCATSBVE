@@ -79,11 +79,16 @@ def describe_feeder(item):
 def fpw_port(pole, mount='A', catalog=None):
     """보호선이 걸린 밴드의 fpw 포트 레일 좌표 (x, y) (기둥 뒤 0.239):
     타입 B 독립 밴드(보호선용밴드 — 높이 = 데이터셋 보호선 높이)가 있으면 그것, 타입 A(mount 'A')면 가동브래킷용 하부
-    밴드 (밴드가 브래킷 하부 고리를 따르므로 보호선도 따라감). 없거나(터널·350급) 카탈로그에 없으면 None → 데이터셋"""
+    밴드 (밴드가 브래킷 하부 고리를 따르므로 보호선도 따라감). 350급 파라메트릭 H형강주는 바깥 플랜지의 지지크램프
+    (core/parts/mast350_mesh.fpw_point). 없거나(터널) 카탈로그에 없으면 None → 데이터셋"""
     from core.parts.catalog import load_catalog
+    from core.parts.mast350_mesh import fpw_point
     from enums.component_role import ComponentRole
-    catalog = catalog or load_catalog()
     mast = getattr(pole, 'mast', None)
+    point = fpw_point(mast) if mast is not None else None
+    if point is not None:
+        return point
+    catalog = catalog or load_catalog()
     bands = (getattr(mast, 'accessories', None) or []) if mast is not None else []
     roles = (ComponentRole.BAND_FPW, ComponentRole.BAND_BRACKET) if mount == 'A' else (ComponentRole.BAND_FPW,)
     for role in roles:

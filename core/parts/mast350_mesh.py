@@ -15,6 +15,10 @@ BVE 배치: (기존 x, 밑동) — 오른쪽 전주는 기둥을 180° 돌려 �
 mast.parametric.foundation): 정사각 width(0.75 — 그림 기초/기둥 폭 비 3.4 × H 0.208 ≈ 0.71, 예전 메시 0.75),
 상단 = 기초 상단(mast.foundation_level, 그림의 지면), 바닥 = 밑동 − below(0.2 — 그림에서 기둥 밑동보다 조금 아래).
 H형강은 기초 안까지 그대로 (묻힘). 교량은 받침 콘크리트 없이 베이스판만 (사용자 결정).
+
+보호선 지지크램프 (KR DR E-03270-02 비절연보호선 일반개소(철주) — 밴드 없이 지지크램프를 바깥 플랜지에 직접 볼트,
+플랜지 끝에서 edge 0.035, 데이터셋 mast.parametric.fpw_clamp): 레일면 + height 에 작은 블록, 보호선은 바깥 플랜지 면에서
+clearance 뒤. 그 점이 전주의 fpw 포트 (fpw_point — core/parts/feeders.fpw_port 가 보호선 시점·종점으로 씀).
 """
 from enums.component_role import ComponentRole
 
@@ -34,13 +38,14 @@ def _box(label, x0, x1, y0, y1, z0, z1, color):
     return lines
 
 
-def geometry(section, length, plate, foundation=None):
+def geometry(section, length, plate, foundation=None, clamp=None):
     """메시 제원 (H, B, t1, t2, 길이, 베이스판 (depth, width, thickness, inner) | None,
-    기초 (width, 바닥 y, 상단 y — 밑동 기준) | None) — Mast.mesh"""
+    기초 (width, 바닥 y, 상단 y — 밑동 기준) | None, 보호선 크램프 (y — 밑동 기준, clearance, edge) | None) — Mast.mesh"""
     h, b, t1, t2 = (round(float(v), 6) for v in section)
     p = None if not plate else tuple(round(float(plate[k]), 6) for k in ('depth', 'width', 'thickness', 'inner'))
     f = None if not foundation else tuple(round(float(v), 6) for v in foundation)
-    return h, b, t1, t2, round(float(length), 6), p, f
+    c = None if not clamp else tuple(round(float(v), 6) for v in clamp)
+    return h, b, t1, t2, round(float(length), 6), p, f, c
 
 
 def foundation_box(found, foot, level):
@@ -50,19 +55,45 @@ def foundation_box(found, foot, level):
     return found['width'], -found['below'], level - foot
 
 
+def clamp_spec(clamp, foot, length):
+    """데이터셋 fpw_clamp {height, clearance, edge} → (y, clearance, edge) 밑동 기준. 전주 밖(밑동 아래·상단 위)이면 None"""
+    if not clamp:
+        return None
+    y = clamp['height'] - foot
+    return (y, clamp['clearance'], clamp['edge']) if 0 < y < length else None
+
+
 def _parts(geom):
-    return (tuple(geom) + (None,))[:7]         # 구버전 제원 (기초 없음)
+    return (tuple(geom) + (None, None))[:8]    # 구버전 제원 (기초·보호선 크램프 없음)
+
+
+CLAMP = {'depth': 0.03, 'height': 0.06, 'width': 0.05}     # 크램프 블록 (대표 형상, 볼트 체결부)
+
+
+def fpw_point(mast):
+    """전주(파라메트릭 H형강주)의 보호선 fpw 포트 레일 좌표 (x, y) — 바깥 플랜지 면 뒤 clearance, 크램프 높이.
+    크램프가 없거나 파라메트릭 전주가 아니면 None"""
+    geom = getattr(mast, 'mesh', None)
+    offset = getattr(mast, 'offset', None)
+    if not geom or not isinstance(offset, (tuple, list)):
+        return None
+    h, _, _, _, _, _, _, clamp = _parts(geom)
+    if not clamp:
+        return None
+    y, clearance, _ = clamp
+    mirror = -1 if abs(float(getattr(mast, 'rotation', 0) or 0) % 360 - 180) < 1e-6 else 1
+    return round(float(offset[0]) - mirror * (h / 2 + clearance), 6), round(float(offset[1]) + y, 6)
 
 
 def mesh_name(geom, mark):
-    h, b, _, _, length, plate, found = _parts(geom)
+    h, b, _, _, length, plate, found, clamp = _parts(geom)
     return (f'H형강주350-{h * 1000:g}X{b * 1000:g}-{mark}-{length:.2f}m' + ('-좌판' if plate else '')
-            + ('-기초' if found else ''))
+            + ('-기초' if found else '') + (f'-FPW{clamp[0]:.2f}' if clamp else ''))
 
 
 def mesh_lines(geom, settings, title=None):
     """BVE CSV 오브젝트 줄 — geom = geometry(...), settings = DatasetGetter.get_mast_parametric()"""
-    h, b, t1, t2, length, plate, found = _parts(geom)
+    h, b, t1, t2, length, plate, found, clamp = _parts(geom)
     color = settings['color']
     lines = [f';{title or "350급 H형강주"} — DeCATSBVE 파라메트릭 (원점 = 전주 밑동, x = 선로 쪽 +)']
     if found:
@@ -76,6 +107,11 @@ def mesh_lines(geom, settings, title=None):
     lines += _box('플랜지(선로 쪽)', h / 2 - t2, h / 2, y0, length, -b / 2, b / 2, color)
     lines += _box('플랜지(바깥)', -h / 2, -h / 2 + t2, y0, length, -b / 2, b / 2, color)
     lines += _box('웨브', -h / 2 + t2, h / 2 - t2, y0, length, -t1 / 2, t1 / 2, color)
+    if clamp:
+        y, clearance, edge = clamp
+        z = b / 2 - edge
+        lines += _box('보호선 지지크램프', -h / 2 - clearance - CLAMP['depth'] / 2, -h / 2, y - CLAMP['height'] / 2,
+                      y + CLAMP['height'] / 2, z - CLAMP['width'] / 2, z + CLAMP['width'] / 2, color)
     return lines
 
 
@@ -123,7 +159,8 @@ def apply(results, settings, dataset, idxlib):
         foot = float(table['foot'])
         found = foundation_box(settings['foundation'].get(r.pole.structure), foot,
                                _foundation_level(dataset, r.pole.structure))
-        geom = geometry(section, length, settings['base_plate'].get(r.pole.structure), found)
+        clamp = clamp_spec(settings.get('fpw_clamp'), foot, length)
+        geom = geometry(section, length, settings['base_plate'].get(r.pole.structure), found, clamp)
         name = mesh_name(geom, mark)
         if name not in registry:
             registry[name] = settings['index_start'] + len(registry)
