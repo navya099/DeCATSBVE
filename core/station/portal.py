@@ -294,5 +294,8 @@ def compose_portal(pos, rails, settings, hanger=True, post_number='', obstacles=
         supported = [order[i][0] for i in range(bounds[j] + 1, bounds[j + 1] + 1)]
         beams.append(StationBeam(start=j, end=j + 1, type=beam_type, length=round(length, 3),
                                  x=cols[j], rails=supported))
+    from core.station import portal_beam
+    if any(portal_beam.is_portal(b.type) for b in beams):     # 350급: 포탈빔을 받는 기둥은 H형강주, 길이는 빔 윗면으로
+        problems += portal_beam.size_columns(columns, beams, settings, pos)
     return StationPortal(pos=pos, rails=dict(order), columns=columns, beams=beams,
                          post_number=post_number, problems=problems, merged=merged)

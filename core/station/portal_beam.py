@@ -148,3 +148,54 @@ def beam_mesh(beam, settings):
         problems.append(f'{beam.type}: 기둥 간 거리 {beam.length:g}m 가 형식 최소 SPAN {row["min_span"]:g}m 보다 짧아 '
                         f'첫 행(빔 {row["first_length"]:g}m)으로 만듦')
     return MeshResult(mesh_lines(beam.type, beam.length, settings), problems=problems)
+
+
+# ── 정거장 기둥 (350급 파라메트릭 H형강주) ─────────────────────
+# 사용자 결정 (2026-12): 두 형식 모두 H형강주 (호남고속 역구내 표준장주도). 단면 = types[].column (mast.parametric.sections),
+# 길이 = mast.length.<structure> 길이표에서 밑동(column.foot) + 길이 ≥ 빔 윗면 + head 인 가장 짧은 것.
+# 메시는 core/parts/mast350_mesh (원점 = 밑동) 를 밑동 높이만큼 내려(TranslateAll) 레일면 원점으로 놓는다.
+COLUMN_KIND = 'H형주'
+
+
+def column_length(top, settings):
+    """빔 윗면 top 을 받는 기둥 길이 → (길이, 길이표 안에서 찾았는지). 모자라면 길이표의 가장 긴 것"""
+    col = settings['portal_beam']['column']
+    need = top + col['head'] - col['foot']
+    for length in col['lengths']:
+        if length >= need - 1e-9:
+            return length, True
+    return col['lengths'][-1], False
+
+
+def size_columns(columns, beams, settings, pos=None):
+    """포탈빔을 받는 기둥의 단면·길이를 정한다 (양쪽 빔 중 큰 것). 문제 문장 목록을 돌려준다"""
+    problems = []
+    sections = settings['portal_beam']['column']['sections']
+    for k, column in enumerate(columns):
+        rows = [portal_type(b.type, settings) for b in beams if k in (b.start, b.end) and is_portal(b.type)]
+        rows = [r for r in rows if r is not None]
+        if not rows:
+            continue
+        section = max((r['column'] for r in rows), key=lambda name: sections[name][0] * sections[name][1])
+        top = max(heights(r['type'], settings)[1] for r in rows)
+        length, ok = column_length(top, settings)
+        if not ok:
+            problems.append(f'{pos}m: 기둥 {k + 1} — 빔 윗면 {top:g}m 를 받을 길이가 길이표에 없어 {length:g}m')
+        column.kind, column.spec, column.length = COLUMN_KIND, section.removeprefix(COLUMN_KIND + '-'), length
+    return problems
+
+
+def column_mesh(column, settings):
+    """StationColumn(kind 'H형주') → MeshResult — 단면이 데이터셋에 없으면 lines None"""
+    from core.parts import mast350_mesh
+    from core.station.mesh import MeshResult
+    col = settings['portal_beam']['column']
+    name = f'{column.kind}-{column.spec}'
+    section = col['sections'].get(name)
+    if section is None:
+        return MeshResult(None, problems=[f'기둥 단면 {name} 이 데이터셋 station.portal_beam 형식 column 에 없음'])
+    foot = col['foot']
+    found = None if column.on_platform else mast350_mesh.foundation_box(col['foundation'], foot, col['ground'])
+    geom = mast350_mesh.geometry(section, column.length, None, found)
+    lines = mast350_mesh.mesh_lines(geom, col, title=f'정거장 기둥 {name} {column.length:g}m (밑동 RL{foot:+g})')
+    return MeshResult(lines + [f'TranslateAll, 0, {foot:g}, 0,'])
