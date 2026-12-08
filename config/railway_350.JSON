@@ -91,7 +91,7 @@
       "round": 0.01,
       "sides": 8,
       "color": [200, 200, 200],
-      "diameter": {"slope": 0.055, "top": 0.034, "arm": 0.04, "rigid": 0.04, "strut": 0.04, "drop": 0.04}
+      "diameter": {"slope": 0.049, "top": 0.049, "arm": 0.039, "rigid": 0.049, "strut": 0.028, "drop": 0.039}
     },
     "index": {
       "일반개소": {

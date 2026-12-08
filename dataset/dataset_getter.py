@@ -507,12 +507,13 @@ class DatasetGetter:
         return {k: (v if k in self.CANTILEVER_FLAGS else float(v)) for k, v in value.items()}
 
     # 350급 파라메트릭 브래킷 (사용자 결정 2026-12: 표준 라이브러리 브래킷 대신 계산 제원으로 파이프 메시 생성,
-    # core/parts/cantilever350_mesh.py). 지름은 대표 메시(토공-I/O_곡선용) 측정 근사 — 사양 확인 필요.
-    # 사각파이프는 정사각 단면 한 변. round = 같은 메시로 묶는 치수 단위, sides = 원통 다각형 수
+    # core/parts/cantilever350_mesh.py). 지름 (De-CAT350 교육 교재, 사용자 확인 2026-12): 경사·상부·하부(= 보조)파이프 Φ49,
+    # 수평·곡선당김금구용 수직파이프 Φ39, 사각파이프 □28 (정사각 단면 한 변).
+    # round = 같은 메시로 묶는 치수 단위, sides = 원통 다각형 수
     PARAMETRIC_DEFAULTS = {'index_start': 4000, 'object_dir': 'DeCATSBVE\\브래킷', 'round': 0.01, 'sides': 8,
                            'color': [200, 200, 200],
-                           'diameter': {'slope': 0.055, 'top': 0.034, 'arm': 0.04, 'rigid': 0.04, 'strut': 0.04,
-                                        'drop': 0.04}}
+                           'diameter': {'slope': 0.049, 'top': 0.049, 'arm': 0.039, 'rigid': 0.049, 'strut': 0.028,
+                                        'drop': 0.039}}
 
     def get_bracket_parametric(self):
         """350급 파라메트릭 브래킷 설정 (데이터셋 bracket.parametric, 없는 키는 기본값). 형식이 틀리면 ValueError"""
