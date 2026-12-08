@@ -304,7 +304,39 @@ def compose_portal(pos, rails, settings, hanger=True, post_number='', obstacles=
         beams.append(StationBeam(start=j, end=j + 1, type=beam_type, length=round(length, 3),
                                  x=cols[j], rails=supported))
     from core.station import portal_beam
+    lone = {}
     if any(portal_beam.is_portal(b.type) for b in beams):     # 350급: 포탈빔을 받는 기둥은 H형강주, 길이는 빔 윗면으로
         problems += portal_beam.size_columns(columns, beams, settings, pos)
+        columns, beams, lone = drop_short_beams(columns, beams, dict(order), settings)
     return StationPortal(pos=pos, rails=dict(order), columns=columns, beams=beams,
-                         post_number=post_number, problems=problems, merged=merged)
+                         post_number=post_number, problems=problems, merged=merged, lone=lone)
+
+
+def drop_short_beams(columns, beams, rails, settings):
+    """포탈빔 형식 최소 SPAN(min_span) 보다 짧고 한 선로만 지지하는 빔은 빼고 그 선로는 가까운 기둥에 바로 단다
+    (사용자 결정 2026-12, 호남고속 공주 44035m: 본선 묶음 바깥 선로는 빔 없이 전주). 다른 빔이 남을 때만 —
+    단선 단면은 그대로. 빔도 선로도 없게 된 기둥은 뺀다 (기둥 크기는 뺀 빔 기준 그대로).
+    반환 (기둥, 빔, {레일: 기둥 번호})"""
+    from core.station import portal_beam
+
+    def short(b):
+        row = portal_beam.portal_type(b.type, settings) if portal_beam.is_portal(b.type) else None
+        return row is not None and len(b.rails) == 1 and b.length < float(row.get('min_span', 0)) - 1e-9
+    drop = [b for b in beams if short(b)]
+    if not drop or len(drop) == len(beams):
+        return columns, beams, {}
+    keep = [b for b in beams if not short(b)]
+    lone = {}
+    for b in drop:
+        x = rails[b.rails[0]]
+        lone[b.rails[0]] = min((b.start, b.end), key=lambda k: abs(columns[k].x - x))
+    used = {k for b in keep for k in (b.start, b.end)} | set(lone.values())
+    index = {}
+    out = []
+    for k, column in enumerate(columns):
+        if k in used:
+            index[k] = len(out)
+            out.append(column)
+    for b in keep:
+        b.start, b.end = index[b.start], index[b.end]
+    return out, keep, {rail: index[k] for rail, k in lone.items()}

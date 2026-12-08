@@ -159,3 +159,20 @@ def test_columns_avoid_other_tracks():
     throat = compose_portal(0, {0: 0.0, 4: -2.07, 1: 4.3}, SETTINGS, obstacles=[7.25])
     xs = sorted(c.x for c in throat.columns)
     assert xs[0] == pytest.approx(-2.07 - SETTINGS['gauge']) and xs[-1] == pytest.approx(7.25 + SETTINGS['gauge'])
+
+
+def test_short_portal_beam_with_one_track_dropped():
+    """포탈빔 최소 SPAN 보다 짧고 한 선로만 지지하는 빔은 빼고 그 선로는 가까운 기둥에 바로 (호남고속 공주 44035m —
+    중간 기둥 7m: 레일 3·5 사이 9.7m 에 기둥, 레일 5 쪽 빔 8.35m). 단선 단면(빔 하나)은 그대로"""
+    from core.station.bracket_rules import assign_mounts
+    portal = DatasetGetter({'station': {'beam_family': 'portal', 'middle_pole_min_spacing': 7.0}}).get_station_settings()
+    p = compose_portal(44035.0, {2: -6.39, 0: 0.0, 1: 4.8, 3: 11.29, 5: 20.99}, portal)
+    assert [round(c.x, 2) for c in p.columns] == [-9.89, 16.14, 24.49]
+    assert [(b.type, b.rails, b.start, b.end) for b in p.beams] == [('포탈빔-A10D03', [2, 0, 1, 3], 0, 1)]
+    assert p.lone == {5: 2}                                        # 바깥 기둥이 3.5m 로 더 가까움
+    mounts, _ = assign_mounts(p, 'outer', 'hanger', 2.1, (), portal['gauge'])
+    assert mounts[5].kind == 'column' and mounts[5].x == pytest.approx(24.49, abs=0.01)
+    single = compose_portal(0.0, {0: 0.0}, portal)                 # 빔 7m 하나 — 단선은 그대로
+    assert len(single.beams) == 1 and single.lone == {}
+    truss = compose_portal(0.0, {0: 0.0, 1: 4.4, 3: 12.0}, SETTINGS)  # 포탈빔 아니면 그대로
+    assert truss.lone == {} and len(truss.beams) == 2
