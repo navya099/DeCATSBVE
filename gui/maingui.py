@@ -814,14 +814,16 @@ class AutoPoleApp(tk.Tk):
                     if station['meshes']:
                         self.runner.log(f"정거장 오브젝트 {station['meshes']}개 → {station['mesh_dir']}")
                 # 350급 파라메트릭 브래킷 (계산 제원 메시) 목록·메시 — 정거장과 같은 규칙으로 Object 폴더
-                from bve.bracket350_files import write_bracket350_files
-                bracket_dir = None
-                if PathResolver.object_root() and os.path.isdir(PathResolver.object_root()):
-                    bracket_dir = PathResolver.object_path(
-                        self.runner.dataprocessor.get_bracket_parametric()['object_dir'])
-                brackets = write_bracket350_files(self.runner, main_path, '가동브래킷오브젝트.txt', bracket_dir)
-                if brackets:
-                    self.runner.log(f"350급 가동브래킷 오브젝트 {brackets['objects']}개 → {brackets['mesh_dir']}")
+                from bve.bracket350_files import write_bracket350_files, write_mast350_files
+                has_object_root = PathResolver.object_root() and os.path.isdir(PathResolver.object_root())
+                dp = self.runner.dataprocessor
+                for write, settings, list_name, what in (
+                        (write_bracket350_files, dp.get_bracket_parametric, '가동브래킷오브젝트.txt', '가동브래킷'),
+                        (write_mast350_files, dp.get_mast_parametric, '전주오브젝트.txt', 'H형강주')):
+                    mesh_dir = PathResolver.object_path(settings()['object_dir']) if has_object_root else None
+                    written = write(self.runner, main_path, list_name, mesh_dir)
+                    if written:
+                        self.runner.log(f"350급 {what} 오브젝트 {written['objects']}개 → {written['mesh_dir']}")
                 self.runner.log("txt 저장 성공!")
                 if self.is_create_dxf.get():
                     self.save_drawings(main_path)

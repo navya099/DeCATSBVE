@@ -4,6 +4,13 @@
     "prefix": "고속철도용"
   },
   "mast": {
+    "parametric": {
+      "index_start": 3800,
+      "object_dir": "DeCATSBVE\\전주",
+      "color": [170, 170, 170],
+      "sections": {"H형주-208X202": [0.208, 0.202, 0.010, 0.016], "H형주-250X255": [0.25, 0.255, 0.014, 0.014]},
+      "base_plate": {"교량": {"depth": 0.67, "width": 0.62, "thickness": 0.03, "inner": 0.135}}
+    },
     "index": {
       "일반개소": {
         "토공": 619,

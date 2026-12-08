@@ -1,0 +1,104 @@
+"""350급 파라메트릭 H형강주 메시 (코어, GUI 없이 동작)
+
+사용자 결정 (2026-12): 350급 전주는 길이별 인덱스를 만들지 않고, 가동브래킷 계산이 고른 전주 길이
+(core/parts/cantilever350.select_mast — KRS PW 1802 부도 1 토공 T~O, 부도 5 좌판식 ET~EN)로 H형강 메시를 만든다.
+베이스판 포함(좌판식 = 교량, 부도 9 620×670×30), 앵커·리브는 빼고, 터널(하수강)은 제외.
+
+단면 (데이터셋 mast.parametric.sections — 카탈로그 기둥 이름별 [H, B, t1, t2], KRS PW 1802 부도 1·9):
+깊이 H 가 선로 쪽 ~ 바깥 (플랜지가 선로를 향함 — 카탈로그 face = H/2), 폭 B 가 선로 방향.
+좌표 (메시): 원점 = 전주 밑동 (RL 기준 mast.length.<구조물>.foot), x = 선로 쪽 + (기존 메시·카탈로그와 같은 방향),
+y = 위, z = 선로 방향. 베이스판은 밑동 ~ 두께, H형강은 그 위 ~ 전주 상단 (상단 = 밑동 + 길이, select_mast 와 같음).
+베이스판은 선로 쪽 면에서 inner(0.135), 바깥 면에서 depth − H − inner(0.285) 나간다 (부도 9 평면도).
+BVE 배치: (기존 x, 밑동) — 오른쪽 전주는 기둥을 180° 돌려 놓으므로 메시는 그대로.
+"""
+from enums.component_role import ComponentRole
+
+
+def _num(v):
+    return f'{round(v, 6):g}'
+
+
+def _box(label, x0, x1, y0, y1, z0, z1, color):
+    lines = [f'CreateMeshBuilder, ;{label}']
+    for y in (y0, y1):
+        for x, z in ((x0, z0), (x1, z0), (x1, z1), (x0, z1)):
+            lines.append(f'AddVertex, {_num(x)}, {_num(y)}, {_num(z)},')
+    for face in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+        lines.append('AddFace2, ' + ', '.join(map(str, face)) + ',')
+    lines.append(f'SetColor, {color[0]}, {color[1]}, {color[2]}, 255,')
+    return lines
+
+
+def geometry(section, length, plate):
+    """메시 제원 (H, B, t1, t2, 길이, 베이스판 (depth, width, thickness, inner) | None) — Mast.mesh"""
+    h, b, t1, t2 = (round(float(v), 6) for v in section)
+    p = None if not plate else tuple(round(float(plate[k]), 6) for k in ('depth', 'width', 'thickness', 'inner'))
+    return h, b, t1, t2, round(float(length), 6), p
+
+
+def mesh_name(geom, mark):
+    h, b, _, _, length, plate = geom
+    return f'H형강주350-{h * 1000:g}X{b * 1000:g}-{mark}-{length:.2f}m' + ('-좌판' if plate else '')
+
+
+def mesh_lines(geom, settings, title=None):
+    """BVE CSV 오브젝트 줄 — geom = geometry(...), settings = DatasetGetter.get_mast_parametric()"""
+    h, b, t1, t2, length, plate = geom
+    color = settings['color']
+    lines = [f';{title or "350급 H형강주"} — DeCATSBVE 파라메트릭 (원점 = 전주 밑동, x = 선로 쪽 +)']
+    y0 = 0.0
+    if plate:
+        depth, width, thickness, inner = plate
+        lines += _box('베이스판', -(depth - h / 2 - inner), h / 2 + inner, 0.0, thickness, -width / 2, width / 2, color)
+        y0 = thickness
+    lines += _box('플랜지(선로 쪽)', h / 2 - t2, h / 2, y0, length, -b / 2, b / 2, color)
+    lines += _box('플랜지(바깥)', -h / 2, -h / 2 + t2, y0, length, -b / 2, b / 2, color)
+    lines += _box('웨브', -h / 2 + t2, h / 2 - t2, y0, length, -t1 / 2, t1 / 2, color)
+    return lines
+
+
+def _library_name(idxlib, index):
+    from core.parts.assemble import _name
+    return _name(idxlib, index)
+
+
+def apply(results, settings, dataset, idxlib):
+    """계산 결과(PoleCantilever)의 기둥을 파라메트릭 메시로 바꾼다: Mast.index·name·mesh, offset y = 밑동.
+    Mast.library_index 에 원래 라이브러리 인덱스(카탈로그 기둥 이름 → 전주면·단면)를 남긴다.
+    반환 ({이름: 인덱스}, 경고 목록)"""
+    registry, warnings = {}, []
+    for r in results:
+        if r.mast is None:
+            continue
+        mast = r.pole.twin.mast if r.on_twin else r.pole.mast
+        if mast is None or str(getattr(mast, 'role', '')) == ComponentRole.HANGER:
+            continue
+        library = getattr(mast, 'library_index', None)
+        library = mast.index if library is None else library
+        section = settings['sections'].get(_library_name(idxlib, library) or '')
+        table = dataset.get_mast_lengths(r.pole.structure)
+        if section is None or not table:
+            warnings.append(f'[{r.track}] {r.pole.pos}m {r.pole.post_number}: 350급 전주 — 기둥 {library} '
+                            f'({_library_name(idxlib, library)}) 단면이 데이터셋 mast.parametric.sections 에 없어 '
+                            f'라이브러리 오브젝트 그대로')
+            continue
+        mark, length, _ = r.mast
+        geom = geometry(section, length, settings['base_plate'].get(r.pole.structure))
+        name = mesh_name(geom, mark)
+        if name not in registry:
+            registry[name] = settings['index_start'] + len(registry)
+        mast.library_index, mast.index, mast.name, mast.mesh = library, registry[name], name, geom
+        mast.offset = (mast.offset[0], round(float(table['foot']), 6))
+    return registry, warnings
+
+
+def collect(runner):
+    """모든 트랙 기둥의 파라메트릭 전주 {인덱스: (이름, geom)} (인덱스 순)"""
+    out = {}
+    for poles in (getattr(runner, 'poledata', None) or {}).values():
+        for pole in poles:
+            for mast in (pole.mast, getattr(getattr(pole, 'twin', None), 'mast', None)):
+                geom = getattr(mast, 'mesh', None)
+                if geom:
+                    out.setdefault(mast.index, (mast.name, geom))
+    return dict(sorted(out.items()))

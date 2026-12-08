@@ -79,8 +79,9 @@ def _section_name(bracket, kind, pole_key):
 def _support_index(mast, brackets):
     """브래킷을 받는 기둥 인덱스: 기둥(MastDATA), 없으면 브래킷 금구 하수강(역할 HANGER — 터널 에어조인트·에어섹션
     평행 개소는 기둥 대신 하수강을 브래킷 금구로 단다, section_bracket_builder._tunnel_hanger). 없으면 None"""
-    if mast is not None:
-        return mast.index
+    if mast is not None:        # 파라메트릭 전주는 원래 라이브러리 인덱스 (카탈로그 기둥 이름 → 전주면)
+        library = getattr(mast, 'library_index', None)
+        return mast.index if library is None else library
     for b in brackets:
         for fit in getattr(b, 'fittings', None) or []:
             if str(getattr(fit, 'role', '')) == ComponentRole.HANGER and getattr(fit, 'index', None) is not None:
@@ -234,8 +235,10 @@ BRACKET_ROLES = {ComponentRole.BRACKET, ComponentRole.BRACKET_F, ComponentRole.B
 
 
 def assemble_cantilevers(runner):
-    """실행·재계산 때: 전주마다 계산해 브래킷을 파라메트릭 메시로 바꾸고(cantilever350_mesh.apply), 상·하부 평행틀을
-    고리에 놓고(place_frames), 경고를 runner.cantilever_warnings 에. 반환 경고 목록"""
+    """실행·재계산 때: 전주마다 계산해 브래킷을 파라메트릭 메시로 바꾸고(cantilever350_mesh.apply), 기둥을 고른 길이의
+    H형강 메시로 바꾸고(mast350_mesh.apply), 상·하부 평행틀을 고리에 놓고(place_frames), 경고를
+    runner.cantilever_warnings 에. 반환 경고 목록"""
+    from core.parts import mast350_mesh
     from core.parts.cantilever350_mesh import apply
     dataset = getattr(runner, 'dataprocessor', None)
     if dataset is None or not applies(dataset):
@@ -243,8 +246,9 @@ def assemble_cantilevers(runner):
         return runner.cantilever_warnings
     results = pole_cantilevers(runner)
     apply(results, dataset.get_bracket_parametric())
+    _, mast_warnings = mast350_mesh.apply(results, dataset.get_mast_parametric(), dataset, getattr(runner, 'idxlib', None))
     place_frames(results, getattr(runner, 'idxlib', None))
-    runner.cantilever_warnings = describe_warnings(results) + unsolved(runner, results)
+    runner.cantilever_warnings = describe_warnings(results) + unsolved(runner, results) + mast_warnings
     return runner.cantilever_warnings
 
 
