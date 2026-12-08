@@ -354,6 +354,9 @@ def pipe_beam_pole_length(row, length):
 
 def beam_bottom(beam_type, length, settings):
     """빔 아랫면 높이 (레일면 기준 m) — 빔에 매다는 애자 높이"""
+    from core.station.portal_beam import heights, is_portal
+    if is_portal(beam_type):
+        return heights(beam_type, settings)[0]
     if beam_type == '트러스라멘빔':
         return RAHMEN['bottom']
     if beam_type == '강관빔':
@@ -363,6 +366,9 @@ def beam_bottom(beam_type, length, settings):
 
 def beam_top(beam_type, length, settings):
     """빔 윗면 높이 (레일면 기준 m) — 빔 위에 얹는 전주대용물(급전선) 높이 보정에 쓴다"""
+    from core.station.portal_beam import heights, is_portal
+    if is_portal(beam_type):
+        return heights(beam_type, settings)[1]
     if beam_type == '트러스라멘빔':
         return RAHMEN['bottom'] + RAHMEN['height']
     if beam_type == '강관빔':
@@ -431,6 +437,11 @@ def pipe_beam(length, settings):
 
 
 def beam_mesh(beam, settings=None):
+    from core.station.portal_beam import beam_mesh as portal_mesh, is_portal
+    if is_portal(beam.type):
+        if settings is None:
+            return MeshResult(None, problems=['포탈빔: 데이터셋 설정이 필요합니다'])
+        return portal_mesh(beam, settings)
     if beam.type == '트러스빔':
         return truss_beam(beam.length)
     if beam.type == '트러스라멘빔':

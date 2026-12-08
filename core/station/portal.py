@@ -141,7 +141,11 @@ def range_rails(runner, positions, max_gap, exclude=None):
 
 
 def beam_table(settings):
-    """빔 계열에 맞는 길이 상한 표: truss = station.beam, pipe = 강관빔 하나 (상한 = pipe_beam 의 가장 긴 것)"""
+    """빔 계열에 맞는 길이 상한 표: truss = station.beam, pipe = 강관빔 하나 (상한 = pipe_beam 의 가장 긴 것),
+    portal = 350급 문형 조립 빔 형식별 SPAN 상한 (core/station/portal_beam.py)"""
+    if settings.get('beam_family') == 'portal':
+        from core.station.portal_beam import beam_table as portal_table
+        return portal_table(settings)
     if settings.get('beam_family') == 'pipe':
         return [{'type': '강관빔', 'max_length': settings['pipe_beam'][-1]['max_length']}]
     return settings['beam']
