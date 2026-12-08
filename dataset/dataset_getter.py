@@ -548,7 +548,11 @@ class DatasetGetter:
                                 # 묻힘식 콘크리트 기초 (조립도 A10A04 토공개소 — 치수 없는 그림이라 비례로): 정사각 width,
                                 # 상단 = 기초 상단(mast.foundation_level), 바닥 = 밑동 − below, 색 concrete
                                 'foundation': {'토공': {'width': 0.75, 'below': 0.2}},
-                                'concrete': [190, 190, 185]}
+                                'concrete': [190, 190, 185],
+                                # 보호선 지지크램프 (KR DR E-03270-02 일반개소(철주) — 밴드 없이 바깥 플랜지에 직접 볼트,
+                                # 플랜지 끝에서 edge): 보호선 높이(레일면 기준), 바깥 플랜지 면 ~ 보호선 clearance.
+                                # 기본값은 208 단면에서 데이터셋 wire.offset.FPW (축 + 0.153, 5.505) 와 같은 점. null 이면 크램프 없음
+                                'fpw_clamp': {'height': 5.505, 'clearance': 0.049, 'edge': 0.035}}
 
     def get_mast_parametric(self):
         """350급 파라메트릭 전주 설정 (데이터셋 mast.parametric, 없는 키는 기본값). 형식이 틀리면 ValueError"""
@@ -606,9 +610,14 @@ class DatasetGetter:
             if not isinstance(found, dict) or set(found) != {'width', 'below'}:
                 raise ValueError(f'{where}.foundation.{structure} 는 {{width, below}} 여야 합니다')
             foundations[structure] = {k: positive(v, f'foundation.{structure}.{k}') for k, v in found.items()}
+        clamp = value['fpw_clamp']
+        if clamp is not None:
+            if not isinstance(clamp, dict) or set(clamp) != {'height', 'clearance', 'edge'}:
+                raise ValueError(f'{where}.fpw_clamp 는 {{height, clearance, edge}} 또는 null 이어야 합니다')
+            clamp = {k: positive(v, f'fpw_clamp.{k}') for k, v in clamp.items()}
         return {'index_start': start, 'object_dir': value['object_dir'], 'color': list(value['color']),
                 'concrete': list(value['concrete']), 'sections': sections, 'size': sizes, 'base_plate': plates,
-                'foundation': foundations}
+                'foundation': foundations, 'fpw_clamp': clamp}
 
     def get_bracket_parametric(self):
         """350급 파라메트릭 브래킷 설정 (데이터셋 bracket.parametric, 없는 키는 기본값). 형식이 틀리면 ValueError"""
