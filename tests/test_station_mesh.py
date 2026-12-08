@@ -172,3 +172,47 @@ def test_old_dataset_hanger_for_pipe_beam():
     assert s['hanger']['강관빔'] == 1318
     with pytest.raises(ValueError):
         DatasetGetter({'station': {'beam_family': 'steel'}}).get_station_settings()
+
+
+def test_portal_beam_family():
+    """350급 문형 조립 빔 (KRS PW 1803): SPAN 으로 형식(A10D04 ≤ 19.8 < A10D03 ≤ 30.3)·빔 길이(0.75 단위 표)·표시,
+    윗면 수평·아랫면 헌치(끝 300/440 → 가운데 550/650), 빔은 기둥 밖으로 (L − SPAN)/2 나감"""
+    from core.station.portal import beam_table
+    from core.station.portal_beam import bottom_profile, portal_row, portal_type
+    portal = DatasetGetter({'station': {'beam_family': 'portal'}}).get_station_settings()
+    assert beam_table(portal) == [{'type': '포탈빔-A10D04', 'max_length': 19.8},
+                                  {'type': '포탈빔-A10D03', 'max_length': 30.3}]
+    small, large = (portal_type(t, portal) for t in ('포탈빔-A10D04', '포탈빔-A10D03'))
+    assert portal_row(11.0, small) == (12.5, 114) and portal_row(11.8, small) == (13.25, 101)   # 부도 6 표
+    assert portal_row(19.8, small) == (20.75, 111) and portal_row(19.05, small) == (20.0, 110)
+    assert portal_row(20.4, large) == (21.5, 101) and portal_row(30.3, large) == (31.25, 114)   # 부도 1 표
+    assert bottom_profile(large, 21.5) == [(0.0, 0.44), (1.065, 0.44), (3.19, 0.65), (18.31, 0.65),
+                                           (20.435, 0.44), (21.5, 0.44)]
+    # 호남고속 역구내 표준장주도: 4선 (부본선 4.3 본선 4.8 본선 4.3 부본선), 기둥 건식게이지 3.5 → SPAN 20.4 한 빔
+    p = compose_portal(0.0, {3: -6.7, 1: -2.4, 2: 2.4, 4: 6.7}, portal)
+    assert [(b.type, b.length) for b in p.beams] == [('포탈빔-A10D03', 20.4)]
+    two = compose_portal(0.0, {1: -2.4, 2: 2.4}, portal)                    # 본선 둘 → 11.8 소형
+    assert [(b.type, b.length) for b in two.beams] == [('포탈빔-A10D04', 11.8)]
+    assert mesh.beam_bottom('포탈빔-A10D03', 20.4, portal) == 7.52
+    assert mesh.beam_top('포탈빔-A10D03', 20.4, portal) == pytest.approx(8.17)
+    assert mesh.beam_top('포탈빔-A10D04', 11.8, portal) == pytest.approx(8.07)
+    result = mesh.beam_mesh(p.beams[0], portal)
+    x0, x1, y0, y1, n = bounds(result.lines)
+    assert result.problems == [] and n == 1
+    assert (x0, x1) == (pytest.approx(-0.55), pytest.approx(20.95))         # (21.5 − 20.4) / 2 내민 길이
+    assert (y0, y1) == (pytest.approx(7.52), pytest.approx(8.17))
+    assert 'MARK 101' in result.lines[0]
+    short = mesh.beam_mesh(StationBeam(start=0, end=1, type='포탈빔-A10D04', length=9.0, x=0.0), portal)
+    assert short.lines and '최소 SPAN' in short.problems[0]
+    # 하수강·전주대용물: 정해지기 전까지 트러스빔 것 (350급 정거장 4·5단계)
+    assert portal['hanger']['포탈빔-A10D03'] == portal['hanger']['트러스빔']
+    assert portal['feeder']['frame']['포탈빔-A10D04'] == portal['feeder']['frame']['트러스빔']
+    with pytest.raises(ValueError, match='marks'):
+        DatasetGetter({'station': {'portal_beam': {'types': [dict(small, marks=[1, 2])]}}}).get_station_settings()
+
+
+def test_railway_350_uses_portal_beam():
+    import json
+    with open(os.path.join(ROOT, 'config', 'railway_350.JSON'), encoding='utf-8') as f:
+        s = DatasetGetter(json.load(f)).get_station_settings()
+    assert s['beam_family'] == 'portal' and s['portal_beam'] == SETTINGS['portal_beam']

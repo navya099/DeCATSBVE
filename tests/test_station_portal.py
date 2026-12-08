@@ -29,7 +29,8 @@ def test_default_settings():
 
 def test_standard_datasets_have_station():
     from dataset.dataset_manager import load_dataset
-    hanger = {'트러스빔': 1318, '트러스라멘빔': 748, '강관빔': 1318}
+    hanger = {'트러스빔': 1318, '트러스라멘빔': 748, '강관빔': 1318,
+              '포탈빔-A10D04': 1318, '포탈빔-A10D03': 1318}   # 포탈빔 하수강은 350급 4단계 전까지 트러스빔 것
     expected = {150: ({'I': 1250, 'O': 1251}, hanger), 250: ({'I': 645, 'O': 646}, hanger),
                 350: ({'I': 645, 'O': 646}, hanger)}
     for speed in (150, 250, 350):
@@ -49,7 +50,7 @@ def test_overrides_and_validation():
         DatasetGetter({'station': {'gauge': 0}}).get_station_settings()
     # 하수강 인덱스 하나(구버전 형식)면 모든 빔 형식에 같은 하수강, 빔 형식이 빠지면 오류
     assert DatasetGetter({'station': {'hanger': 652}}).get_station_settings()['hanger'] == \
-        {'트러스빔': 652, '트러스라멘빔': 652, '강관빔': 652}
+        {'트러스빔': 652, '트러스라멘빔': 652, '강관빔': 652, '포탈빔-A10D04': 652, '포탈빔-A10D03': 652}
     with pytest.raises(ValueError):
         DatasetGetter({'station': {'hanger': {'트러스빔': 1318}}}).get_station_settings()
     with pytest.raises(ValueError):

@@ -245,8 +245,28 @@ class DatasetGetter:
         'hanger_spreader': {'1m': 537, '1.6m': 538},
         # 승강장 (form_info — 홈겸용주 판정): edge 선로 중심 → 승강장 끝 (m), side_width 상대식(L/R) 승강장 폭 (m)
         'platform': {'edge': 1.7, 'side_width': 6.0},
-        # 빔 계열: 'truss'(트러스빔·트러스라멘빔, 위 beam 표) / 'pipe'(강관빔, 아래 pipe_beam 표)
+        # 빔 계열: 'truss'(트러스빔·트러스라멘빔, 위 beam 표) / 'pipe'(강관빔, 아래 pipe_beam 표) /
+        # 'portal'(350급 고속철도 문형 조립 빔, 아래 portal_beam 표 — core/station/portal_beam.py)
         'beam_family': 'truss',
+        # 문형 조립 빔 (KRS PW 1803 Portal Beam/HSL): 기둥 간 거리(SPAN) 범위별 형식. 빔 길이 L = first_length +
+        # step × k (k = SPAN 이 first_span 을 넘는 step 수, 부도 1·6 표), 표시 marks[k].
+        # 단면: 네 모서리 ㄱ형강 angle [다리, 두께], 현재 사이 폭 width, 높이 끝 depth_end → 가운데 depth_mid
+        # (끝 end 구간 그대로, taper 구간에서 깊어짐 — 아랫면만 내려가고 윗면은 수평), 수직재·횡재 간격 panel.
+        # bottom: 빔 가운데 아랫면 높이 (레일면 기준, 호남고속 역구내 표준장주도: 조가선 6.5 + 1.02)
+        'portal_beam': {
+            'bottom': 7.52,
+            'color': [170, 170, 170],
+            'types': [
+                {'type': '포탈빔-A10D04', 'min_span': 10.8, 'max_span': 19.8, 'first_span': 11.55,
+                 'first_length': 12.5, 'step': 0.75, 'marks': [114] + list(range(101, 112)),
+                 'angle': [0.1, 0.01], 'width': 0.305, 'depth_end': 0.3, 'depth_mid': 0.55, 'end': 1.05,
+                 'taper': 2.15, 'panel': 0.75, 'column': 'H형강주 305'},
+                {'type': '포탈빔-A10D03', 'min_span': 19.8, 'max_span': 30.3, 'first_span': 20.55,
+                 'first_length': 21.5, 'step': 0.75, 'marks': list(range(101, 115)),
+                 'angle': [0.13, 0.012], 'width': 0.505, 'depth_end': 0.44, 'depth_mid': 0.65, 'end': 1.065,
+                 'taper': 2.125, 'panel': 0.75, 'column': 'ㄷ조립철주 500'},
+            ],
+        },
         # 강관빔 (원도 KR DR E-03090-06 빔 종별): 길이 상한 → 강관 지름, 단수(1단/2단), 2단 강관 중심 간격(=클램프 높이)
         'pipe_beam': [
             {'max_length': 14.0, 'diameter': 0.2674, 'tiers': 1},
@@ -310,6 +330,47 @@ class DatasetGetter:
     }
     station_overrides = None   # {'gauge': .., 'mast': {...}, 'middle_pole_min_spacing': ..} 실행 설정 입력
 
+    def _portal_beam(self, data):
+        """station.portal_beam (없는 키는 기본값). 형식이 틀리면 ValueError"""
+        base = self.STATION_DEFAULTS['portal_beam']
+        data = data or {}
+        where = 'station.portal_beam'
+
+        def positive(v, what):
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0:
+                raise ValueError(f'{where}.{what} 는 0 보다 큰 숫자여야 합니다 ({v!r})')
+            return float(v)
+        color = data.get('color', base['color'])
+        if not isinstance(color, list) or len(color) != 3 or any(
+                isinstance(c, bool) or not isinstance(c, int) or not 0 <= c <= 255 for c in color):
+            raise ValueError(f'{where}.color 는 [R, G, B] (0~255) 여야 합니다 ({color!r})')
+        types, previous = [], 0.0
+        for row in data.get('types') or base['types']:
+            name = row.get('type') if isinstance(row, dict) else None
+            if not name:
+                raise ValueError(f'{where}.types 항목에 type 이 없습니다 ({row!r})')
+            out = {'type': str(name), 'column': str(row.get('column', ''))}
+            for key in ('min_span', 'max_span', 'first_span', 'first_length', 'step', 'width', 'depth_end',
+                        'depth_mid', 'end', 'taper', 'panel'):
+                out[key] = positive(row.get(key), f'{name}.{key}')
+            angle = row.get('angle')
+            if not isinstance(angle, list) or len(angle) != 2:
+                raise ValueError(f'{where}.{name}.angle 는 [다리, 두께] 여야 합니다 ({angle!r})')
+            out['angle'] = [positive(v, f'{name}.angle') for v in angle]
+            marks = row.get('marks')
+            count = round((out['max_span'] - out['first_span']) / out['step']) + 1
+            if not isinstance(marks, list) or len(marks) != count:
+                raise ValueError(f'{where}.{name}.marks 는 SPAN 범위 수({count})만큼의 표시 목록이어야 합니다')
+            out['marks'] = list(marks)
+            if not out['min_span'] < out['first_span'] <= out['max_span'] or out['min_span'] < previous - 1e-9:
+                raise ValueError(f'{where}.{name}: min_span < first_span ≤ max_span, 형식은 SPAN 이 커지는 순서여야 합니다')
+            if out['depth_mid'] < out['depth_end'] or out['angle'][1] >= out['angle'][0]:
+                raise ValueError(f'{where}.{name}: 가운데 높이 ≥ 끝 높이, ㄱ형강 두께 < 다리여야 합니다')
+            types.append(out)
+            previous = out['max_span']
+        return {'bottom': positive(data.get('bottom', base['bottom']), 'bottom'), 'color': list(color),
+                'types': types}
+
     def get_station_settings(self):
         """정거장구간 설정 (데이터셋 station + 기본값 + 실행 설정 입력). 형식이 틀리면 ValueError"""
         base = self.STATION_DEFAULTS
@@ -331,6 +392,7 @@ class DatasetGetter:
             'custom_index_start': int(data.get('custom_index_start', base['custom_index_start'])),
             'custom_object_dir': str(data.get('custom_object_dir', base['custom_object_dir'])),
             'beam_family': str(over.get('beam_family', data.get('beam_family', base['beam_family']))),
+            'portal_beam': self._portal_beam(data.get('portal_beam')),
             'pipe_beam': [dict(r) for r in (data.get('pipe_beam') or base['pipe_beam'])],
             'pipe_diameter': {k: float(v) for k, v in
                               {**base['pipe_diameter'], **(data.get('pipe_diameter') or {})}.items()},
@@ -363,6 +425,9 @@ class DatasetGetter:
         if not isinstance(frame, dict):
             frame = {t: frame for t in ('트러스빔', '트러스라멘빔', '강관빔')}
         feeder['frame_double'] = {**base['feeder']['frame_double'], **frame}
+        portal_types = [t['type'] for t in value['portal_beam']['types']]
+        for key in ('frame', 'frame_double'):   # 포탈빔: 정해지기 전까지 트러스빔 전주대용물 (350급 정거장 5단계)
+            feeder[key] = {**{t: feeder[key].get('트러스빔') for t in portal_types}, **feeder[key]}
         for key in ('offset', 'frame_base', 'af_height', 'af_height_double', 'af_spacing'):
             feeder[key] = float(feeder[key])
         from core.station.bracket_rules import check_feeder_mode
@@ -375,8 +440,8 @@ class DatasetGetter:
             raise ValueError(f"station.bracket_gauge 는 0 보다 커야 합니다: {value['bracket_gauge']}")
         if set(value['bracket']) != {'I', 'O'}:
             raise ValueError("station.bracket 은 I, O 두 인덱스여야 합니다.")
-        if value['beam_family'] not in ('truss', 'pipe'):
-            raise ValueError(f"station.beam_family 는 truss / pipe 중 하나: {value['beam_family']}")
+        if value['beam_family'] not in ('truss', 'pipe', 'portal'):
+            raise ValueError(f"station.beam_family 는 truss / pipe / portal 중 하나: {value['beam_family']}")
         previous = 0.0
         for row in value['pipe_beam']:
             row['max_length'], row['diameter'] = float(row['max_length']), float(row['diameter'])
@@ -387,10 +452,11 @@ class DatasetGetter:
                 raise ValueError('station.pipe_beam 2단 항목에 tier_spacing 이 없습니다.')
             previous = row['max_length']
         hanger = value['hanger']
-        types = [b['type'] for b in value['beam']] + ['강관빔']
+        types = [b['type'] for b in value['beam']] + ['강관빔'] + portal_types
         if not isinstance(hanger, dict):        # 인덱스 하나면 모든 빔 형식에 같은 하수강
             hanger = {t: hanger for t in types}
-        hanger = {'강관빔': hanger.get('트러스빔'), **hanger}   # 구버전 데이터셋: 강관빔은 트러스빔 하수강
+        # 구버전 데이터셋: 강관빔·포탈빔은 트러스빔 하수강 (포탈빔 하수강은 350급 정거장 4단계에서 파라메트릭으로)
+        hanger = {**{t: hanger.get('트러스빔') for t in ['강관빔'] + portal_types}, **hanger}
         missing = [t for t in types if hanger.get(t) is None]
         if missing:
             raise ValueError(f"station.hanger 에 빔 형식 {', '.join(missing)} 의 하수강 인덱스가 없습니다.")

@@ -1,0 +1,150 @@
+"""350급(고속철도) 문형 조립 빔 — KRS PW 1803 Portal Beam/HSL (코어, GUI 없이 동작)
+
+사용자 결정 (2026-12): 350급 역구내 빔은 파라메트릭 생성 (docs/station_plan.md "350급 정거장구간").
+형식은 기둥 간 거리(SPAN)로 정한다 (데이터셋 station.portal_beam.types):
+    포탈빔-A10D04  10.8 < SPAN ≤ 19.8  H형강주 305 용 (부도 6~10)  ㄱ100×100×10, 현재 사이 305, 높이 300 → 550
+    포탈빔-A10D03  19.8 < SPAN ≤ 30.3  ㄷ조립철주 500 용 (부도 1~5)  ㄱ130×130×12, 현재 사이 505, 높이 440 → 650
+빔 길이 L 은 SPAN 범위표(0.75m 단위)로 정해지고 기둥은 양 끝 구간(end) 안에 들어간다 — 양쪽 내민 길이 = (L − SPAN)/2.
+
+형상 (부도 2·3·7·8): 네 모서리 ㄱ형강 현재(다리는 바깥·위아래로), 윗면은 수평, 아랫면은 끝 end 구간 depth_end 에서
+taper 구간을 지나 가운데 depth_mid 로 내려간다. 수직재(옆면 강판)·횡재(윗·아랫면 강판)는 panel(0.75m) 간격.
+접속판·비틀림방지판·끝 X 가새·역세그(캠버)·전주밴드는 그리지 않는다 (대표 형상).
+
+좌표 (core/station/mesh.py 와 같음): x 빔 길이 방향(0 = 시작 기둥 중심), y 레일면 기준 높이, z 선로 방향.
+빔 가운데 아랫면 = station.portal_beam.bottom (호남고속 역구내 표준장주도 RL + 7.52).
+"""
+import math
+
+PREFIX = '포탈빔'
+
+
+def is_portal(beam_type):
+    return str(beam_type or '').startswith(PREFIX)
+
+
+def beam_table(settings):
+    """빔 형식 상한 표 (portal.beam_table 형식) — 형식별 SPAN 상한"""
+    return [{'type': t['type'], 'max_length': t['max_span']} for t in settings['portal_beam']['types']]
+
+
+def portal_type(beam_type, settings):
+    return next((t for t in settings['portal_beam']['types'] if t['type'] == beam_type), None)
+
+
+def portal_row(span, row):
+    """SPAN → (빔 길이 L, 표시). SPAN 이 형식 범위보다 짧으면 첫 행 (긴 빔 — 기둥이 끝 구간 안쪽으로 더 들어감)"""
+    k = max(0, math.ceil((span - row['first_span']) / row['step'] - 1e-9))
+    k = min(k, len(row['marks']) - 1)
+    return round(row['first_length'] + row['step'] * k, 6), row['marks'][k]
+
+
+def bottom_profile(row, length):
+    """아랫면 높이 변화 [(빔 왼쪽 끝 기준 x, 깊이)] — 끝 구간 → 헌치 → 가운데 → 헌치 → 끝 구간"""
+    e, t = row['end'], row['taper']
+    a, b = row['depth_end'], row['depth_mid']
+    if length < 2 * (e + t):                       # 짧은 빔: 헌치가 가운데에서 만남
+        half = length / 2
+        mid = a + (b - a) * max(0.0, min(1.0, (half - e) / t))
+        return [(0.0, a), (min(e, half), a), (half, mid), (length - min(e, half), a), (length, a)]
+    return [(0.0, a), (e, a), (e + t, b), (length - e - t, b), (length - e, a), (length, a)]
+
+
+def _depth_at(profile, x):
+    for (x0, d0), (x1, d1) in zip(profile, profile[1:]):
+        if x0 - 1e-9 <= x <= x1 + 1e-9:
+            return d0 if x1 == x0 else d0 + (d1 - d0) * (x - x0) / (x1 - x0)
+    return profile[-1][1]
+
+
+def heights(beam_type, settings):
+    """(가운데 아랫면, 윗면) 레일면 기준 — 하수강·전주대용물 높이 기준"""
+    row = portal_type(beam_type, settings)
+    bottom = settings['portal_beam']['bottom']
+    return bottom, bottom + (row['depth_mid'] if row else 0.0)
+
+
+class _Builder:
+    """한 CreateMeshBuilder 에 상자(위·아래 높이가 x 따라 바뀌는 프리즘)를 모은다"""
+
+    def __init__(self):
+        self.vertices, self.faces = [], []
+
+    def prism(self, x0, x1, lo0, hi0, lo1, hi1, z0, z1):
+        n = len(self.vertices)
+        for x, lo, hi in ((x0, lo0, hi0), (x1, lo1, hi1)):
+            self.vertices += [(x, lo, z0), (x, lo, z1), (x, hi, z1), (x, hi, z0)]
+        for face in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+            self.faces.append(tuple(n + i for i in face))
+
+    def lines(self, color):
+        def num(v):
+            return f'{round(v, 6):g}'
+        out = ['CreateMeshBuilder,']
+        out += [f'AddVertex, {num(x)}, {num(y)}, {num(z)},' for x, y, z in self.vertices]
+        out += ['AddFace2, ' + ', '.join(map(str, f)) + ',' for f in self.faces]
+        out.append(f'SetColor, {color[0]}, {color[1]}, {color[2]}, 255,')
+        return out
+
+
+def mesh_lines(beam_type, span, settings):
+    """BVE CSV 줄 — 기둥 간 거리 span 의 포탈빔. 형식이 데이터셋에 없으면 ValueError"""
+    row = portal_type(beam_type, settings)
+    if row is None:
+        raise ValueError(f'빔 형식 {beam_type} 이 데이터셋 station.portal_beam.types 에 없음')
+    length, mark = portal_row(span, row)
+    left = -(length - span) / 2                     # 빔 왼쪽 끝 x (시작 기둥 중심 기준)
+    bottom, top = heights(beam_type, settings)
+    leg, t = row['angle']
+    w = row['width'] / 2
+    profile = [(left + x, top - d) for x, d in bottom_profile(row, length)]
+    plate = 0.01
+    b = _Builder()
+    for s in (1, -1):                               # 앞·뒤 현재
+        zi, zo = s * w, s * (w + leg)
+        zt = s * (w + t)
+        # 위 현재: 수평 다리(바깥) + 수직 다리(아래로)
+        b.prism(left, left + length, top - t, top, top - t, top, min(zi, zo), max(zi, zo))
+        b.prism(left, left + length, top - leg, top, top - leg, top, min(zi, zt), max(zi, zt))
+        # 아래 현재: 아랫면 따라 (수평 다리 + 수직 다리(위로))
+        for (x0, y0), (x1, y1) in zip(profile, profile[1:]):
+            if x1 - x0 < 1e-9:
+                continue
+            b.prism(x0, x1, y0, y0 + t, y1, y1 + t, min(zi, zo), max(zi, zo))
+            b.prism(x0, x1, y0, y0 + leg, y1, y1 + leg, min(zi, zt), max(zi, zt))
+    # 수직재·횡재: 가운데에서 panel 간격, 양 끝 0.26 안쪽까지
+    half = row['panel']
+    xs, k = [], 0
+    centre = left + length / 2
+    while True:
+        found = False
+        for x in {centre + k * half, centre - k * half}:
+            if left + 0.26 - 1e-9 <= x <= left + length - 0.26 + 1e-9:
+                xs.append(x)
+                found = True
+        if not found:
+            break
+        k += 1
+    for x in sorted(xs):
+        y = top - _depth_at([(left + px, d) for px, d in bottom_profile(row, length)], x)
+        x0, x1 = x - 0.05, x + 0.05
+        for s in (1, -1):                           # 옆면 수직재 (현재 안쪽 면)
+            z0, z1 = sorted((s * (w - plate), s * w))
+            b.prism(x0, x1, y + t, top - t, y + t, top - t, z0, z1)
+        b.prism(x0, x1, top - t - plate, top - t, top - t - plate, top - t, -w, w)      # 윗면 횡재
+        b.prism(x0, x1, y + t, y + t + plate, y + t, y + t + plate, -w, w)              # 아랫면 횡재
+    title = (f';DeCATSBVE {beam_type} MARK {mark} — 빔 길이 {length:g}m, SPAN {span:g}m '
+             f'(KRS PW 1803, 원점 = 시작 기둥 중심, 가운데 아랫면 RL+{bottom:g})')
+    return [title] + b.lines(settings['portal_beam']['color'])
+
+
+def beam_mesh(beam, settings):
+    """StationBeam → core.station.mesh.MeshResult"""
+    from core.station.mesh import MeshResult
+    row = portal_type(beam.type, settings)
+    if row is None:
+        return MeshResult(None, problems=[f'빔 형식 {beam.type} 이 데이터셋 station.portal_beam.types 에 없음'])
+    problems = []
+    if beam.length < row['min_span'] - 1e-9:
+        problems.append(f'{beam.type}: 기둥 간 거리 {beam.length:g}m 가 형식 최소 SPAN {row["min_span"]:g}m 보다 짧아 '
+                        f'첫 행(빔 {row["first_length"]:g}m)으로 만듦')
+    return MeshResult(mesh_lines(beam.type, beam.length, settings), problems=problems)
