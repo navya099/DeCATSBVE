@@ -84,6 +84,13 @@ def _library_name(idxlib, index):
     return _name(idxlib, index)
 
 
+def spec_label(geom, old=''):
+    """기둥 규격 표기 = 실제 단면 (예 'H208X202') — MASTBuilder 의 밴드 규격(H250/H300)은 350급에 밴드가 없어(데이터셋
+    밴드 인덱스 null, 금구는 천공 구멍에 볼트) 의미가 없다. 홈겸용주 표시(core/station/platform.py)는 남긴다"""
+    h, b = geom[0], geom[1]
+    return f'H{h * 1000:g}X{b * 1000:g}' + (' 홈겸용주' if '홈겸용주' in (old or '') else '')
+
+
 def _foundation_level(dataset, structure):
     try:
         return dataset.get_foundation_level(structure)
@@ -121,6 +128,7 @@ def apply(results, settings, dataset, idxlib):
         if name not in registry:
             registry[name] = settings['index_start'] + len(registry)
         mast.library_index, mast.index, mast.name, mast.mesh = library, registry[name], name, geom
+        mast.spec = spec_label(geom, getattr(mast, 'spec', ''))
         mast.offset = (mast.offset[0], round(foot, 6))
     return registry, warnings
 
