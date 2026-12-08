@@ -279,6 +279,10 @@ def run(cfg, out_dir, quiet=True, drawings=None, bom=False):
         from core.quantities import bill_of_quantities, write_bom_csv
         summary['bom'] = write_bom_csv(bill_of_quantities(runner), os.path.join(out_dir, '물량표.csv'))
     summary['elapsed_sec'] = round(time.time() - t, 2)
+    if cfg.get('stations') or drawings is not None or bom:   # 정거장·도면·물량표 결과도 summary.json 에
+        with open(os.path.join(out_dir, 'summary.json'), 'w', encoding='utf-8') as f:
+            json.dump({k: v for k, v in summary.items() if k != 'elapsed_sec'}, f, ensure_ascii=False, indent=2,
+                      default=str)
     with open(os.path.join(out_dir, 'run.log'), 'w', encoding='utf-8') as f:
         f.write(buf.getvalue())
     return summary
