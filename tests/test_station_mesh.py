@@ -216,3 +216,28 @@ def test_railway_350_uses_portal_beam():
     with open(os.path.join(ROOT, 'config', 'railway_350.JSON'), encoding='utf-8') as f:
         s = DatasetGetter(json.load(f)).get_station_settings()
     assert s['beam_family'] == 'portal' and s['portal_beam'] == SETTINGS['portal_beam']
+
+
+def test_portal_columns_are_parametric_h():
+    """350급 포탈빔 기둥 (사용자 결정: 모두 H형강주, 호남고속 역구내 표준장주도): 길이 = 길이표에서 밑동(RL − 3.22) + 길이
+    ≥ 빔 윗면 + 0.5 인 가장 짧은 것 → 11.9 (상단 RL + 8.68), 기초 상단 = 지면 RL − 0.82, 홈겸용주는 기초 없음"""
+    from core.station.portal_beam import column_length
+    portal = DatasetGetter({'station': {'beam_family': 'portal'}}).get_station_settings()
+    p = compose_portal(0.0, {3: -6.7, 1: -2.4, 2: 2.4, 4: 6.7}, portal)
+    assert [(c.kind, c.spec, c.length, c.x) for c in p.columns] == \
+        [('H형주', '300X305', 11.9, -10.2), ('H형주', '300X305', 11.9, 10.2)] and p.problems == []
+    assert column_length(8.07, portal) == (11.9, True) and column_length(8.5, portal) == (12.5, True)
+    assert column_length(20.0, portal) == (15.9, False)
+    result = mesh.column_mesh(p.columns[0], portal)
+    x0, x1, y0, y1, _ = bounds(result.lines)
+    assert result.problems == [] and (x0, x1) == (pytest.approx(-0.375), pytest.approx(0.375))   # 기초 폭 0.75
+    assert (y0, y1) == (pytest.approx(-3.42), pytest.approx(8.68))         # 기초 바닥 = 밑동 − 0.2, 기둥 상단
+    platform = StationColumn(x=0.0, kind='H형주', spec='300X305', length=11.9, on_platform=True)
+    x0, x1, y0, y1, _ = bounds(mesh.column_mesh(platform, portal).lines)
+    assert (x0, x1, y0) == (pytest.approx(-0.15), pytest.approx(0.15), pytest.approx(-3.22))
+    assert mesh.column_mesh(StationColumn(x=0.0, kind='H형주', spec='1X1'), portal).lines is None
+    with pytest.raises(ValueError, match='sections'):
+        DatasetGetter({'station': {'portal_beam': {'types': [dict(portal['portal_beam']['types'][0], column='없음')]}}}) \
+            .get_station_settings()
+    with pytest.raises(ValueError, match='foot'):
+        DatasetGetter({'station': {'portal_beam': {'column': {'foot': 0.0}}}}).get_station_settings()

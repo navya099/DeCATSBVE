@@ -323,6 +323,9 @@ def column_mesh(column, settings):
         if diameter is None:
             return MeshResult(None, problems=[f'강관주 규격 {column.spec} 의 지름이 데이터셋 station.pipe_diameter 에 없음'])
         return pipe_pole(column.length, diameter)
+    from core.station.portal_beam import COLUMN_KIND, column_mesh as portal_column_mesh
+    if column.kind == COLUMN_KIND:              # 350급 파라메트릭 H형강주 (포탈빔 기둥)
+        return portal_column_mesh(column, settings)
     if column.kind == 'H형강주':
         return h_beam_pole(column.length, column.spec)
     if column.kind == '조립철주':

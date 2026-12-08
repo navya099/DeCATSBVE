@@ -253,18 +253,23 @@ class DatasetGetter:
         # 단면: 네 모서리 ㄱ형강 angle [다리, 두께], 현재 사이 폭 width, 높이 끝 depth_end → 가운데 depth_mid
         # (끝 end 구간 그대로, taper 구간에서 깊어짐 — 아랫면만 내려가고 윗면은 수평), 수직재·횡재 간격 panel.
         # bottom: 빔 가운데 아랫면 높이 (레일면 기준, 호남고속 역구내 표준장주도: 조가선 6.5 + 1.02)
+        # column: 정거장 기둥 (사용자 결정 2026-12: 두 형식 모두 350급 파라메트릭 H형강주 — 장주도대로. 사양서의
+        # ㄷ조립철주 500 은 상세 치수가 없음). types[].column = mast.parametric.sections 의 단면 이름.
+        # 호남고속 역구내 표준장주도: 기둥 상단 RL + 8.68, 길이 11.9 → 밑동 foot RL − 3.22, 지면(기초 상단) ground RL − 0.82.
+        # 길이 = mast.length.<structure> 길이표에서 밑동 + 길이 ≥ 빔 윗면 + head 인 가장 짧은 것 (8.17 + 0.5 → G 11.9)
         'portal_beam': {
             'bottom': 7.52,
             'color': [170, 170, 170],
+            'column': {'foot': -3.22, 'head': 0.5, 'ground': -0.82, 'structure': '토공'},
             'types': [
                 {'type': '포탈빔-A10D04', 'min_span': 10.8, 'max_span': 19.8, 'first_span': 11.55,
                  'first_length': 12.5, 'step': 0.75, 'marks': [114] + list(range(101, 112)),
                  'angle': [0.1, 0.01], 'width': 0.305, 'depth_end': 0.3, 'depth_mid': 0.55, 'end': 1.05,
-                 'taper': 2.15, 'panel': 0.75, 'column': 'H형강주 305'},
+                 'taper': 2.15, 'panel': 0.75, 'column': 'H형주-300X305'},
                 {'type': '포탈빔-A10D03', 'min_span': 19.8, 'max_span': 30.3, 'first_span': 20.55,
                  'first_length': 21.5, 'step': 0.75, 'marks': list(range(101, 115)),
                  'angle': [0.13, 0.012], 'width': 0.505, 'depth_end': 0.44, 'depth_mid': 0.65, 'end': 1.065,
-                 'taper': 2.125, 'panel': 0.75, 'column': 'ㄷ조립철주 500'},
+                 'taper': 2.125, 'panel': 0.75, 'column': 'H형주-300X305'},
             ],
         },
         # 강관빔 (원도 KR DR E-03090-06 빔 종별): 길이 상한 → 강관 지름, 단수(1단/2단), 2단 강관 중심 간격(=클램프 높이)
@@ -344,12 +349,30 @@ class DatasetGetter:
         if not isinstance(color, list) or len(color) != 3 or any(
                 isinstance(c, bool) or not isinstance(c, int) or not 0 <= c <= 255 for c in color):
             raise ValueError(f'{where}.color 는 [R, G, B] (0~255) 여야 합니다 ({color!r})')
+        column = {**base['column'], **(data.get('column') or {})}
+        for key in ('foot', 'head', 'ground'):
+            if isinstance(column[key], bool) or not isinstance(column[key], (int, float)):
+                raise ValueError(f'{where}.column.{key} 는 숫자여야 합니다 ({column[key]!r})')
+        if not column['foot'] < column['ground'] or column['head'] < 0:
+            raise ValueError(f'{where}.column: 밑동 foot < 지면 ground, head ≥ 0 이어야 합니다')
+        table = self.get_mast_lengths(column['structure'])
+        if table is None:
+            raise ValueError(f"{where}.column.structure: mast.length 에 {column['structure']!r} 길이표가 없습니다")
+        mast = self.get_mast_parametric()
+        column = {'foot': float(column['foot']), 'head': float(column['head']), 'ground': float(column['ground']),
+                  'structure': column['structure'], 'lengths': sorted(set(table['lengths'].values())),
+                  'sections': {}, 'color': mast['color'], 'concrete': mast['concrete'],
+                  'foundation': mast['foundation'].get(column['structure'])}
         types, previous = [], 0.0
         for row in data.get('types') or base['types']:
             name = row.get('type') if isinstance(row, dict) else None
             if not name:
                 raise ValueError(f'{where}.types 항목에 type 이 없습니다 ({row!r})')
-            out = {'type': str(name), 'column': str(row.get('column', ''))}
+            section = row.get('column', base['types'][0]['column'])
+            if section not in mast['sections']:
+                raise ValueError(f'{where}.{name}.column: 단면 {section!r} 이 mast.parametric.sections 에 없습니다')
+            column['sections'][section] = mast['sections'][section]
+            out = {'type': str(name), 'column': section}
             for key in ('min_span', 'max_span', 'first_span', 'first_length', 'step', 'width', 'depth_end',
                         'depth_mid', 'end', 'taper', 'panel'):
                 out[key] = positive(row.get(key), f'{name}.{key}')
@@ -369,7 +392,7 @@ class DatasetGetter:
             types.append(out)
             previous = out['max_span']
         return {'bottom': positive(data.get('bottom', base['bottom']), 'bottom'), 'color': list(color),
-                'types': types}
+                'column': column, 'types': types}
 
     def get_station_settings(self):
         """정거장구간 설정 (데이터셋 station + 기본값 + 실행 설정 입력). 형식이 틀리면 ValueError"""
