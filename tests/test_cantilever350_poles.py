@@ -201,7 +201,7 @@ def test_parametric_bracket_files(tmp_path):
     assert len(listing) - 1 == result['objects'] == len(list((tmp_path / 'DeCATSBVE' / '브래킷').glob('*.csv')))
     result = write_mast350_files(runner, str(tmp_path))
     listing = (tmp_path / 'mast350_objects.txt').read_text(encoding='utf-8').splitlines()
-    assert listing[1] == '.freeobj(3800) DeCATSBVE\\전주\\H형강주350-208X202-D-10.60m.csv'
+    assert listing[1] == '.freeobj(3800) DeCATSBVE\\전주\\H형강주350-208X202-D-10.60m-기초.csv'
     assert len(listing) - 1 == result['objects'] == len(list((tmp_path / 'DeCATSBVE' / '전주').glob('*.csv')))
     runner250 = headless.build_runner(headless.load_config(
         os.path.join(ROOT, 'tests', 'regression_cases', 'synthetic_single_250', 'case.json')))
@@ -335,10 +335,11 @@ def test_parametric_masts_follow_selected_length():
         r = results[id(pole)]
         mark, length, top = r.mast
         m = pole.mast
-        assert m.index >= 3800 and m.name.endswith(f'-{mark}-{length:.2f}m' + ('-좌판' if pole.structure == '교량' else ''))
+        assert m.index >= 3800 and m.name.endswith(f'-{mark}-{length:.2f}m' + ('-좌판' if pole.structure == '교량' else '-기초'))
         assert m.offset[1] == pytest.approx(dp.get_mast_lengths(pole.structure)['foot'])
         assert m.offset[1] + m.mesh[4] == pytest.approx(top)          # 밑동 + 길이 = 상단
-        assert (m.mesh[5] is not None) == (pole.structure == '교량')
+        assert (m.mesh[5] is not None) == (pole.structure == '교량')            # 베이스판
+        assert (m.mesh[6] is not None) == (pole.structure == '토공')            # 묻힘식 콘크리트 기초
         seen.add(pole.structure)
     assert seen == {'토공', '교량'}
     objects = collect(runner)
@@ -373,7 +374,8 @@ def test_mast_mesh_geometry():
 def test_mast_parametric_settings_validated():
     from dataset.dataset_getter import DatasetGetter
     for bad in ({'sections': {'x': [0.2, 0.2, 0.01]}}, {'base_plate': {'교량': {'depth': 0.6}}},
-                {'index_start': -1}, {'sections': {'x': [0.2, 0.2, 0.01, 0.12]}}):
+                {'index_start': -1}, {'sections': {'x': [0.2, 0.2, 0.01, 0.12]}},
+                {'foundation': {'토공': {'width': 0.75}}}, {'concrete': [1, 2]}):
         with pytest.raises(ValueError):
             DatasetGetter({'mast': {'parametric': bad}}).get_mast_parametric()
     assert DatasetGetter({'mast': {'parametric': {'base_plate': {'교량': None}}}}).get_mast_parametric()['base_plate'] == {}
@@ -396,3 +398,25 @@ def test_parametric_mast_preview():
     result = PreviewService().build(pole, 0, idxlib=runner.idxlib)
     poles = [o for o in result.objects if str(o.category).upper().endswith('POLE')]
     assert poles and len(poles[0].mesh.meshes) == 4 and result.missing == []
+
+
+def test_mast_concrete_foundation():
+    """토공 묻힘식 콘크리트 기초 (조립도 A10A04 토공개소): 0.75 각, 상단 = 기초 상단(RL −0.381), 바닥 = 밑동 − 0.2.
+    교량은 받침 콘크리트 없음, 기초 상단이 밑동보다 낮으면 기초 없음"""
+    from core.parts.mast350_mesh import foundation_box, geometry, mesh_lines, mesh_name
+    from dataset.dataset_getter import DatasetGetter
+    g = DatasetGetter({})
+    settings = g.get_mast_parametric()
+    assert settings['foundation'] == {'토공': {'width': 0.75, 'below': 0.2}} and '교량' not in settings['foundation']
+    found = foundation_box(settings['foundation']['토공'], -1.55, g.get_foundation_level('토공'))
+    assert found == (0.75, -0.2, pytest.approx(1.169))
+    assert foundation_box(settings['foundation']['토공'], 0.5, 0.0) is None
+    geom = geometry(settings['sections']['H형주-208X202'], 10.6, None, found)
+    assert mesh_name(geom, 'D') == 'H형강주350-208X202-D-10.60m-기초'
+    lines = mesh_lines(geom, settings)
+    start = lines.index('CreateMeshBuilder, ;콘크리트 기초')
+    block = [tuple(map(float, line.split(',')[1:4])) for line in lines[start + 1:start + 9]]
+    assert {v[1] for v in block} == {-0.2, 1.169} and {abs(v[0]) for v in block} == {0.375}
+    assert 'SetColor, 190, 190, 185, 255,' in lines[start:start + 16]
+    assert mesh_name(geom[:6], 'D') == 'H형강주350-208X202-D-10.60m'          # 구버전 제원 (기초 없음)
+    assert not any('콘크리트' in line for line in mesh_lines(geom[:6], settings))
