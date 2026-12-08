@@ -518,6 +518,24 @@ def test_feeder_af_port_reproduces_dataset_offset():
         wire_offsets(pole, 'AF', data.get_af_offset)
 
 
+def test_feeder_af_port_350():
+    """350급 급전선설비(597 토공·898 교량)도 af 포트 — 표준 건식게이지에서 데이터셋 wire.offset.AF 와 같은 점.
+    터널(598)은 카탈로그에 없어 데이터셋"""
+    from core.parts.feeders import feeder_af
+    from core.wire.feeder_offset import _dataset_offset, wire_offsets
+    data = _dataset(350)
+    cases = [('급전선현수애자지지물조립체-토공', -3.267, 0, '토공', -1), ('급전선현수애자지지물조립체-토공', 3.267, 180, '토공', 1),
+             ('급전선현수애자지지물조립체-교량', -3.5156, 0, '교량', -1), ('급전선현수애자지지물조립체-교량', 3.5156, 180, '교량', 1)]
+    for name, gauge, rotation, structure, side in cases:
+        assert feeder_af(_feeder_pole(name, gauge, rotation, structure, side)) == \
+            _dataset_offset(data.get_af_offset, structure, side)
+    pole = _feeder_pole('급전선현수애자지지물조립체-토공', -3.4, 0, '토공', -1)       # 비표준 게이지 → 설비를 따라감
+    assert wire_offsets(pole, 'AF', data.get_af_offset)[0] == (-4.489, 6.154)
+    tunnel = _feeder_pole('급전선현수애자지지물조립체-터널', 2.295, 180, '터널', -1)
+    assert feeder_af(tunnel) is None
+    assert wire_offsets(tunnel, 'AF', data.get_af_offset)[0] == (1.598, 8.067)
+
+
 def test_feeder_frame_ports_and_misfit():
     """정거장 전주대용물: 바닥 beam 7.96, 현수점 1선 (0, 8.76) / 2선 (±0.6, 8.83). 지정 AF 가 현수점에서 떨어지면 보고"""
     from core.parts.feeders import describe_feeder, feeder_misfits, frame_ports
