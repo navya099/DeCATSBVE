@@ -261,6 +261,14 @@ class DatasetGetter:
             'bottom': 7.52,
             'color': [170, 170, 170],
             'column': {'foot': -3.22, 'head': 0.5, 'ground': -0.82, 'structure': '토공'},
+            # 정거장 가동브래킷 상부 고리 높이 (레일면 기준, 기둥·하수강 같음 — 사용자 결정, 장주도 7.28). 하부 고리는
+            # 350급 계산 그대로 (전차선 + m, A04B01)
+            'hinge_upper': 7.28,
+            # 하수강 (KRS PW 1806 부도 5 하수강 A12D01: 사각파이프 100×100×6, 표시별 길이). 위끝 = 빔 윗면 (빔 현재 사이를
+            # 지나 윗면 지지금구에 — 장주도), 길이 = 아래끝이 하부 밴드(하부 고리 − f) − gap 이하가 되는 가장 짧은 것
+            'hanger': {'part': 'A12D01', 'size': 0.1, 'wall': 0.006, 'gap': 0.05,
+                       'lengths': {'101': 2.8, '102': 2.95, '103': 3.25, '104': 3.55, '105': 3.85, '106': 4.15,
+                                   '107': 4.45}},
             'types': [
                 {'type': '포탈빔-A10D04', 'min_span': 10.8, 'max_span': 19.8, 'first_span': 11.55,
                  'first_length': 12.5, 'step': 0.75, 'marks': [114] + list(range(101, 112)),
@@ -391,8 +399,19 @@ class DatasetGetter:
                 raise ValueError(f'{where}.{name}: 가운데 높이 ≥ 끝 높이, ㄱ형강 두께 < 다리여야 합니다')
             types.append(out)
             previous = out['max_span']
+        hanger = {**base['hanger'], **(data.get('hanger') or {})}
+        lengths = hanger['lengths']
+        if not isinstance(lengths, dict) or not lengths:
+            raise ValueError(f'{where}.hanger.lengths 는 {{표시: 길이}} 여야 합니다')
+        hanger = {'part': str(hanger['part']), 'size': positive(hanger['size'], 'hanger.size'),
+                  'wall': positive(hanger['wall'], 'hanger.wall'),
+                  'gap': float(hanger['gap']) if hanger['gap'] == 0 else positive(hanger['gap'], 'hanger.gap'),
+                  'lengths': {str(k): positive(v, f'hanger.lengths.{k}') for k, v in lengths.items()}}
+        if 2 * hanger['wall'] >= hanger['size']:
+            raise ValueError(f'{where}.hanger: 두께가 단면보다 큽니다')
         return {'bottom': positive(data.get('bottom', base['bottom']), 'bottom'), 'color': list(color),
-                'column': column, 'types': types}
+                'column': column, 'hinge_upper': positive(data.get('hinge_upper', base['hinge_upper']), 'hinge_upper'),
+                'hanger': hanger, 'types': types}
 
     def get_station_settings(self):
         """정거장구간 설정 (데이터셋 station + 기본값 + 실행 설정 입력). 형식이 틀리면 ValueError"""

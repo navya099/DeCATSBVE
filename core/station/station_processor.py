@@ -100,18 +100,40 @@ def hanger_y(settings, beam_type, index=None, idxlib=None, length=None, catalog=
     return float((settings.get('hanger_y') or {}).get(beam_type, 0.0))
 
 
-def set_hanger_for_beam(pole, beam_type, settings, idxlib, length=None):
-    """빔 형식에 맞는 하수강(인덱스·높이)으로. 자동으로 붙인 하수강(데이터셋 하수강 중 하나)만 바꾼다 — 사용자가 고친 것은 유지"""
+def set_hanger_for_beam(pole, beam_type, settings, idxlib, length=None, dataset=None):
+    """빔 형식에 맞는 하수강(인덱스·높이)으로. 자동으로 붙인 하수강(데이터셋 하수강 중 하나, 350급 파라메트릭 하수강)만
+    바꾼다 — 사용자가 고친 것은 유지. 350급 데이터셋의 포탈빔이면 파라메트릭 하수강 A12D01 (core/station/portal_beam —
+    인덱스는 assemble_cantilevers 가 mast.parametric.index_start 부터 붙인다)"""
+    from core.station.portal_beam import hanger_geometry, is_hanger_geom, is_portal
     mast = pole.mast
     hangers = settings['hanger']
-    if mast is None or mast.index not in hangers.values() or beam_type not in hangers:
+    if mast is None or beam_type not in hangers:
         return False
+    parametric = is_hanger_geom(getattr(mast, 'mesh', None))
+    if mast.index not in hangers.values() and not parametric:
+        return False
+    offset = tuple(mast.offset) if isinstance(mast.offset, (tuple, list)) else (mast.offset, 0)
+    if is_portal(beam_type) and dataset is not None and _is_350(dataset):
+        geom, bottom, _ = hanger_geometry(beam_type, offset[0], settings, dataset, pole.structure)
+        if parametric and tuple(mast.mesh) == geom and abs(float(offset[1]) - bottom) < 1e-9:
+            return False
+        if not parametric:
+            mast.library_index = mast.index
+        mast.mesh, mast.offset = geom, (offset[0], bottom)
+        mast.spec = f'하수강 {geom[5]} MARK {geom[4]}'
+        return True
+    if parametric:                   # 포탈빔이 아니게 됨: 라이브러리 하수강으로 되돌림
+        mast.mesh, mast.spec = (), '빔하수강'
     index = hangers[beam_type]
     y = hanger_y(settings, beam_type, index, idxlib, length)
-    offset = tuple(mast.offset) if isinstance(mast.offset, (tuple, list)) else (mast.offset, 0)
     if mast.index == index and abs(float(offset[1]) - y) < 1e-9:
         return False
     mast.index = index
     mast.name = idxlib.get_name(index) if idxlib is not None else ''
     mast.offset = (offset[0], y)
     return True
+
+
+def _is_350(dataset):
+    from core.parts.cantilever350_poles import applies
+    return applies(dataset)

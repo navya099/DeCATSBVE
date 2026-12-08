@@ -77,6 +77,9 @@ def fpw_point(mast):
     offset = getattr(mast, 'offset', None)
     if not geom or not isinstance(offset, (tuple, list)):
         return None
+    from core.station.portal_beam import is_hanger_geom
+    if is_hanger_geom(geom):
+        return None
     h, _, _, _, _, _, _, clamp = _parts(geom)
     if not clamp:
         return None
@@ -86,13 +89,20 @@ def fpw_point(mast):
 
 
 def mesh_name(geom, mark):
+    from core.station.portal_beam import hanger_name, is_hanger_geom
+    if is_hanger_geom(geom):
+        return hanger_name(geom)
     h, b, _, _, length, plate, found, clamp = _parts(geom)
     return (f'H형강주350-{h * 1000:g}X{b * 1000:g}-{mark}-{length:.2f}m' + ('-좌판' if plate else '')
             + ('-기초' if found else '') + (f'-FPW{clamp[0]:.2f}' if clamp else ''))
 
 
 def mesh_lines(geom, settings, title=None):
-    """BVE CSV 오브젝트 줄 — geom = geometry(...), settings = DatasetGetter.get_mast_parametric()"""
+    """BVE CSV 오브젝트 줄 — geom = geometry(...), settings = DatasetGetter.get_mast_parametric()
+    (정거장 하수강 제원이면 core/station/portal_beam.hanger_lines)"""
+    from core.station.portal_beam import hanger_lines, is_hanger_geom
+    if is_hanger_geom(geom):
+        return hanger_lines(geom, settings['color'], title)
     h, b, t1, t2, length, plate, found, clamp = _parts(geom)
     color = settings['color']
     lines = [f';{title or "350급 H형강주"} — DeCATSBVE 파라메트릭 (원점 = 전주 밑동, x = 선로 쪽 +)']
@@ -168,6 +178,24 @@ def apply(results, settings, dataset, idxlib):
         mast.spec = spec_label(geom, getattr(mast, 'spec', ''))
         mast.offset = (mast.offset[0], round(foot, 6))
     return registry, warnings
+
+
+def apply_hangers(runner, registry, settings):
+    """정거장 파라메트릭 하수강(set_hanger_for_beam 이 제원을 넣은 것)에 인덱스를 붙인다 — 전주 registry 다음 번호.
+    반환 바꾼 수"""
+    from core.station.portal_beam import hanger_name, is_hanger_geom
+    count = 0
+    for poles in (getattr(runner, 'poledata', None) or {}).values():
+        for pole in poles:
+            mast = pole.mast
+            if mast is None or not is_hanger_geom(getattr(mast, 'mesh', None)):
+                continue
+            name = hanger_name(mast.mesh)
+            if name not in registry:
+                registry[name] = settings['index_start'] + len(registry)
+            mast.index, mast.name = registry[name], name
+            count += 1
+    return count
 
 
 def collect(runner):
