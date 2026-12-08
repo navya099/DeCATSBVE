@@ -535,7 +535,11 @@ class DatasetGetter:
                                 'sections': {'H형주-208X202': [0.208, 0.202, 0.010, 0.016],
                                              'H형주-250X255': [0.25, 0.255, 0.014, 0.014]},
                                 'base_plate': {'교량': {'depth': 0.67, 'width': 0.62, 'thickness': 0.03,
-                                                        'inner': 0.135}}}
+                                                        'inner': 0.135}},
+                                # 묻힘식 콘크리트 기초 (조립도 A10A04 토공개소 — 치수 없는 그림이라 비례로): 정사각 width,
+                                # 상단 = 기초 상단(mast.foundation_level), 바닥 = 밑동 − below, 색 concrete
+                                'foundation': {'토공': {'width': 0.75, 'below': 0.2}},
+                                'concrete': [190, 190, 185]}
 
     def get_mast_parametric(self):
         """350급 파라메트릭 전주 설정 (데이터셋 mast.parametric, 없는 키는 기본값). 형식이 틀리면 ValueError"""
@@ -553,10 +557,11 @@ class DatasetGetter:
             raise ValueError(f'{where}.index_start 는 0 이상의 정수여야 합니다 ({start!r})')
         if not isinstance(value['object_dir'], str) or not value['object_dir'].strip():
             raise ValueError(f'{where}.object_dir 는 폴더 이름(문자)이어야 합니다')
-        color = value['color']
-        if not isinstance(color, list) or len(color) != 3 or any(
-                isinstance(c, bool) or not isinstance(c, int) or not 0 <= c <= 255 for c in color):
-            raise ValueError(f'{where}.color 는 [R, G, B] (0~255) 여야 합니다 ({color!r})')
+        for key in ('color', 'concrete'):
+            color = value[key]
+            if not isinstance(color, list) or len(color) != 3 or any(
+                    isinstance(c, bool) or not isinstance(c, int) or not 0 <= c <= 255 for c in color):
+                raise ValueError(f'{where}.{key} 는 [R, G, B] (0~255) 여야 합니다 ({color!r})')
         sections = {}
         for name, dims in (value['sections'] or {}).items():
             if not isinstance(dims, list) or len(dims) != 4:
@@ -572,8 +577,16 @@ class DatasetGetter:
             if not isinstance(plate, dict) or set(plate) != {'depth', 'width', 'thickness', 'inner'}:
                 raise ValueError(f'{where}.base_plate.{structure} 는 {{depth, width, thickness, inner}} 여야 합니다')
             plates[structure] = {k: positive(v, f'base_plate.{structure}.{k}') for k, v in plate.items()}
-        return {'index_start': start, 'object_dir': value['object_dir'], 'color': list(color),
-                'sections': sections, 'base_plate': plates}
+        foundations = {}
+        for structure, found in (value['foundation'] or {}).items():
+            if found is None:
+                continue
+            if not isinstance(found, dict) or set(found) != {'width', 'below'}:
+                raise ValueError(f'{where}.foundation.{structure} 는 {{width, below}} 여야 합니다')
+            foundations[structure] = {k: positive(v, f'foundation.{structure}.{k}') for k, v in found.items()}
+        return {'index_start': start, 'object_dir': value['object_dir'], 'color': list(value['color']),
+                'concrete': list(value['concrete']), 'sections': sections, 'base_plate': plates,
+                'foundation': foundations}
 
     def get_bracket_parametric(self):
         """350급 파라메트릭 브래킷 설정 (데이터셋 bracket.parametric, 없는 키는 기본값). 형식이 틀리면 ValueError"""

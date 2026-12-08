@@ -10,6 +10,11 @@
 y = 위, z = 선로 방향. 베이스판은 밑동 ~ 두께, H형강은 그 위 ~ 전주 상단 (상단 = 밑동 + 길이, select_mast 와 같음).
 베이스판은 선로 쪽 면에서 inner(0.135), 바깥 면에서 depth − H − inner(0.285) 나간다 (부도 9 평면도).
 BVE 배치: (기존 x, 밑동) — 오른쪽 전주는 기둥을 180° 돌려 놓으므로 메시는 그대로.
+
+묻힘식 콘크리트 기초 (토공, 조립도 A10A04 토공개소 — 사용자 지정 근거, 그림에 치수가 없어 비례로 잡음, 데이터셋
+mast.parametric.foundation): 정사각 width(0.75 — 그림 기초/기둥 폭 비 3.4 × H 0.208 ≈ 0.71, 예전 메시 0.75),
+상단 = 기초 상단(mast.foundation_level, 그림의 지면), 바닥 = 밑동 − below(0.2 — 그림에서 기둥 밑동보다 조금 아래).
+H형강은 기초 안까지 그대로 (묻힘). 교량은 받침 콘크리트 없이 베이스판만 (사용자 결정).
 """
 from enums.component_role import ComponentRole
 
@@ -29,23 +34,40 @@ def _box(label, x0, x1, y0, y1, z0, z1, color):
     return lines
 
 
-def geometry(section, length, plate):
-    """메시 제원 (H, B, t1, t2, 길이, 베이스판 (depth, width, thickness, inner) | None) — Mast.mesh"""
+def geometry(section, length, plate, foundation=None):
+    """메시 제원 (H, B, t1, t2, 길이, 베이스판 (depth, width, thickness, inner) | None,
+    기초 (width, 바닥 y, 상단 y — 밑동 기준) | None) — Mast.mesh"""
     h, b, t1, t2 = (round(float(v), 6) for v in section)
     p = None if not plate else tuple(round(float(plate[k]), 6) for k in ('depth', 'width', 'thickness', 'inner'))
-    return h, b, t1, t2, round(float(length), 6), p
+    f = None if not foundation else tuple(round(float(v), 6) for v in foundation)
+    return h, b, t1, t2, round(float(length), 6), p, f
+
+
+def foundation_box(found, foot, level):
+    """데이터셋 기초 {width, below} → (width, 바닥, 상단) 밑동 기준. 기초 상단이 밑동보다 낮으면 None"""
+    if not found or level is None or level <= foot:
+        return None
+    return found['width'], -found['below'], level - foot
+
+
+def _parts(geom):
+    return (tuple(geom) + (None,))[:7]         # 구버전 제원 (기초 없음)
 
 
 def mesh_name(geom, mark):
-    h, b, _, _, length, plate = geom
-    return f'H형강주350-{h * 1000:g}X{b * 1000:g}-{mark}-{length:.2f}m' + ('-좌판' if plate else '')
+    h, b, _, _, length, plate, found = _parts(geom)
+    return (f'H형강주350-{h * 1000:g}X{b * 1000:g}-{mark}-{length:.2f}m' + ('-좌판' if plate else '')
+            + ('-기초' if found else ''))
 
 
 def mesh_lines(geom, settings, title=None):
     """BVE CSV 오브젝트 줄 — geom = geometry(...), settings = DatasetGetter.get_mast_parametric()"""
-    h, b, t1, t2, length, plate = geom
+    h, b, t1, t2, length, plate, found = _parts(geom)
     color = settings['color']
     lines = [f';{title or "350급 H형강주"} — DeCATSBVE 파라메트릭 (원점 = 전주 밑동, x = 선로 쪽 +)']
+    if found:
+        width, bottom, top = found
+        lines += _box('콘크리트 기초', -width / 2, width / 2, bottom, top, -width / 2, width / 2, settings['concrete'])
     y0 = 0.0
     if plate:
         depth, width, thickness, inner = plate
@@ -60,6 +82,13 @@ def mesh_lines(geom, settings, title=None):
 def _library_name(idxlib, index):
     from core.parts.assemble import _name
     return _name(idxlib, index)
+
+
+def _foundation_level(dataset, structure):
+    try:
+        return dataset.get_foundation_level(structure)
+    except (KeyError, AttributeError, TypeError, ValueError):
+        return None
 
 
 def apply(results, settings, dataset, idxlib):
@@ -83,12 +112,15 @@ def apply(results, settings, dataset, idxlib):
                             f'라이브러리 오브젝트 그대로')
             continue
         mark, length, _ = r.mast
-        geom = geometry(section, length, settings['base_plate'].get(r.pole.structure))
+        foot = float(table['foot'])
+        found = foundation_box(settings['foundation'].get(r.pole.structure), foot,
+                               _foundation_level(dataset, r.pole.structure))
+        geom = geometry(section, length, settings['base_plate'].get(r.pole.structure), found)
         name = mesh_name(geom, mark)
         if name not in registry:
             registry[name] = settings['index_start'] + len(registry)
         mast.library_index, mast.index, mast.name, mast.mesh = library, registry[name], name, geom
-        mast.offset = (mast.offset[0], round(float(table['foot']), 6))
+        mast.offset = (mast.offset[0], round(foot, 6))
     return registry, warnings
 
 
