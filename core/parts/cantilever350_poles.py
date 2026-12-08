@@ -209,6 +209,14 @@ def station_face(settings, pole):
     return abs(float(pole.gauge)) - half
 
 
+def _upper_check(upper, messenger, cs, settings):
+    """정거장 상부 고리 검사 — 역구간 장주도 규칙: 필요 높이 = min(조가선 + upper_clearance, portal_beam.min_upper)"""
+    need = min(messenger + cs['upper_clearance'], settings['portal_beam']['min_upper'])
+    if upper < need - 1e-9:
+        return [f'정거장 상부 고리 {upper:g} 가 필요 높이 {need:.2f} (조가선 + 여유, 장주도 하한 중 낮은 값) 보다 낮습니다']
+    return []
+
+
 def solve_station_pole(dataset, track, pole):
     """350급 포탈빔 정거장 전주(빔 지지 — 하수강·짝 하수강·기둥)의 가동브래킷 [PoleCantilever].
     사용자 결정 (docs/station_plan.md 4단계): 기둥과 하수강이 같은 고리 높이 — 상부 고리 = station.portal_beam.hinge_upper
@@ -226,8 +234,7 @@ def solve_station_pole(dataset, track, pole):
     g = station_face(settings, pole)
     upper = settings['portal_beam']['hinge_upper']
     warnings = []
-    if upper < cw + e + cs['upper_clearance'] - 1e-9:
-        warnings.append(f'정거장 상부 고리 {upper:g} 가 조가선 + 여유 {cw + e + cs["upper_clearance"]:.2f} 보다 낮습니다')
+    warnings.extend(_upper_check(upper, cw + e, cs, settings))
     mast = pole.mast if getattr(pole, 'beam_mount', '') == 'hanger' else None
     result = PoleCantilever(track, pole, False, getattr(mast, 'index', None), face_gauge=g)
     section = getattr(pole, 'section', None)
@@ -236,8 +243,7 @@ def solve_station_pole(dataset, track, pole):
     if xo is not None:            # 건넘선 인류 C·B
         from core.parts.cantilever350 import pair_items, role_heights
         mw = cw + max(role_heights(dataset, structure)[sp[2]] for _, sp in xo)
-        if upper < mw + cs['upper_clearance'] - 1e-9:
-            warnings = [f'정거장 상부 고리 {upper:g} 가 조가선 + 여유 {mw + cs["upper_clearance"]:.2f} 보다 낮습니다']
+        warnings = _upper_check(upper, mw, cs, settings)
         items = pair_items(dataset, structure, g, upper, [sp for _, sp in xo], warnings=warnings,
                            spread=xo_spread(dataset, structure, xo))
         for item, (b, _) in zip(items, xo):
@@ -252,8 +258,7 @@ def solve_station_pole(dataset, track, pole):
             mw = cw + max({'run': e, 'f': cs['f_messenger'], 'high': cs['axis_messenger_high'],
                            'low': cs['axis_messenger_low']}[r]
                           for _, _, r in section_brackets(dataset, structure, kind, pole_key, [n for n, _ in named]))
-            if upper < mw + cs['upper_clearance'] - 1e-9:
-                warnings = [f'정거장 상부 고리 {upper:g} 가 조가선 + 여유 {mw + cs["upper_clearance"]:.2f} 보다 낮습니다']
+            warnings = _upper_check(upper, mw, cs, settings)
             items = section_items(dataset, structure, g, upper, kind, pole_key,
                                   section_brackets(dataset, structure, kind, pole_key, [n for n, _ in named]),
                                   warnings=warnings)

@@ -400,6 +400,7 @@
       "color": [170, 170, 170],
       "column": {"foot": -3.22, "head": 0.5, "ground": -0.82, "structure": "토공"},
       "hinge_upper": 7.28,
+      "min_upper": 7.28,
       "hanger": {"part": "A12D01", "size": 0.1, "wall": 0.006, "gap": 0.05,
                  "lengths": {"101": 2.8, "102": 2.95, "103": 3.25, "104": 3.55, "105": 3.85, "106": 4.15, "107": 4.45}},
       "feeder": {"part": "A04D49", "size": 0.125, "wall": 0.006, "offset": 0.39, "rise": 2.55, "below": 0.14,
