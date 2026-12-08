@@ -9,6 +9,12 @@ from core.parts.anchors import tension_geometry
 from utils.comom_util import initialrize_tenstion_device
 
 
+def anchor_gauge(pole):
+    """장력장치 자리 (PoleDATA.anchor_gauge — 정거장 빔 지지 에어조인트는 빔 기둥, 없으면 건식게이지)"""
+    value = getattr(pole, 'anchor_gauge', None)
+    return pole.gauge if value is None else value
+
+
 class SectionWireProcessor:
     OFFSET_GETTER = None    # 'get_airjoint_offset' | 'get_airsection_offset'
     PREFIX = None           # 'AJ형' | 'AS형'
@@ -63,7 +69,7 @@ class SectionWireProcessor:
         """장력장치에서 출발해 다음 전주 end_x 로 오르는 무효 조가선·전차선 (기점 측점이 앞당겨짐)"""
         scw, ecw, ssys, esys = h['heights']
         _, _, th1, th2, parallel_d, sta2 = initialrize_tenstion_device(
-            pole.pos, pole.gauge, pole.span, scw, ssys, h['f_y'], **tension_geometry(pole))
+            pole.pos, anchor_gauge(pole), pole.span, scw, ssys, h['f_y'], **tension_geometry(pole))
         self._wire(wire, imw_index, pole, (parallel_d, th2), (end_x, ecw + esys), pitch_angle, '무효조가선',
                    station=sta2)
         self._wire(wire, icw_index, pole, (parallel_d, th1), (end_x, ecw + h['f_y']), pitch_angle, '무효전차선',
@@ -78,8 +84,9 @@ class SectionWireProcessor:
         icw_index = self.datap.get_inactive_cw_span(pole.span - cut)
         _, _, th1, th2, _, _ = initialrize_tenstion_device(pole.pos, pole.gauge, pole.span, scw, ssys, h['f_y'],
                                                           **tension)
-        self._wire(wire, imw_index, pole, (start_x, scw + ssys), (pole.next_gauge, th2), pitch_angle, '무효조가선')
-        self._wire(wire, icw_index, pole, (start_x, scw + h['f_y']), (pole.next_gauge, th1), pitch_angle,
+        end_x = anchor_gauge(pole.next_pole) if pole.next_pole is not None else pole.next_gauge
+        self._wire(wire, imw_index, pole, (start_x, scw + ssys), (end_x, th2), pitch_angle, '무효조가선')
+        self._wire(wire, icw_index, pole, (start_x, scw + h['f_y']), (end_x, th1), pitch_angle,
                    '무효전차선')
 
     # ── 공통 전주 처리 ───────────────────────────────

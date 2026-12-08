@@ -101,7 +101,22 @@
   가까운 분기와 빔을 같이 써서 최대 5m 벗어남 (홍성 사다리꼴 분기), 최소 경간 11m (이론교점끼리 11~14m 인 곳). 두 노선 모두
   전선 오류 0, 전선 없는 지지점 0, 횡방향 오차 0.00cm
 
-### 정거장 안 에어조인트·흐름방지 (정거장 최우선, `core/station/section_relocate.py`)
+### 정거장 안 에어조인트 — 빔 지지 (사용자 결정 2026-12, `station.airjoint_in_station` 기본 true)
+- 정거장과 겹치는 에어조인트는 그 자리에 빔 지지 에어조인트 (호남고속 익산 병행 구간 — 현장은 빔 구간 안에서 에어조인트).
+  분기 이론교점·건넘선 범위 ± 200m(`section_relocate.ZONE_MARGIN`)에 걸친 것만 그곳을 피해 원래 자리에서 가까운 곳으로
+  (정거장 안 가능, `busy_zones`·`stays_inside`). 미리보기 `plan.moves` 에는 옮길 것만
+- 2·3·4호주: `station_processor.set_airjoint_brackets` — 에어조인트 규칙(F형·AJ형, 데이터셋 airjoint.offset)으로 만든 뒤
+  하수강이면 AJ형 = `station.bracket`, 기둥이면 기둥 거리 구조물 에어조인트 브래킷, F형은 구조물 F브래킷. 평행틀은
+  하수강 `station.hanger_spreader`, 기둥 구조물 평행틀 (3호주 airjoint.middle_spreader, 2·4호주 1m). 측점은 평행틀 귀
+  (`pole_units.bracket_stations` 그대로)
+- 1·5호주: rebuild 가 build_portals 다음에 장력장치·지선을 그 빔의 가까운 기둥에 (`core/station/station_airjoint.py`),
+  무효선 끝도 그 자리 (`PoleDATA.anchor_gauge`, `section_wire_base.anchor_gauge`)
+- 350급: 2·3·4호주 F형·AJ형도 계산 (`solve_station_pole` → `cantilever350.section_items`, 전주면 = 하수강·H형강 면,
+  상부 고리 7.28). 3호주 위 조가선 7.08·F형 6.88 + 여유 0.47 보다 상부 고리가 낮아 경고 (빔 아랫면 7.52 — 확인 필요)
+- 호남고속 공주~익산: 익산 정거장(86388~89856m) 안 에어조인트 86388·88004m 는 그대로, 분기 구역에 걸린 89604m 는
+  87168m 로 (구간 끝 89955m 뒤가 없어 장력 구간 540·584m). 정거장 안 장력 구간은 기둥 지지 전주가 없어 흐름방지 없음 알림
+
+### 정거장 밖으로 옮기는 에어조인트·에어섹션·흐름방지 (`airjoint_in_station: false` 이거나 에어섹션, `core/station/section_relocate.py`)
 - 자동 배치는 1600m 마다 에어조인트를 두므로 정거장과 겹칠 수 있다. 정거장을 적용할 때 범위에 전주가 걸친
   에어조인트·에어섹션을 지우고, 정거장 바로 앞 또는 바로 뒤 중 원래 시작 측점에 가까운 쪽에 같은 종류로 다시 단다
   (본선·상선 각각). 자리가 다른 구간·정거장과 겹치면 한 전주씩 바깥으로 (최대 20 전주)

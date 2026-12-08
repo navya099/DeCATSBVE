@@ -173,6 +173,25 @@ def solve_station_pole(dataset, track, pole):
         warnings.append(f'정거장 상부 고리 {upper:g} 가 조가선 + 여유 {cw + e + cs["upper_clearance"]:.2f} 보다 낮습니다')
     mast = pole.mast if getattr(pole, 'beam_mount', '') == 'hanger' else None
     result = PoleCantilever(track, pole, False, getattr(mast, 'index', None), face_gauge=g)
+    section = getattr(pole, 'section', None)
+    key = SECTION_KEYS.get(section.role if section is not None else None)
+    if key is not None:           # 빔 지지 에어조인트 2·3·4호주 (core/station/station_processor.set_airjoint_brackets)
+        from core.parts.cantilever350 import section_brackets, section_items
+        kind, pole_key = key
+        named = [(n, b) for n, b in ((_section_name(b, kind, pole_key), b) for b in pole.brackets or []) if n]
+        if named:
+            mw = cw + max({'run': e, 'f': cs['f_messenger'], 'high': cs['axis_messenger_high'],
+                           'low': cs['axis_messenger_low']}[r]
+                          for _, _, r in section_brackets(dataset, structure, kind, pole_key, [n for n, _ in named]))
+            if upper < mw + cs['upper_clearance'] - 1e-9:
+                warnings = [f'정거장 상부 고리 {upper:g} 가 조가선 + 여유 {mw + cs["upper_clearance"]:.2f} 보다 낮습니다']
+            items = section_items(dataset, structure, g, upper, kind, pole_key,
+                                  section_brackets(dataset, structure, kind, pole_key, [n for n, _ in named]),
+                                  warnings=warnings)
+            for item in items:
+                item.bracket = next((b for n, b in named if n == item.name), None)
+            result.items = items
+            return [result] if result.items else []
     for b in pole.brackets or []:
         if str(getattr(b, 'role', '')) != ComponentRole.BRACKET or b.bracket_type not in ('I', 'O'):
             continue

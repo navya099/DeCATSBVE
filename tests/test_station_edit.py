@@ -437,9 +437,11 @@ def test_verify_compares_rail_tracks_with_own_rail(cfg, tmp_path):
 
 
 def test_airjoint_moved_out_of_station(cfg):
-    """정거장 최우선: 범위와 겹치는 에어조인트는 적용할 때 정거장 밖(원래 위치에 가까운 쪽)으로 옮긴다"""
+    """station.airjoint_in_station = false (예전 결정 A, 정거장 최우선): 범위와 겹치는 에어조인트는 적용할 때 정거장 밖
+    (원래 위치에 가까운 쪽)으로 옮긴다"""
     from core.section_edit import apply_add, find_sections, plan_add
     runner = _run(cfg)
+    runner.dataprocessor.station_overrides = {'airjoint_in_station': False}
     for track in ('main', 'sub'):
         start = next(p.pos for p in runner.poledata[track] if p.pos >= 600)
         apply_add(runner, plan_add(runner, track, start, 'airjoint_2span'), alignment_for)
@@ -459,6 +461,58 @@ def test_airjoint_moved_out_of_station(cfg):
         assert all(not (first <= p.pos <= last) for p in joints[0].poles)        # 정거장 밖
         assert joints[0].end_pos < first                                          # 600m 은 앞쪽이 더 가까움
         assert not [p for p in runner.poledata[track] if p.support == 'beam' and (p.section or p.flowstop)]
+    assert not runner.wire_errors
+
+
+def test_airjoint_kept_in_station_on_beams(cfg):
+    """정거장 안 에어조인트 (기본, 사용자 결정 2026-12 — 호남고속 익산 병행 구간): 빔 지지 에어조인트로 그 자리에.
+    2·4호주 F형 + AJ형, 3호주 AJ형 둘 (하수강이면 정거장 브래킷 + 하수강 평행틀), 1·5호주 장력장치·지선은 그 빔의 기둥,
+    무효선도 기둥 쪽 장력장치로. 전선 오류 없음"""
+    from core.section_edit import apply_add, find_sections, plan_add
+    from core.station.station_airjoint import AJ_ANCHOR_SPEC
+    from enums.component_role import ComponentRole
+    from enums.section_type import SectionType, section_role
+    runner = _run(cfg)
+    starts = {}
+    for track in ('main', 'sub'):
+        starts[track] = next(p.pos for p in runner.poledata[track] if p.pos >= 600)
+        apply_add(runner, plan_add(runner, track, starts[track], 'airjoint_2span'), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    plan = plan_station(runner, 450, 950)
+    assert plan.ok and plan.moves == [] and not plan.problems
+    rng = apply_station(runner, plan, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert rng.moved == ()
+    settings = runner.dataprocessor.get_station_settings()
+    portals = {p.pos: p for p in runner.station_portals}
+    for track in ('main', 'sub'):
+        joints = [s for s in find_sections(runner, track) if s.kind and s.kind.id == 'airjoint_2span'
+                  and s.start_pos < 1500]
+        assert len(joints) == 1 and joints[0].start_pos == starts[track]
+        poles = joints[0].poles
+        assert all(p.support == 'beam' for p in poles)
+        for pole in poles:
+            role = section_role(pole.section)
+            types = sorted(b.bracket_type for b in pole.brackets)
+            if role in (SectionType.AJ_2, SectionType.AJ_4):
+                assert types == ['AJ', 'F'], (pole.pos, types)
+            elif role == SectionType.AJ_MIDDLE:
+                assert types == ['AJ', 'AJ'], (pole.pos, types)
+            else:
+                anchors = [e for e in pole.equipments if e.spec == AJ_ANCHOR_SPEC]
+                assert {str(e.role) for e in anchors} == {ComponentRole.TENSION, ComponentRole.GUY}, pole.pos
+                at = anchors[0].offset[0]
+                if pole.beam_mount in ('hanger', 'shared'):          # 하수강 → 그 빔의 가까운 기둥
+                    from core.station.crossover_anchor import _x_of
+                    x = _x_of(runner, track, pole.pos)
+                    assert any(abs(c.x - (x + at)) < 1e-6 for c in portals[pole.pos].columns), pole.pos
+                    assert pole.anchor_gauge == at
+            if role in (SectionType.AJ_2, SectionType.AJ_MIDDLE, SectionType.AJ_4) and pole.beam_mount == 'hanger':
+                aj = [b for b in pole.brackets if b.bracket_type == 'AJ']
+                assert all(b.index == settings['bracket'][b.spec] for b in aj)
+                assert any(e.type == '평행틀' for e in pole.equipments)
     assert not runner.wire_errors
 
 
@@ -1018,6 +1072,44 @@ def test_station_column_bands(cfg):
     # 하수강 지지(기둥 아님)에는 없음
     assert not any(e.spec == BAND_SPEC for ps in runner.poledata.values() for p in ps
                    if p.beam_mount in ('hanger', 'shared') for e in p.equipments)
+
+
+def test_station_350_beam_airjoint(tmp_path):
+    """350급 빔 지지 에어조인트: 2·3·4호주 F형·AJ형도 350급 계산 (하수강 면 0.05, 상부 고리 7.28 — 3호주 위 조가선
+    7.08 + 여유 0.47 보다 낮으면 경고), 메시 이름은 가동브래킷350"""
+    import pandas as pd
+    from core.parts.cantilever350_poles import pole_cantilevers
+    from core.section_edit import apply_add, plan_add
+    from enums.section_type import SectionType, section_role
+    from tests.test_cantilever350_poles import NAMES
+    from xref_module.index_libmgr import IndexLibrary
+    runner = headless.build_runner({**_station_route(tmp_path), 'speed': 350})
+    runner.idxlib = IndexLibrary(pd.DataFrame([{'인덱스': i, '파일명': n, '경로': n + '.csv'} for i, n in NAMES]))
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner.run()
+    start = next(p.pos for p in runner.poledata['main'] if p.pos >= 600)
+    apply_add(runner, plan_add(runner, 'main', start, 'airjoint_2span'), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    results = {r.pole.uid: r for r in pole_cantilevers(runner)}
+    joint = [p for p in runner.poledata['main'] if p.section is not None and p.support == 'beam']
+    assert len(joint) == 5
+    for pole in joint:
+        role = section_role(pole.section)
+        items = results[pole.uid].items
+        assert len(items) == (1 if role in (SectionType.AJ_START, SectionType.AJ_END) else 2), pole.pos
+        assert all(i.bracket is not None and i.cantilever.hinge_upper[1] == pytest.approx(7.28) for i in items)
+        if pole.beam_mount == 'hanger':
+            assert all(i.cantilever.gauge == pytest.approx(abs(pole.gauge) - 0.05) for i in items)
+        if role == SectionType.AJ_MIDDLE:
+            assert {i.name for i in items} == {'AJ형_중간1', 'AJ형_중간2'}
+            assert any('상부 고리' in w for w in results[pole.uid].warnings)
+        for b in pole.brackets:
+            assert b.bracket_name.startswith('가동브래킷350-'), (pole.pos, b.bracket_name)
+    assert not runner.wire_errors
 
 
 def test_station_350_portal_hanger_and_brackets(tmp_path):

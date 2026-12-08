@@ -302,17 +302,31 @@ def solve_section_pole(dataset, idxlib, catalog, structure, mast_index, kind, po
     if g is None:
         return None
     settings = dataset.get_cantilever_settings(structure)
+    cw = float(dataset.get_contact_wire_height(structure))
+    heights = {'run': float(dataset.get_system_height(structure)), 'f': settings['f_messenger'],
+               'high': settings['axis_messenger_high'], 'low': settings['axis_messenger_low']}
+    brackets = section_brackets(dataset, structure, kind, pole, names)
+    if not brackets:
+        return []
+    mast, upper_y, warnings = _mast_upper(dataset, structure, cw + max(heights[r] for _, _, r in brackets), settings)
+    section, g, more = _sized(dataset, structure, library, mast, full, g)
+    return section_items(dataset, structure, g, upper_y, kind, pole, brackets, mast, warnings + more, section)
+
+
+def section_brackets(dataset, structure, kind, pole, names=None):
+    """평행 개소 전주의 [(오프셋 이름, 브래킷 형식, 역할)] (names 가 있으면 그 이름만)"""
+    return [b for b in dict(SECTION_POLES[kind])[pole] if names is None or b[0] in names]
+
+
+def section_items(dataset, structure, g, upper_y, kind, pole, brackets, mast=None, warnings=(), section=None):
+    """평행 개소 브래킷들의 기하 [PairedCantilever] — 지지면 g(궤도중심 ~ 전주면)·상부 고리 upper_y 가 정해졌을 때.
+    전주(solve_section_pole)와 정거장 빔 지지 에어조인트(cantilever350_poles.solve_station_pole)가 같이 쓴다"""
+    settings = dataset.get_cantilever_settings(structure)
     offset = dataset.get_airjoint_offset if kind == 'airjoint' else dataset.get_airsection_offset
     cw = float(dataset.get_contact_wire_height(structure))
     heights = {'run': float(dataset.get_system_height(structure)), 'f': settings['f_messenger'],
                'high': settings['axis_messenger_high'], 'low': settings['axis_messenger_low']}
-    brackets = [b for b in dict(SECTION_POLES[kind])[pole] if names is None or b[0] in names]
-    if not brackets:
-        return []
     spread = settings['spreader_axis'] if kind == 'airsection' and pole == '중앙주' else settings['spreader']
-    mast, upper_y, warnings = _mast_upper(dataset, structure, cw + max(heights[r] for _, _, r in brackets), settings)
-    section, g, more = _sized(dataset, structure, library, mast, full, g)
-    warnings = warnings + more
     items = []
     for i, (name, bracket_type, role) in enumerate(brackets):
         value = offset(name)

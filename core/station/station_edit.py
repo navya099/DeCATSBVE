@@ -182,9 +182,13 @@ def plan_station(runner, start, end, pairing='', single='', feeder=''):
     plan.all_rails = range_rails(runner, plan.beam_positions, max_gap, exclude)      # 지지점용 (합치지 않음)
     plan.rails = {pos: merge_same_track(rails, settings['same_track_gap'])[0] for pos, rails in plan.all_rails.items()}
     first, last = plan.beam_positions[0], plan.beam_positions[-1]
-    # 겹치는 에어조인트·에어섹션은 적용할 때 정거장 밖으로 옮긴다 (정거장 최우선, section_relocate)
-    from core.station.section_relocate import overlapping_sections
+    # 겹치는 에어섹션(과 분기·건넘선에 걸친 에어조인트)은 적용할 때 옮긴다 (section_relocate). 에어조인트는
+    # station.airjoint_in_station 이면 빔 지지 에어조인트로 그 자리에, 아니면 정거장 밖으로
+    from core.station.section_relocate import busy_zones, overlapping_sections, stays_inside
     movable, broken = overlapping_sections(runner, (MAIN, SUB), first, last)
+    if settings['airjoint_in_station']:
+        zones = busy_zones(plan)
+        movable = [inst for inst in movable if not stays_inside(inst, zones)]
     plan.moves = [f'[{inst.track}] {inst.kind.label} {inst.start_pos:g}m' for inst in movable]
     for inst in broken:
         plan.problems.append(f'[{inst.track}] {inst.start_pos:g}~{inst.end_pos:g}m 은(는) {inst.label} 입니다. '
@@ -346,10 +350,11 @@ def _apply_station(runner, plan, alignment_for):
                        single=plan.single, feeder=plan.feeder)
     first, last = plan.beam_positions[0], plan.beam_positions[-1]
 
-    # 0) 겹치는 에어조인트·에어섹션을 정거장 밖으로 (정거장 최우선)
-    from core.station.section_relocate import relocate_sections
+    # 0) 겹치는 에어섹션·(분기·건넘선에 걸친) 에어조인트를 옮김 — 나머지 에어조인트는 빔 지지 에어조인트로 그대로
+    from core.station.section_relocate import busy_zones, relocate_sections
     others = [r.bounds for r in station_ranges(runner)]
-    moves = relocate_sections(runner, (MAIN, SUB), first, last, alignment_for, others)
+    keep = busy_zones(plan) if settings['airjoint_in_station'] else None
+    moves = relocate_sections(runner, (MAIN, SUB), first, last, alignment_for, others, keep)
     rng.moved = tuple(m.describe() for m in moves)
     failed = [m for m in moves if m.new_start is None]
     if failed:

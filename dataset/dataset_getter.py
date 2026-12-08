@@ -330,6 +330,10 @@ class DatasetGetter:
         # 선로 높이 허용차(m): 본선과 이 안에서 같은 높이로 이어지는 레일만 선로 (사면·지형을 레일로 그린 노선 —
         # core/station/portal.track_blocks)
         'track_height_tolerance': 0.3,
+        # 정거장 안 에어조인트 (사용자 결정 2026-12 — 호남고속 익산 병행 구간처럼 빔 구간 안에서 에어조인트):
+        # True = 빔 지지 에어조인트로 그 자리에 둔다 (분기주축 재배치·건넘선과 겹치는 것만 밖으로),
+        # False = 예전처럼 모두 정거장 밖으로 옮김 (core/station/section_relocate.py). 에어섹션은 늘 밖으로
+        'airjoint_in_station': True,
         # 급전선(AF)·보호선(FPW) — 참고도면 KR DR E-03080 "B" 절연보호방식: 빔 위 전주대용물에 AF, 바깥 기둥에 FPW.
         # mode 'single': 본선·상선 빔 지지점마다 원래 전주 쪽(선로 중심 ± offset)에 전주대용물-1선용 (frame)
         #      'double': 본선·상선이 같은 빔에 있으면 두 선로 가운데에 전주대용물-2선용 하나 (frame_double),
@@ -348,6 +352,18 @@ class DatasetGetter:
         },
     }
     station_overrides = None   # {'gauge': .., 'mast': {...}, 'middle_pole_min_spacing': ..} 실행 설정 입력
+
+    @staticmethod
+    def _flag(value, key):
+        """참/거짓 설정값 (JSON true/false, 문자열 'true'/'false'·'1'/'0' 도 허용)"""
+        if isinstance(value, bool):
+            return value
+        text = str(value).strip().lower()
+        if text in ('true', '1', 'yes', 'on'):
+            return True
+        if text in ('false', '0', 'no', 'off', ''):
+            return False
+        raise ValueError(f'{key} 는 true/false 여야 합니다: {value!r}')
 
     def _portal_beam(self, data):
         """station.portal_beam (없는 키는 기본값). 형식이 틀리면 ValueError"""
@@ -453,6 +469,9 @@ class DatasetGetter:
             'single_track_support': str(over.get('single_track_support',
                                                  data.get('single_track_support', base['single_track_support']))),
             'feeder': {**base['feeder'], **(data.get('feeder') or {})},
+            'airjoint_in_station': self._flag(over.get('airjoint_in_station',
+                                                       data.get('airjoint_in_station', base['airjoint_in_station'])),
+                                              'station.airjoint_in_station'),
             'track_height_tolerance': float(over.get('track_height_tolerance',
                                                      data.get('track_height_tolerance',
                                                               base['track_height_tolerance']))),
