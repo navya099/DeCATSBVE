@@ -421,10 +421,7 @@ class DatasetGetter:
                            # 에어조인트·에어섹션 (A04B01 8-5·8-6, De-CAT350 교재 80쪽): 기준 전차선 ~ 조가선
                            'f_messenger': 1.8, 'axis_messenger_high': 2.0, 'axis_messenger_low': 1.3,
                            # 평행틀 간격 (A04C06 1m, A04C07 1.6m — 에어섹션 중앙주)
-                           'spreader': 1.0, 'spreader_axis': 1.6,
-                           # 평행틀 ㄷ150x75x6.5 (KRS PW 1808 A04D23·A04D25) 플랜지 깊이 — 가동고리 금구가 평행틀 웨브에
-                           # 붙어 전주면 ~ 고리 = mast_to_fitting + 0.075 (A04C06·A04C07 측면도 275 = 200 + 75)
-                           'spreader_depth': 0.075}
+                           'spreader': 1.0, 'spreader_axis': 1.6}
 
     CANTILEVER_FLAGS = {'i_arm': True}     # I 형 수평·보조파이프 (False: 곡선당김금구를 경사파이프에 — 터널 메시 형상)
 
