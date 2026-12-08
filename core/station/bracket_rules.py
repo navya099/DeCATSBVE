@@ -133,6 +133,8 @@ def assign_mounts(portal, pairing, single, bracket_gauge, barriers=(), column_ga
                     continue
                 notes.append(f'{portal.pos}m: 레일 {key} 은(는) 기둥 옆 선로가 아니라 하수강으로 지지')
             mounts[key] = Mount('hanger', x - bracket_gauge if near_left else x + bracket_gauge)
+    for key, k in (getattr(portal, 'lone', None) or {}).items():     # 빔 없이 기둥에 바로 (portal.drop_short_beams)
+        mounts[key] = Mount('column', portal.columns[k].x)
     for rep, others in portal.merged.items():
         for key in others:
             if rep in mounts:        # 붙은 선로: 대표 선로 지지점에 두 번째 브래킷 (하수강은 대표 것)

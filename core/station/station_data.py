@@ -60,6 +60,9 @@ class StationPortal:
     post_number: str = ''
     problems: list[str] = field(default_factory=list)   # 구성하면서 생긴 경고 (빔 상한 초과 등)
     merged: dict[int, list[int]] = field(default_factory=dict)   # 같은 위치라 합친 레일 {대표: [합친 레일]}
+    # 빔 없이 기둥에 바로 다는 선로 {레일: 기둥 번호} — 포탈빔 최소 SPAN 보다 짧은 한 선로 빔을 뺀 것
+    # (portal.drop_short_beams, 호남고속 공주 44035m)
+    lone: dict[int, int] = field(default_factory=dict)
     uid: str = field(default_factory=new_portal_uid)
 
     @property
