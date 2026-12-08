@@ -45,10 +45,15 @@ class AutoRunner(BaseRunner):
         self.log("전주 개수: " + ", ".join(f"{track_label(t)}={len(self.poledata.get(t, []))}개"
                                          for t in track_keys(self)))
         self.log(f"마지막 전주 위치: {self.positions_by_track['main'][-1]}m (종점: {int(self.end_station)}m)")
-        errors = self.processing_errors()
-        if errors:
-            self.log(f'⚠️ 처리 오류 {len(errors)}건 — 아래 전주·전선이 출력에서 빠졌습니다:')
-            for message in errors:
+        missing = list(self.pole_errors) + list(self.wire_errors)
+        if missing:
+            self.log(f'⚠️ 처리 오류 {len(missing)}건 — 아래 전주·전선이 출력에서 빠졌습니다:')
+            for message in missing:
+                self.log(f'  {message}')
+        warnings = self.processing_errors()[len(missing):]   # 조립 점검·350급 브래킷 경고 (출력에는 들어감)
+        if warnings:
+            self.log(f'⚠️ 점검 경고 {len(warnings)}건 — 출력에는 들어갔지만 확인이 필요합니다:')
+            for message in warnings:
                 self.log(f'  {message}')
         self.log('모든 작업 완료')
 

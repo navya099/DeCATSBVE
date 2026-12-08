@@ -43,13 +43,16 @@ def track_offset(runner, track, pos):
 
 
 TRACK_GRADE_RUN = 100.0        # 본선과 같은 높이로 이 길이(m) 이상 이어지면 선로 (사면·지형 레일은 잠깐만 같은 높이)
+TRACK_CROSS_RUN = 400.0        # 본선 높이를 아래→위(위→아래)로 지나가는 구간은 이 길이 이상이어야 선로 (사면이 절·성토 경계를 지남)
 
 
 def track_blocks(main, al, tolerance):
     """레일이 선로로 쓰이는 블록 집합: 본선과 높이 차가 tolerance 이내인 블록이 TRACK_GRADE_RUN 이상 이어지거나
     그려지는 구간 전체(짧은 건넘선·연결 레일)일 때. 사면·지형을 레일로 그린 것(서해선 레일 200·201 — 대부분 수 m 아래,
     성토·절토 경계에서만 50m 이하로 같은 높이)이나 다른 높이로 지나는 다른 노선 구간은 빠지고, 같은 높이로 정거장에
-    들어오는 다른 노선(한국쾌속철도 레일 38~43)은 그 구간만 들어간다. 결과는 레일 선형에 캐시"""
+    들어오는 다른 노선(한국쾌속철도 레일 38~43)은 그 구간만 들어간다. 같은 높이 구간 앞뒤의 높이 차 부호가 반대면
+    (본선 높이를 비스듬히 지나감 — 호남고속 사면 레일 200·201 이 74.3km 절·성토 경계에서 100~150m) TRACK_CROSS_RUN
+    이상일 때만 선로. 결과는 레일 선형에 캐시"""
     key = ('_track_blocks', tolerance)
     cached = al.__dict__.get(key)
     if cached is not None:
@@ -67,14 +70,20 @@ def track_blocks(main, al, tolerance):
                 out.append([b])
         return out
     for vrun in runs(visible):
-        level = []
+        diff = {}
         for b in vrun:
             try:
-                level.append(b if abs(al.elevation(b) - main.elevation(b)) <= tolerance else None)
+                diff[b] = al.elevation(b) - main.elevation(b)
             except ValueError:
-                level.append(None)
-        for grade in runs([b for b in level if b is not None]):
-            if len(grade) == len(vrun) or (grade[-1] - grade[0] + BLOCK) >= TRACK_GRADE_RUN - 1e-6:
+                diff[b] = None
+        for grade in runs([b for b in vrun if diff[b] is not None and abs(diff[b]) <= tolerance]):
+            if len(grade) == len(vrun):
+                result.update(grade)
+                continue
+            length = grade[-1] - grade[0] + BLOCK
+            before, after = diff.get(grade[0] - BLOCK), diff.get(grade[-1] + BLOCK)
+            crossing = before is not None and after is not None and before * after < 0
+            if length >= (TRACK_CROSS_RUN if crossing else TRACK_GRADE_RUN) - 1e-6:
                 result.update(grade)
     al.__dict__[key] = result
     return result

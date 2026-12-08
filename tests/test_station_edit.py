@@ -5,6 +5,7 @@
     레일 4: 상선 오른쪽(본선 +12m 쯤), 650~800m  (상선과 간격 6m 이상 → 중간 기둥)
 """
 import contextlib
+import json
 import io
 import os
 import re
@@ -183,6 +184,8 @@ def test_headless_stations_key(cfg, tmp_path):
     assert summary['stations']['portals'] > 0
     assert len(summary['stations']['plan_problems']) == 1                # 두 번째 범위는 측선 없음
     assert 'rail3' in summary['tracks'] and (tmp_path / 'run' / 'rail3_pole.txt').exists()
+    written = json.loads((tmp_path / 'run' / 'summary.json').read_text(encoding='utf-8'))
+    assert written['stations']['portals'] == summary['stations']['portals']    # 파일에도 정거장 결과
 
 
 def test_hanger_follows_beam_type(cfg):
@@ -564,6 +567,33 @@ def test_slope_rails_are_not_tracks(tmp_path):
     main = runner.polyline_with_sta
     assert track_blocks(main, runner.rail_alignments[3], 0.3) and not track_blocks(main, runner.rail_alignments[9], 0.3)
     assert 9 not in rails_at(runner, 600) and 3 in rails_at(runner, 600)
+
+
+class _FakeAlignment:
+    """track_blocks 용 가짜 선형: 블록(25m)별 높이"""
+    block = 25
+
+    def __init__(self, heights):
+        self.heights = heights
+        self.visible_blocks = sorted(heights)
+
+    def elevation(self, b):
+        return self.heights[b]
+
+
+def test_slope_rail_crossing_main_level_is_not_track():
+    """사면 레일이 절·성토 경계에서 본선 높이를 비스듬히 지나가는 100~150m (호남고속 74.3km 레일 200·201) 는 선로가
+    아님. 같은 높이 앞뒤 높이 차 부호가 같은(내려왔다 다시 내려가는) 구간은 100m 이상이면 선로 그대로"""
+    from core.station.portal import TRACK_CROSS_RUN, track_blocks
+    blocks = [i * 25.0 for i in range(40)]
+    main = _FakeAlignment({b: 0.0 for b in blocks})
+    crossing = _FakeAlignment({b: -2.0 + 0.1 * i for i, b in enumerate(blocks)})     # -2.0 → +1.9, 0.3 안은 7블록
+    assert not track_blocks(main, crossing, 0.3)
+    dip = _FakeAlignment({b: (0.0 if 10 <= i < 16 else -2.0) for i, b in enumerate(blocks)})   # 아래-같은 높이 150m-아래
+    assert track_blocks(main, dip, 0.3) == {blocks[i] for i in range(10, 16)}
+    long_cross = _FakeAlignment({b: (-2.0 if i < 5 else 2.0 if i >= 5 + TRACK_CROSS_RUN / 25 else 0.0)
+                                 for i, b in enumerate(blocks)})
+    assert len(track_blocks(main, long_cross, 0.3)) == TRACK_CROSS_RUN / 25
 
 
 def test_apply_station_rolls_back_on_failure(cfg_xo, monkeypatch):
