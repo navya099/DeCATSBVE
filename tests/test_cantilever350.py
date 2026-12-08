@@ -252,3 +252,51 @@ def test_upper_hinge_from_mast_top():
     # 조가선 7.08 + 0.47 + 2.0 = 9.55 → F 11.40 (A10A04 토공 A 1.65 · E 2.00 = F), 두 브래킷 같은 고리 7.85
     assert axis[0].cantilever.mast == axis[1].cantilever.mast == ('F', 11.4, 9.85)
     assert axis[0].cantilever.hinge_upper == axis[1].cantilever.hinge_upper == pytest.approx((-2.963, 7.85))
+    assert not c.warnings and not b.warnings and not t.warnings and not axis[0].cantilever.warnings
+    # 교량 에어조인트 중앙주: 조가선 7.08 → EG 9.80, B 구멍 묶음 가운데 7.20, 가장 높은 7.35 < 7.55 → 경고
+    bridge_axis = solve_section(ds, Lib(), cat, '교량', 620, 'airjoint')['중앙주']
+    assert bridge_axis[0].cantilever.mast == ('EG', 9.8, 9.8)
+    assert bridge_axis[0].cantilever.hinge_upper[1] == pytest.approx(7.35)
+    assert len(bridge_axis[0].cantilever.warnings) == 1 and '0.20 부족' in bridge_axis[0].cantilever.warnings[0]
+
+
+def test_mast_lengths_match_spec():
+    """자재사양서 KRS PW 1802 부도 1 (토공 T~O)·부도 5 (좌판식 ET~EN) 길이표"""
+    g = DatasetGetter({})
+    earth, bridge = g.get_mast_lengths('토공'), g.get_mast_lengths('교량')
+    assert earth['lengths'] == {'T': 8.6, 'S': 9.0, 'A': 9.4, 'B': 9.8, 'C': 10.2, 'D': 10.6, 'E': 11.0, 'F': 11.4,
+                                'G': 11.9, 'J': 12.5, 'I': 12.9, 'K': 13.5, 'L': 13.9, 'N': 14.9, 'O': 15.9}
+    assert bridge['lengths']['ET'] == 6.6 and bridge['lengths']['EN'] == 12.9 and len(bridge['lengths']) == 16
+    assert earth['drilling'] == bridge['drilling'] == 'H'
+    assert earth['hole_group'] is None and bridge['hole_group'] == {'base': 7.2, 'pitch': 0.05, 'rows': 7}
+    with pytest.raises(ValueError):
+        DatasetGetter({'mast': {'length': {'토공': {'drilling': 'W'}}}}).get_mast_lengths('토공')
+    with pytest.raises(ValueError):
+        DatasetGetter({'mast': {'length': {'교량': {'hole_group': {'base': 7.2, 'pitch': 0.05, 'rows': 6.5}}}}}
+                      ).get_mast_lengths('교량')
+
+
+def test_drilling_s_upper_hinge():
+    """천공형별 S (부도 4): B 구멍 = 전주 상단 − 0.2 → 같은 조가선에서 전주가 짧아진다"""
+    from core.parts.cantilever350 import _mast_upper
+    ds = DatasetGetter({'mast': {'length': {'토공': {'drilling': 'S'}}}})
+    s = ds.get_cantilever_settings('토공')
+    mast, upper, warnings = _mast_upper(ds, '토공', 6.48, s)
+    # 필요 상단 6.48 + 0.47 + 0.2 = 7.15: T 8.60 은 상단 7.05 로 모자람 → S 9.00 (상단 7.45, 고리 7.25)
+    assert mast == ('S', 9.0, 7.45) and upper == pytest.approx(7.25) and not warnings
+
+
+def test_bridge_hole_group():
+    """교량 B 구멍 묶음 (부도 12~14): 가운데 = min(밑동 + 7.20, 상단 − 2.0), ± 0.15 를 0.05 간격.
+    가운데가 여유를 지키면 가운데, 아니면 지키는 가장 낮은 구멍, 없으면 가장 높은 구멍 + 경고"""
+    from core.parts.cantilever350 import _mast_upper, hole_group_upper
+    group = {'base': 7.2, 'pitch': 0.05, 'rows': 7}
+    assert hole_group_upper(0.0, 9.0, 2.0, group, 6.95) == (pytest.approx(7.0), True)     # EE: 가운데 7.00
+    assert hole_group_upper(0.0, 9.4, 2.0, group, 7.30) == (pytest.approx(7.3), True)     # EF: 가운데 7.20 → 7.30
+    assert hole_group_upper(-0.05, 9.35, 2.0, group, 7.55) == (pytest.approx(7.3), False)
+    ds = DatasetGetter({'mast': {'length': {'교량': {'foot': -0.05}}}})
+    s = ds.get_cantilever_settings('교량')
+    mast, upper, warnings = _mast_upper(ds, '교량', 5.08 + 2.0, s)    # A10A04 A −0.05 · E 2.00 = EG
+    assert mast[0] == 'EG' and upper == pytest.approx(7.3) and len(warnings) == 1
+    mast, upper, warnings = _mast_upper(ds, '교량', 20.0, s)
+    assert mast is None and upper is None and '길이표에 없습니다' in warnings[0]
