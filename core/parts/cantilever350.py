@@ -9,7 +9,8 @@ BVE 출력은 구조물별 대표 메시를 그대로 쓰고 (파라메트릭 �
     전주면 x = −g (건식게이지 g = 전주면 ~ 궤도중심)
     하부 피팅(hinge_lower) = (−g + 전주면~피팅, 전차선높이 + m)     m = 표준조립도 A04B01 (아래 fitting_m)
     하부 고정금구(밴드)   = 하부 피팅 − f   (스크립트 '브래킷 높이' 4970 = 5080 + 0 − 110)
-    상부 피팅(hinge_upper) = 하부 피팅 + (0, 브래킷 간격 h)
+    상부 피팅(hinge_upper) = 하부 피팅 + (0, 브래킷 간격 h)  — 전주 길이를 알면 구멍 B (select_mast):
+                              토공 천공형별 H 전주 상단 − 2.0 / S 상단 − 0.2, 교량 H 는 B 구멍 묶음 (밑동 + 7.20 ± 0.15)
     전차선 = (편위, 전차선높이), 조가선 = (편위, 전차선높이 + 가고)
 기둥 전주면: face_gauge / solve_for (카탈로그 기둥 face 포트, KRS PW 1802 H형강 H/2).
 상수(전주면~피팅 0.2, f 0.11, h 1.8, 밴드간격 1.91, 수평파이프 0.6)는 데이터셋 bracket.cantilever.
@@ -22,7 +23,7 @@ BVE 출력은 구조물별 대표 메시를 그대로 쓰고 (파라메트릭 �
 가고는 기준 전차선(데이터셋 CW) 위 조가선 높이.
 """
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 PIPE_GAP = 0.05          # 경사파이프 끝 ~ 상부파이프 끝, 보조파이프 이격 (스크립트 50mm)
 ARM_GAP = 0.055          # 경사파이프 축 ~ 수평파이프 시작 (55mm)
@@ -52,7 +53,7 @@ class Cantilever:
     hinge_lower: tuple
     hinge_upper: tuple
     band_lower: float       # 하부 고정금구(밴드) 높이 = 하부 피팅 − f
-    band_upper: float       # 상부 밴드 높이 = 하부 밴드 + 밴드간격
+    band_upper: float       # 상부 밴드 높이 = 상부 피팅 + (밴드간격 − 간격 − f) (기본 상수로 상부 피팅 높이)
     m: float
     slope: tuple            # 경사파이프 (시작, 끝)
     top: tuple              # 상부파이프
@@ -63,7 +64,9 @@ class Cantilever:
     cw: tuple
     mw: tuple
     steady: tuple = None    # 곡선당김금구 고리 (곡선당김금구용 수직파이프 아래 끝)
+    mast: tuple = None      # (표시, 길이, 상단 높이) — 전주 길이를 골랐을 때 (select_mast)
     drop: tuple = None      # 곡선당김금구용 수직파이프 (수평파이프 — 터널 인장형은 경사파이프 — 에서 고리까지)
+    warnings: list = field(default_factory=list)   # 사양과 맞지 않는 점 (전주 길이 없음, 교량 B 구멍 여유 부족 …)
 
     def lengths(self):
         """{파이프: 길이(m)} — 물량용"""
@@ -89,13 +92,13 @@ def _strut(slope, top, theta):
     return (xm + t * a1, ym + t * b1), _at((xm, ym), PIPE_GAP, theta + math.pi / 2)
 
 
-def solve(gauge, stagger, cw_height, system_height, bracket_type, settings, lift=0.0):
+def solve(gauge, stagger, cw_height, system_height, bracket_type, settings, lift=0.0, upper_y=None):
     """전주 하나의 가동브래킷 기하. gauge = 전주면 ~ 궤도중심 (m, 양수), stagger = 편위 (전주 쪽 −),
     bracket_type 'I' / 'O', settings = DatasetGetter.get_cantilever_settings(구조물)
     (settings['i_arm'] 이 False 면 I 형은 수평·보조파이프 없이 곡선당김금구를 경사파이프에 — 터널).
     cw_height = 기준 전차선 높이 (고리 높이의 기준), system_height = 기준 전차선 ~ 조가선.
     lift > 0 이면 비작용 전차선을 그만큼 들어 수평파이프에 바로 건다 (A04B01 8-5: 수평파이프 = 기준 + 들림,
-    곡선당김금구 없음)"""
+    곡선당김금구 없음). upper_y 를 주면 상부 피팅 높이 (전주 상단 − 2.0, select_mast) — 없으면 하부 + 간격"""
     f = settings['fitting_rise']
     mast_gap = settings['mast_to_fitting']
     m = fitting_m(gauge - mast_gap)
@@ -105,7 +108,7 @@ def solve(gauge, stagger, cw_height, system_height, bracket_type, settings, lift
     theta = math.atan(vertical / horizontal) + math.atan(SLOPE_DROP / slope_l)
 
     lower = (-gauge + mast_gap, cw_height + m)
-    upper = (lower[0], lower[1] + settings['spacing'])
+    upper = (lower[0], lower[1] + settings['spacing'] if upper_y is None else upper_y)
     slope_end = _at(lower, slope_l, theta)
     top_end = _at(slope_end, PIPE_GAP, theta + math.pi / 2)
 
@@ -138,7 +141,8 @@ def solve(gauge, stagger, cw_height, system_height, bracket_type, settings, lift
         drop = None if lift > 0 else ((x, arm_start[1]), (x, steady_y))
 
     band = lower[1] - f
-    return Cantilever(hinge_lower=lower, hinge_upper=upper, band_lower=band, band_upper=band + settings['band_spacing'],
+    band_up = upper[1] + settings['band_spacing'] - settings['spacing'] - f
+    return Cantilever(hinge_lower=lower, hinge_upper=upper, band_lower=band, band_upper=band_up,
                       m=m, slope=slope, top=top, arm=arm, rigid=rigid, strut=strut, theta=theta,
                       cw=(stagger, cw_height + lift), mw=(stagger, cw_height + system_height),
                       steady=drop[1] if drop else None, drop=drop)
@@ -152,14 +156,68 @@ def face_gauge(gauge, mast_spec):
     return abs(float(gauge)) - abs(mast_spec.port('face')[0])
 
 
+def top_to_upper(table, settings):
+    """전주 상단 ~ 상부 고리(구멍 B) — 천공형별 (KRS PW 1802 부도 3·4): H(급전선 선로 내측) 2.0, S(외측) 0.2"""
+    return settings['top_to_upper_s'] if table.get('drilling') == 'S' else settings['top_to_upper']
+
+
+def select_mast(foot, lengths, mw_height, settings, top_gap=None):
+    """전주 길이 선택 (조립도 A10A04 길이표 역산): 상부 고리(전주 상단 − top_gap, 구멍 B) ≥ 조가선 + upper_clearance
+    인 가장 짧은 전주. foot = RL 기준 전주 밑동, lengths = {표시: 길이}, mw_height = 그 전주에서 가장 높은 조가선,
+    top_gap = 전주 상단 ~ 상부 고리 (없으면 settings top_to_upper — 천공형별 H).
+    반환 (표시, 길이, 상단 높이). 표에 맞는 길이가 없으면 None"""
+    gap = settings['top_to_upper'] if top_gap is None else top_gap
+    need = mw_height + settings['upper_clearance'] + gap
+    fits = sorted((length, mark) for mark, length in lengths.items() if foot + length >= need - 1e-9)
+    if not fits:
+        return None
+    length, mark = fits[0]
+    return mark, length, round(foot + length, 6)
+
+
+def hole_group_upper(foot, top, top_gap, group, need):
+    """교량 H형강주 B 구멍 묶음 (KRS PW 1802 부도 12~14): 가운데 = min(밑동 + base, 상단 − top_gap) — 표의 A1 이
+    EE 2.00, EF 이상은 길이 − 7.20 — 에서 rows 단을 pitch 간격으로. 가운데가 need(조가선 + 여유) 이상이면 가운데,
+    아니면 need 이상인 가장 낮은 구멍, 그것도 없으면 가장 높은 구멍. 반환 (구멍 높이, 여유를 지켰는지)"""
+    center = min(foot + group['base'], top - top_gap)
+    holes = [round(center + (k - (group['rows'] - 1) / 2) * group['pitch'], 6) for k in range(group['rows'])]
+    ok = [h for h in holes if h >= max(need, center) - 1e-9]
+    return (ok[0], True) if ok else (holes[-1], False)
+
+
+def _mast_upper(dataset, structure, mw_height, settings):
+    """(전주 선택, 상부 고리 높이, 경고 목록) — 길이표가 없으면 (None, None, []) → 상부 고리 = 하부 + 간격"""
+    table = dataset.get_mast_lengths(structure)
+    if not table:
+        return None, None, []
+    gap = top_to_upper(table, settings)
+    mast = select_mast(table['foot'], table['lengths'], mw_height, settings, gap)
+    if mast is None:
+        return None, None, [f'{structure}: 조가선 {mw_height:.2f} 에 맞는 전주 길이가 길이표에 없습니다 '
+                            f'(가장 긴 {max(table["lengths"].values()):.2f}) — 상부 고리를 하부 + 간격으로 계산']
+    group = table.get('hole_group')
+    if group is None or table.get('drilling') == 'S':
+        return mast, mast[2] - gap, []
+    need = mw_height + settings['upper_clearance']
+    upper, ok = hole_group_upper(table['foot'], mast[2], gap, group, need)
+    warn = [] if ok else [f'{structure} 전주 {mast[0]} {mast[1]:.2f}: B 구멍 최고 {upper:.2f} 가 조가선 + 여유 '
+                          f'{need:.2f} 보다 낮습니다 ({need - upper:.2f} 부족, KRS PW 1802 교량 B 구멍 묶음)']
+    return mast, upper, warn
+
+
 def solve_for(dataset, idxlib, catalog, structure, mast_index, stagger, bracket_type):
-    """데이터셋(DatasetGetter)·카탈로그로 구조물·기둥의 가동브래킷 기하. 기둥 전주면을 모르면 None"""
+    """데이터셋(DatasetGetter)·카탈로그로 구조물·기둥의 가동브래킷 기하. 기둥 전주면을 모르면 None.
+    전주 길이표(mast.length)가 있으면 전주를 골라 상부 고리 = 구멍 B (_mast_upper). 사양과 맞지 않으면 c.warnings"""
     from core.parts.assemble import _name
     g = face_gauge(dataset.get_pole_gauge(structure), catalog.get(_name(idxlib, mast_index)))
     if g is None:
         return None
-    return solve(g, stagger, float(dataset.get_contact_wire_height(structure)),
-                 float(dataset.get_system_height(structure)), bracket_type, dataset.get_cantilever_settings(structure))
+    settings = dataset.get_cantilever_settings(structure)
+    cw, e = float(dataset.get_contact_wire_height(structure)), float(dataset.get_system_height(structure))
+    mast, upper_y, warnings = _mast_upper(dataset, structure, cw + e, settings)
+    c = solve(g, stagger, cw, e, bracket_type, settings, upper_y=upper_y)
+    c.mast, c.warnings = mast, warnings
+    return c
 
 
 # 에어조인트·에어섹션 전주 구성 (core/airjoint/aj_bracket_adder.py, core/airsection/as_bracket_adder.py 와 같은 짝):
@@ -199,12 +257,15 @@ def solve_section(dataset, idxlib, catalog, structure, mast_index, kind):
     out = {}
     for pole, brackets in SECTION_POLES[kind]:
         spread = settings['spreader_axis'] if kind == 'airsection' and pole == '중앙주' else settings['spreader']
+        # 한 전주(평행틀)의 두 브래킷은 고리를 같이 쓴다 — 더 높은 조가선으로 전주 길이 (A10A04 E 1.40/1.80/2.00)
+        mast, upper_y, warnings = _mast_upper(dataset, structure, cw + max(heights[r] for _, _, r in brackets), settings)
         items = []
         for i, (name, bracket_type, role) in enumerate(brackets):
             value = offset(name)
             stagger = abs(float(value.get('x', 0))) * (-1 if bracket_type == 'I' else 1)   # I 는 전주 쪽
             lift = abs(float(value.get('y', 0) or 0)) if role == 'f' else 0.0
-            c = solve(g, stagger, cw, heights[role], bracket_type, settings, lift=lift)
+            c = solve(g, stagger, cw, heights[role], bracket_type, settings, lift=lift, upper_y=upper_y)
+            c.mast, c.warnings = mast, [f'{pole} {w}' for w in warnings]
             items.append(PairedCantilever(name, bracket_type, role, (i - 0.5) * spread, c))
         out[pole] = items
     return out

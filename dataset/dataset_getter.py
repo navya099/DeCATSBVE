@@ -421,9 +421,54 @@ class DatasetGetter:
                            # 에어조인트·에어섹션 (A04B01 8-5·8-6, De-CAT350 교재 80쪽): 기준 전차선 ~ 조가선
                            'f_messenger': 1.8, 'axis_messenger_high': 2.0, 'axis_messenger_low': 1.3,
                            # 평행틀 간격 (A04C06 1m, A04C07 1.6m — 에어섹션 중앙주)
-                           'spreader': 1.0, 'spreader_axis': 1.6}
+                           'spreader': 1.0, 'spreader_axis': 1.6,
+                           # 상부 고리 = 전주 상단 − 2.0 (KRS PW 1802 부도 3 천공형별 H 구멍 B, S 는 부도 4 상단 − 0.2),
+                           # 전주 길이는 상부 고리 ≥ 조가선 + 0.47 인 가장 짧은 것 (A10A04 길이표 역산 — get_mast_lengths)
+                           'top_to_upper': 2.0, 'top_to_upper_s': 0.2, 'upper_clearance': 0.47}
 
     CANTILEVER_FLAGS = {'i_arm': True}     # I 형 수평·보조파이프 (False: 곡선당김금구를 경사파이프에 — 터널 메시 형상)
+
+    # 350급 H형주 길이 (조립도 A10A04 '전주길이 및 기초상세도'): {구조물: {foot: RL 기준 전주 밑동 높이, lengths: {표시: 길이}}}.
+    # 교량 foot = 베이스플레이트 A (+ 위), 토공(묻힘) foot = 0.10 − A — 표를 '상부 고리 ≥ 조가선 + 0.47' 로 역산하면 교량은
+    # 모든 칸이 맞고 토공은 A 를 0.10 깊게 잡아야 맞는다. 토공 A 기본 1.65 (표 1.45~3.85). 터널(하수강)은 길이 선택 없음.
+    # 길이 표시·값은 자재사양서 KRS PW 1802 부도 1(토공 T~O)·부도 5(좌판식 ET~EN). drilling = 천공형별 'H'/'S',
+    # hole_group = 교량 B 구멍 묶음 {base, pitch, rows} (없으면 상부 고리 = 상단 − top_to_upper)
+    MAST_LENGTH_DEFAULTS = {
+        '토공': {'foot': -1.55, 'drilling': 'H',
+               'lengths': {'T': 8.6, 'S': 9.0, 'A': 9.4, 'B': 9.8, 'C': 10.2, 'D': 10.6, 'E': 11.0, 'F': 11.4, 'G': 11.9,
+                           'J': 12.5, 'I': 12.9, 'K': 13.5, 'L': 13.9, 'N': 14.9, 'O': 15.9}},
+        '교량': {'foot': 0.0, 'drilling': 'H',
+               'lengths': {'ET': 6.6, 'ES': 7.0, 'EA': 7.4, 'EB': 7.8, 'EC': 8.2, 'ED': 8.6, 'EE': 9.0, 'EF': 9.4,
+                           'EG': 9.8, 'EH': 10.2, 'EI': 10.6, 'EJ': 11.0, 'EK': 11.4, 'EL': 11.9, 'EM': 12.5, 'EN': 12.9},
+               # 교량용 H형강 천공형별 H 의 B 구멍 묶음 (부도 12~14): 가운데 = 밑동(좌판 포함) + 7.20 (A1 = 길이 − 7.20,
+               # 최소 2.00 = EE), Φ18 7단 50 간격 (± 0.15)
+               'hole_group': {'base': 7.2, 'pitch': 0.05, 'rows': 7}},
+    }
+
+    def get_mast_lengths(self, structure):
+        """350급 전주 길이표 {foot, lengths} (데이터셋 mast.length.<구조물>, 없는 키는 기본값). 표가 없는 구조물은 None"""
+        given = ((self.dataset.get('mast') or {}).get('length') or {}).get(structure) or {}
+        default = self.MAST_LENGTH_DEFAULTS.get(structure)
+        if default is None and not given:
+            return None
+        value = {**(default or {'foot': 0.0, 'lengths': {}}), **given}
+        foot, lengths, group = value['foot'], value['lengths'], value.get('hole_group')
+        drilling = value.get('drilling', 'H')
+        if drilling not in ('H', 'S'):
+            raise ValueError(f"mast.length.{structure}.drilling 은 'H' 또는 'S' 여야 합니다 ({drilling!r})")
+        if group is not None and (not isinstance(group, dict) or any(
+                isinstance(group.get(k), bool) or not isinstance(group.get(k), (int, float)) or group.get(k) <= 0
+                for k in ('base', 'pitch', 'rows')) or group['rows'] != int(group['rows'])):
+            raise ValueError(f'mast.length.{structure}.hole_group 은 {{base, pitch, rows(정수)}} (>0) 여야 합니다')
+        if isinstance(foot, bool) or not isinstance(foot, (int, float)):
+            raise ValueError(f'mast.length.{structure}.foot 는 숫자여야 합니다 ({foot!r})')
+        if not isinstance(lengths, dict) or not lengths or any(
+                isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0 for v in lengths.values()):
+            raise ValueError(f'mast.length.{structure}.lengths 는 {{표시: 길이(>0)}} 여야 합니다')
+        return {'foot': float(foot), 'drilling': drilling,
+                'lengths': {str(k): float(v) for k, v in lengths.items()},
+                'hole_group': None if group is None else {'base': float(group['base']), 'pitch': float(group['pitch']),
+                                                          'rows': int(group['rows'])}}
 
     def get_cantilever_settings(self, structure=None):
         """350급 가동브래킷 계산 상수 (데이터셋 bracket.cantilever, 없는 키는 기본값 — 구버전 데이터셋 호환).
