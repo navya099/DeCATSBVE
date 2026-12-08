@@ -165,3 +165,21 @@ def describe_frame(item):
     frame, bracket, hinge, dx, dy = item
     where = '상부' if hinge == 'hinge_upper' else '하부'
     return f'{bracket} {where} 고리와 {frame} 귀가 x {dx:+.3f}m · y {dy:+.3f}m 어긋남 (맞물림 오차)'
+
+
+SPLIT_FRAME_PARTS = {'upper': '상부', 'lower': '하부'}
+
+
+def split_frame_parts(idxlib, parts, length):
+    """350급 상·하부 평행틀 {key: (인덱스, 이름)} (데이터셋 spreader_parts.<length>). 이름은 인덱스 라이브러리, 없으면
+    생성 메시 이름 '평행틀상부-1M' 등 (tools/split_spreader350.py — 카탈로그 귀 포트를 찾을 수 있게). parts 가 None 이면 None"""
+    if parts is None:
+        return None
+    out = {}
+    for key, index in parts.items():
+        try:
+            name = idxlib.get_name(index) if idxlib is not None else None
+        except Exception:  # noqa: BLE001 - 라이브러리 형식과 무관하게 없는 것으로
+            name = None
+        out[key] = (index, name or f'평행틀{SPLIT_FRAME_PARTS[key]}-{length.upper()}')
+    return out
