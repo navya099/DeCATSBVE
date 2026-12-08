@@ -1140,6 +1140,7 @@ def test_station_350_beam_airjoint(tmp_path):
     from tests.test_cantilever350_poles import NAMES
     from xref_module.index_libmgr import IndexLibrary
     runner = headless.build_runner({**_station_route(tmp_path), 'speed': 350})
+    runner.dataprocessor.station_overrides = {'beams_at_turnouts_only': False}   # 빔 단면을 시험 (mast_zone 은 따로)
     runner.idxlib = IndexLibrary(pd.DataFrame([{'인덱스': i, '파일명': n, '경로': n + '.csv'} for i, n in NAMES]))
     with contextlib.redirect_stdout(io.StringIO()):
         runner.run()
@@ -1219,6 +1220,7 @@ def test_station_350_portal_hanger_and_brackets(tmp_path):
     from tests.test_cantilever350_poles import NAMES
     from xref_module.index_libmgr import IndexLibrary
     runner = headless.build_runner({**_station_route(tmp_path), 'speed': 350})
+    runner.dataprocessor.station_overrides = {'beams_at_turnouts_only': False}   # 빔 단면을 시험 (mast_zone 은 따로)
     runner.idxlib = IndexLibrary(pd.DataFrame([{'인덱스': i, '파일명': n, '경로': n + '.csv'} for i, n in NAMES]))
     with contextlib.redirect_stdout(io.StringIO()):
         runner.run()
@@ -1267,6 +1269,7 @@ def test_station_350_portal_feeder_and_fpw(tmp_path):
     from tests.test_cantilever350_poles import NAMES
     from xref_module.index_libmgr import IndexLibrary
     runner = headless.build_runner({**_station_route(tmp_path), 'speed': 350})
+    runner.dataprocessor.station_overrides = {'beams_at_turnouts_only': False}   # 빔 단면을 시험 (mast_zone 은 따로)
     runner.idxlib = IndexLibrary(pd.DataFrame([{'인덱스': i, '파일명': n, '경로': n + '.csv'} for i, n in NAMES]))
     with contextlib.redirect_stdout(io.StringIO()):
         runner.run()
@@ -1298,3 +1301,54 @@ def test_station_350_portal_feeder_and_fpw(tmp_path):
     listing = open(write_mast350_files(runner, str(tmp_path))['list'], encoding='utf-8').read()
     assert '전주대용물350-A04D49-125-2.69m' in listing
     assert runner.wire_errors == [] if hasattr(runner, 'wire_errors') else True
+
+
+def test_mast_zone_helpers():
+    """빔은 분기구간만: 다른 선로 개별 전주 측점 = 평행 측점에 닿는 경간 가운데, 방향 = 본선·상선 쪽 (승강장이면 반대)"""
+    from core.station.mast_zone import beams_at_turnouts_only, check_beam_mode, mast_side, side_mast_positions
+    assert side_mast_positions([0, 50, 100, 150, 200], {100, 150}) == [75, 125, 175]
+    assert mast_side(-6.5, [0.0, 4.8], [], 3.27) == 1 and mast_side(11.3, [0.0, 4.8], [], 3.27) == -1
+    assert mast_side(-6.5, [0.0, 4.8], [(-4.0, -2.0)], 3.27) == -1          # 안쪽 자리가 승강장이면 바깥
+    assert mast_side(-5.0, [0.0, 4.4], [], 3.27, [0.0, 4.4]) == -1         # 안쪽은 본선에서 1.73m — 바깥
+    assert mast_side(-5.0, [0.0], [(-9.0, -7.0)], 3.27, [0.0]) is None    # 둘 다 안 됨
+    assert beams_at_turnouts_only('', {'beams_at_turnouts_only': True})
+    assert not beams_at_turnouts_only('all', {'beams_at_turnouts_only': True})
+    assert beams_at_turnouts_only('turnout', {})
+    with pytest.raises(ValueError):
+        check_beam_mode('bogus')
+
+
+def test_station_350_parallel_tracks_on_masts(tmp_path):
+    """350급 정거장 (railway_350 station.beams_at_turnouts_only): 선로가 평행한 측점은 빔 없이 본선·상선 원래 전주,
+    다른 선로는 본선 전주와 엇갈린 측점에 개별 전주 (사용자 결정 2026-12, 호남고속 공주 승강장)"""
+    from core.station.mast_zone import MAST_CLEARANCE
+    from core.station.portal import rails_at
+    runner = headless.build_runner({**_station_route(tmp_path), 'speed': 350})
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner.run()
+    plan = plan_station(runner, 450, 950)
+    assert any('빔은 분기구간만' in n for n in plan.notes)
+    rng = apply_station(runner, plan, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert rng.mast_positions and not set(rng.mast_positions) & set(rng.positions)
+    assert not {p.pos for p in runner.station_portals} & set(rng.mast_positions)
+    main = {p.pos: p for p in runner.poledata['main']}
+    assert all(getattr(main[pos], 'support', 'mast') == 'mast' for pos in rng.mast_positions)
+    side = [(t, p) for t, ps in runner.poledata.items() if t.startswith('rail') for p in ps
+            if getattr(p, 'support', 'mast') == 'mast']
+    assert side
+    for track, pole in side:
+        assert pole.pos not in main                                     # 본선 전주와 엇갈림
+        key = int(track.removeprefix('rail'))
+        rails = rails_at(runner, pole.pos)
+        at = rails[key] + pole.gauge
+        assert all(abs(x - at) >= MAST_CLEARANCE for k, x in rails.items() if k != key)
+        assert pole.brackets and not [e for e in pole.equipments if e.type == '급전선설비']
+    assert not runner.wire_errors and not runner.pole_errors
+    # 정거장별로 빔 전 구간
+    runner2 = headless.build_runner({**_station_route(tmp_path), 'speed': 350})
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner2.run()
+    rng2 = apply_station(runner2, plan_station(runner2, 450, 950, beams='all'), alignment_for)
+    assert rng2.mast_positions == [] and '빔 전 구간' in rng2.rules_label

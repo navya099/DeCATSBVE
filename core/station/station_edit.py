@@ -26,6 +26,7 @@ from core.station.bracket_rules import (FEEDER_MODES, PAIRING_RULES, SINGLE_RULE
                                        check_feeder_mode, check_rules, describe_mounts)
 from core.station.crossover import CROSSOVER_MOUNTS, cluster, crossover_keys_at, find_crossovers
 from core.station.portal import compose_portal, merge_same_track, rail_offset, rails_at, range_rails, station_rails
+from core.station.mast_zone import BEAM_MODES, beams_at_turnouts_only, check_beam_mode
 from core.station.platform import platform_spans
 from core.station.station_processor import set_hanger_for_beam
 from core.tracks import MAIN, SUB, parse_rail_track, rail_index, rail_track, sort_tracks
@@ -47,6 +48,9 @@ class StationRange:
     # 이웃 선로 간격이 이 값 이상이면 중간 기둥 (0 = 데이터셋 station.middle_pole_min_spacing). 공주역처럼 본선·부본선
     # 사이(6.5m)에 중간 기둥이 없는 정거장
     middle_spacing: float = 0.0
+    # 빔 범위 '' (데이터셋 station.beams_at_turnouts_only) / 'all' / 'turnout' (평행 구간은 개별 전주 — mast_zone)
+    beams: str = ''
+    mast_positions: list = field(default_factory=list)   # 빔 없이 개별 전주로 둔 본선 전주 측점
     # 건넘선 전차선 인류 계획 (core/station/crossover_anchor.plan_anchors) — rebuild 가 모선 전주에 붙인다
     anchors: list = field(default_factory=list)
 
@@ -74,7 +78,8 @@ class StationRange:
         spacing = getattr(self, 'middle_spacing', 0.0)
         return (f"{PAIRING_RULES.get(self.pairing, '기본값')} / 남는 선로 {SINGLE_RULES.get(self.single, '기본값')}"
                 f" / 급전선 {FEEDER_MODES.get(getattr(self, 'feeder', ''), '기본값')}"
-                f" / 중간 기둥 {f'{spacing:g}m 이상' if spacing else '기본값'}")
+                f" / 중간 기둥 {f'{spacing:g}m 이상' if spacing else '기본값'}"
+                f" / {BEAM_MODES.get(getattr(self, 'beams', ''), '빔 범위 기본값')}")
 
 
 @dataclass
@@ -92,6 +97,7 @@ class StationPlan:
     single: str = ''
     feeder: str = ''
     middle_spacing: float = 0.0                               # 0 = 데이터셋 middle_pole_min_spacing
+    beams: str = ''                                           # 빔 범위 ('' = 데이터셋, 'all', 'turnout')
     crossovers: list = field(default_factory=list)            # 정거장에 넣는 건넘선 (Crossover)
     crossover_beams: list = field(default_factory=list)       # 건넘선 한가운데에 새로 세울 빔 측점
     turnouts: list = field(default_factory=list)              # 범위 안 분기기 (Turnout)
@@ -128,7 +134,7 @@ def track_of_rail(runner, key):
     return rail_track(key)
 
 
-def plan_station(runner, start, end, pairing='', single='', feeder='', middle_spacing=0.0):
+def plan_station(runner, start, end, pairing='', single='', feeder='', middle_spacing=0.0, beams=''):
     """범위 안에서 빔을 세울 측점과 측점별 선로. 적용 전 확인용 (runner 는 바꾸지 않음).
     pairing·single = 브래킷 설치 규칙, feeder = 급전선 전주대용물 방식 (빈 값이면 데이터셋 기본값),
     middle_spacing = 이 정거장의 중간 기둥 간격 (0 이면 데이터셋 station.middle_pole_min_spacing)"""
@@ -138,7 +144,9 @@ def plan_station(runner, start, end, pairing='', single='', feeder='', middle_sp
     if feeder:
         check_feeder_mode(feeder)
     middle_spacing = check_middle_spacing(middle_spacing)
-    plan = StationPlan(start, end, pairing=pairing, single=single, feeder=feeder, middle_spacing=middle_spacing)
+    beams = check_beam_mode(beams)
+    plan = StationPlan(start, end, pairing=pairing, single=single, feeder=feeder, middle_spacing=middle_spacing,
+                       beams=beams)
     if not getattr(runner, 'rail_alignments', None):
         plan.problems.append('rail_info 의 선로 정보가 없습니다 (info 폴더에 rail_info.txt 가 있어야 합니다).')
         return plan
@@ -205,7 +213,18 @@ def plan_station(runner, start, end, pairing='', single='', feeder='', middle_sp
         plan.problems.append(f'[{inst.track}] {inst.start_pos:g}~{inst.end_pos:g}m 은(는) {inst.label} 입니다. '
                              '먼저 구간 편집기에서 정리하세요.')
     rules = (pairing or settings['bracket_pairing'], single or settings['single_track_support'])
+    masts = set()
+    if beams_at_turnouts_only(beams, settings):          # 평행 구간은 빔 없이 개별 전주 (적용할 때 다시 판정)
+        from core.station.mast_zone import parallel_positions
+        fixed = set(plan.crossover_beams) | {p for p, _, _ in plan.turnout_beams}
+        masts = parallel_positions(runner, plan.beam_positions, plan.all_rails, plan.crossovers, fixed)
+        if masts:
+            plan.notes.append(f'빔은 분기구간만: 평행 구간 {len(masts)}개 측점({min(masts):g}~{max(masts):g}m)은 빔 없이 '
+                              '본선·상선 전주 + 다른 선로 개별 전주 (본선 전주와 엇갈림)')
     for pos in plan.beam_positions:
+        if pos in masts:
+            plan.mounts[pos] = '빔 없음 — 개별 전주'
+            continue
         barriers = [_crossover_x(runner, c, pos) for c in plan.crossovers if c.covers(pos)]
         portal = compose_portal(pos, plan.rails[pos], settings, obstacles=column_obstacles(runner, pos, plan.rails[pos]),
                                platforms=platform_spans(runner, pos))
@@ -240,7 +259,8 @@ class StationDetection:
     min_positions: int = 3
 
 
-def detect_stations(runner, min_positions=None, merge_gap=None, pairing='', single='', feeder='', middle_spacing=0.0):
+def detect_stations(runner, min_positions=None, merge_gap=None, pairing='', single='', feeder='', middle_spacing=0.0,
+                    beams=''):
     """노선 전체에서 정거장 구간 자동 판정 (runner 는 바꾸지 않음). 이미 지정한 정거장 범위 안은 건너뛴다.
     min_positions: 정거장으로 볼 최소 빔 측점 수 (없으면 데이터셋 station.auto_min_positions)
     merge_gap: 빔 측점 조건이 안 되는 전주가 이 개수 이하로 끼어 있으면 앞뒤를 한 정거장으로 (station.auto_merge_gap)"""
@@ -333,7 +353,7 @@ def detect_stations(runner, min_positions=None, merge_gap=None, pairing='', sing
         else:
             merged.append([a, b])
     for a, b in merged:
-        result.plans.append(plan_station(runner, a, b, pairing, single, feeder, middle_spacing))
+        result.plans.append(plan_station(runner, a, b, pairing, single, feeder, middle_spacing, beams))
     return result
 
 
@@ -365,7 +385,8 @@ def _apply_station(runner, plan, alignment_for):
     settings = runner.dataprocessor.get_station_settings()
     gauge = settings['bracket_gauge']
     rng = StationRange(plan.start, plan.end, positions=plan.beam_positions, pairing=plan.pairing,
-                       single=plan.single, feeder=plan.feeder, middle_spacing=getattr(plan, 'middle_spacing', 0.0))
+                       single=plan.single, feeder=plan.feeder, middle_spacing=getattr(plan, 'middle_spacing', 0.0),
+                       beams=getattr(plan, 'beams', ''))
     first, last = plan.beam_positions[0], plan.beam_positions[-1]
 
     # 0) 겹치는 에어섹션·(분기·건넘선에 걸친) 에어조인트를 옮김 — 나머지 에어조인트는 빔 지지 에어조인트로 그대로
@@ -409,12 +430,22 @@ def _apply_station(runner, plan, alignment_for):
     marks = set(extra) | (set(group) if group else set())
     span = (min(marks), max(marks)) if required else group
 
-    def is_beam(pos):
+    def in_span(pos):
         return (span is not None and span[0] <= pos <= span[1]) or pos in extra
-    beam_positions = sorted({p.pos for p in runner.poledata.get(MAIN, []) if is_beam(p.pos)} | extra)
-    rng.positions = beam_positions
-    all_rails = range_rails(runner, beam_positions, settings['max_track_gap'],
+    station_positions = sorted({p.pos for p in runner.poledata.get(MAIN, []) if in_span(p.pos)} | extra)
+    all_rails = range_rails(runner, station_positions, settings['max_track_gap'],
                             lambda pos: crossover_keys_at(plan.crossovers, pos))
+    # 빔은 분기구간에만 (mast_zone): 선로가 평행한 측점은 빔 없이 본선·상선 원래 전주 + 다른 선로 개별 전주
+    masts = set()
+    if beams_at_turnouts_only(rng.beams, settings):
+        from core.station.mast_zone import parallel_positions
+        masts = parallel_positions(runner, station_positions, all_rails, plan.crossovers, extra)
+    rng.mast_positions = sorted(masts)
+
+    def is_beam(pos):
+        return in_span(pos) and pos not in masts
+    beam_positions = [p for p in station_positions if p not in masts]
+    rng.positions = beam_positions
     from core.alignment.rail_alignment import main_hidden
     for track in (MAIN, SUB):
         for pole in runner.poledata.get(track, []):
@@ -451,6 +482,10 @@ def _apply_station(runner, plan, alignment_for):
                                                    side * gauge, None, 'I', track, side)
             pole.support = 'beam'
             poles.append(pole)
+    if masts:
+        from core.station.mast_zone import add_side_masts
+        keys = {k for pos in station_positions for k in (all_rails.get(pos) or {})}
+        add_side_masts(runner, station_positions, main_poles, masts, keys)
     # 2-1) 건넘선 선로: 빔 측점(애자·지지금구), 구간 안 일반 전주 측점(그 전주 쪽), 양 끝(전선 끝점)
     from core.station.crossover_anchor import junction, plan_anchors
     spans = settings['crossover'].get('anchor_spans', 3)

@@ -39,4 +39,7 @@ class NormalSectionProcessor:
 
         #pole에 기록
         pole.mast = mast
-        pole.equipments.append(equipment)
+        # 급전선·보호선은 본선·상선 전주에만 — 다른 선로(railN) 개별 전주(정거장 평행 구간, core/station/mast_zone)는 없음
+        from core.tracks import parse_rail_track
+        if parse_rail_track(getattr(pole, 'track', '') or '') is None:
+            pole.equipments.append(equipment)

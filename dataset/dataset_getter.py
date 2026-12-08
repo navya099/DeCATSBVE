@@ -334,6 +334,10 @@ class DatasetGetter:
         # True = 빔 지지 에어조인트로 그 자리에 둔다 (분기주축 재배치·건넘선과 겹치는 것만 밖으로),
         # False = 예전처럼 모두 정거장 밖으로 옮김 (core/station/section_relocate.py). 에어섹션은 늘 밖으로
         'airjoint_in_station': True,
+        # 빔은 분기구간에만 (사용자 결정 2026-12 — 고속선 정거장은 승강장 구간에 빔 없이 선로마다 개별 전주):
+        # True = 분기·건넘선에서 갈라진 선로가 본선과 평행해진 측점은 빔 없이 본선·상선은 원래 전주, 다른 선로는 본선
+        # 전주와 엇갈린 측점(경간 가운데)에 개별 전주 (core/station/mast_zone.py). 정거장마다 바꿀 수 있음
+        'beams_at_turnouts_only': False,
         # 급전선(AF)·보호선(FPW) — 참고도면 KR DR E-03080 "B" 절연보호방식: 빔 위 전주대용물에 AF, 바깥 기둥에 FPW.
         # mode 'single': 본선·상선 빔 지지점마다 원래 전주 쪽(선로 중심 ± offset)에 전주대용물-1선용 (frame)
         #      'double': 본선·상선이 같은 빔에 있으면 두 선로 가운데에 전주대용물-2선용 하나 (frame_double),
@@ -472,6 +476,10 @@ class DatasetGetter:
             'airjoint_in_station': self._flag(over.get('airjoint_in_station',
                                                        data.get('airjoint_in_station', base['airjoint_in_station'])),
                                               'station.airjoint_in_station'),
+            'beams_at_turnouts_only': self._flag(over.get('beams_at_turnouts_only',
+                                                          data.get('beams_at_turnouts_only',
+                                                                   base['beams_at_turnouts_only'])),
+                                                 'station.beams_at_turnouts_only'),
             'track_height_tolerance': float(over.get('track_height_tolerance',
                                                      data.get('track_height_tolerance',
                                                               base['track_height_tolerance']))),

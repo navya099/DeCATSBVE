@@ -5,6 +5,7 @@ from tkinter import messagebox, ttk
 
 from core.model_rebuilder import alignment_for, rebuild
 from core.station.bracket_rules import FEEDER_MODES, PAIRING_RULES, SINGLE_RULES, check_middle_spacing
+from core.station.mast_zone import BEAM_MODES
 from core.station.station_edit import (apply_station, detect_stations, plan_station, remove_station,
                                        set_station_rules, station_ranges)
 from event.events import MODEL_CHANGED
@@ -84,6 +85,11 @@ class StationEditor(tk.Toplevel):
         self.middle_spacing_var = tk.StringVar(value='')
         ttk.Label(rules, text='중간 기둥 간격(m, 빈칸=기본)').pack(side='left', padx=(12, 4))
         ttk.Entry(rules, textvariable=self.middle_spacing_var, width=6).pack(side='left')
+        # 빔 범위 (추가할 때만 — 바꾸려면 정거장을 지우고 다시 추가): 기본값 = 데이터셋 station.beams_at_turnouts_only
+        self.beams_var = tk.StringVar(value='기본값')
+        ttk.Label(rules, text='빔 범위').pack(side='left', padx=(12, 4))
+        ttk.Combobox(rules, textvariable=self.beams_var, values=['기본값', *BEAM_MODES.values()],
+                     state='readonly', width=14).pack(side='left')
         ttk.Button(rules, text='선택한 정거장에 적용', command=self.apply_rules).pack(side='left', padx=8)
 
         self.preview_text = tk.Text(self, height=12, wrap='none')
@@ -122,11 +128,12 @@ class StationEditor(tk.Toplevel):
             raise ValueError('시작·끝 측점을 숫자로 입력하세요.')
 
     def _rules(self):
-        """콤보·입력 → (pairing, single, feeder, middle_spacing). 중간 기둥 간격이 숫자가 아니면 ValueError"""
+        """콤보·입력 → (pairing, single, feeder, middle_spacing, beams). 중간 기둥 간격이 숫자가 아니면 ValueError"""
         pairing = next(k for k, v in PAIRING_RULES.items() if v == self.pairing_var.get())
         single = next(k for k, v in SINGLE_RULES.items() if v == self.single_var.get())
         feeder = next(k for k, v in FEEDER_MODES.items() if v == self.feeder_var.get())
-        return pairing, single, feeder, check_middle_spacing(self.middle_spacing_var.get().strip() or 0)
+        beams = next((k for k, v in BEAM_MODES.items() if v == self.beams_var.get()), '')
+        return pairing, single, feeder, check_middle_spacing(self.middle_spacing_var.get().strip() or 0), beams
 
     def _plan(self):
         start, end = self._range()
@@ -186,7 +193,7 @@ class StationEditor(tk.Toplevel):
             messagebox.showinfo('브래킷 설치 규칙', '규칙을 적용할 정거장을 선택하세요.', parent=self)
             return
         try:
-            pairing, single, feeder, middle_spacing = self._rules()
+            pairing, single, feeder, middle_spacing, _ = self._rules()     # 빔 범위는 추가할 때만
         except ValueError as e:
             messagebox.showerror('브래킷 설치 규칙', str(e), parent=self)
             return
