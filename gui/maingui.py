@@ -186,6 +186,58 @@ def card(parent, title_text=None, padx=8, pady=6):
     return outer, body
 
 
+def scrollable(parent, width, bg):
+    """세로 스크롤 영역 (낮은 해상도에서 사이드바 카드가 잘리지 않게). 반환: (바깥 프레임, 내용 프레임)
+    내용이 창보다 짧으면 스크롤바를 숨기고, 마우스가 영역 위에 있을 때만 휠로 스크롤한다"""
+    outer = tk.Frame(parent, bg=bg, width=width)
+    outer.pack_propagate(False)
+    bar = tk.Scrollbar(outer, orient="vertical", width=10, relief="flat", bd=0,
+                       bg=PALETTE["surface"], troughcolor=PALETTE["bg"])
+    canvas = tk.Canvas(outer, bg=bg, highlightthickness=0, bd=0, yscrollcommand=bar.set)
+    bar.config(command=canvas.yview)
+    canvas.pack(side="left", fill="both", expand=True)
+    inner = tk.Frame(canvas, bg=bg)
+    window = canvas.create_window(0, 0, window=inner, anchor="nw")
+
+    def refresh(_event=None):
+        canvas.configure(scrollregion=(0, 0, inner.winfo_reqwidth(), inner.winfo_reqheight()))
+        canvas.itemconfigure(window, width=canvas.winfo_width())
+        overflow = inner.winfo_reqheight() > canvas.winfo_height()
+        if overflow and not bar.winfo_ismapped():
+            bar.pack(side="right", fill="y", before=canvas)
+        elif not overflow and bar.winfo_ismapped():
+            bar.pack_forget()
+            canvas.yview_moveto(0)
+
+    inner.bind("<Configure>", refresh)
+    canvas.bind("<Configure>", refresh)
+
+    def wheel(event):
+        if not bar.winfo_ismapped():
+            return
+        if getattr(event, "num", None) == 4:
+            step = -1
+        elif getattr(event, "num", None) == 5:
+            step = 1
+        else:
+            step = -1 if event.delta > 0 else 1
+        canvas.yview_scroll(step * 3, "units")
+
+    def enter(_event):
+        canvas.bind_all("<MouseWheel>", wheel)
+        canvas.bind_all("<Button-4>", wheel)
+        canvas.bind_all("<Button-5>", wheel)
+
+    def leave(_event):
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            canvas.unbind_all(seq)
+
+    outer.bind("<Enter>", enter)
+    outer.bind("<Leave>", leave)
+    outer.canvas, outer.inner = canvas, inner
+    return outer, inner
+
+
 # ══════════════════════════════════════════════
 #  메인 앱
 # ══════════════════════════════════════════════
@@ -207,7 +259,7 @@ class AutoPoleApp(tk.Tk):
         # ── 윈도우 기본 설정 ───────────────────
         self.title("AutoPOLE  ─  전차선로 설계시스템")
         self.configure(bg=PALETTE["bg"])
-        self.minsize(1100, 720)
+        self.minsize(900, 560)   # 낮은 해상도 (1280×720 등) — 사이드바는 스크롤, 로그는 분할 창
 
         # 원본 객체들 (실제 사용 시 주석 해제)
         self.events = EventController()
@@ -234,17 +286,22 @@ class AutoPoleApp(tk.Tk):
     def _build_ui(self):
         # ① 최상단 타이틀 바
         self._build_titlebar()
-        # ② 좌측 사이드바 (설정 패널) + 우측 메인 콘텐츠
-        body = tk.Frame(self, bg=PALETTE["bg"])
-        body.pack(fill="both", expand=True)
-
+        # 본문(사이드바 + 콘텐츠)과 하단 로그를 세로 분할 창에 — 창이 낮아도 로그가 최소 높이를 지키고, 경계를 끌어 조절
+        split = tk.PanedWindow(self, orient="vertical", bg=PALETTE["bg"], bd=0,
+                               sashwidth=6, sashrelief="flat", showhandle=False)
+        split.pack(fill="both", expand=True)
+        self.main_split = split
+        # ② 좌측 사이드바 (설정 패널, 세로 스크롤) + 우측 메인 콘텐츠
+        body = tk.Frame(split, bg=PALETTE["bg"])
         sidebar = self._build_sidebar(body)
-        sidebar.pack(side="left", fill="y", padx=(8, 4), pady=(0, 8))
+        sidebar.pack(side="left", fill="y", padx=(8, 4), pady=(0, 4))
 
         self._build_content(body)
+        split.add(body, stretch="always", minsize=240)
 
         # ③ 하단 로그 패널
-        self._build_logpanel()
+        log = self._build_logpanel(split)
+        split.add(log, stretch="never", minsize=80, height=160)
 
     # ────────────────────────────────────────
     #  ① 타이틀 바
@@ -288,8 +345,8 @@ class AutoPoleApp(tk.Tk):
     #  ② 사이드바 (설정 모음)
     # ────────────────────────────────────────
     def _build_sidebar(self, parent):
-        sidebar = tk.Frame(parent, bg=PALETTE["surface"], width=260)
-        sidebar.pack_propagate(False)
+        outer, sidebar = scrollable(parent, 272, PALETTE["surface"])   # 스크롤바 10 포함
+        self.sidebar_scroll = outer
 
         # ── 기본 파라미터 ──
         c_outer, c_body = card(sidebar, "📐 설계 파라미터")
@@ -439,7 +496,7 @@ class AutoPoleApp(tk.Tk):
         )
         self.status_lbl.pack(fill="x")
 
-        return sidebar
+        return outer
 
     # ────────────────────────────────────────
     #  ③ 메인 콘텐츠 (에디터 + 플로터)
@@ -485,13 +542,20 @@ class AutoPoleApp(tk.Tk):
 
         paned.add(plotter_wrapper, weight=1)
 
+        # 처음 자리잡을 때 에디터를 콘텐츠 폭의 45% 로 (기본은 배치도 그림의 요청 폭이 커서 에디터가 좁아짐)
+        def first_sash(event):
+            if event.width > 200:
+                paned.unbind("<Configure>")
+                paned.sashpos(0, int(event.width * 0.45))
+        paned.bind("<Configure>", first_sash)
+
     # ────────────────────────────────────────
     #  ④ 하단 로그 패널
     # ────────────────────────────────────────
-    def _build_logpanel(self):
-        log_outer = tk.Frame(self, bg=PALETTE["border"], height=160)
-        log_outer.pack(fill="x", side="bottom", padx=8, pady=(0, 8))
-        log_outer.pack_propagate(False)
+    def _build_logpanel(self, parent):
+        wrap = tk.Frame(parent, bg=PALETTE["bg"])
+        log_outer = tk.Frame(wrap, bg=PALETTE["border"])
+        log_outer.pack(fill="both", expand=True, padx=8, pady=(0, 8))
 
         log_inner = tk.Frame(log_outer, bg=PALETTE["log_bg"])
         log_inner.pack(fill="both", expand=True, padx=1, pady=1)
@@ -534,6 +598,7 @@ class AutoPoleApp(tk.Tk):
         self.log_box.tag_config("WARN",    foreground=PALETTE["warning"])
         self.log_box.tag_config("ERROR",   foreground=PALETTE["danger"])
         self.log_box.tag_config("SUCCESS", foreground="#86efac")
+        return wrap
 
     # ════════════════════════════════════════
     #  원본 로직 메서드 (변경 없음)
