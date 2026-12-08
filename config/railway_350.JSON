@@ -91,7 +91,8 @@
       "round": 0.01,
       "sides": 8,
       "color": [200, 200, 200],
-      "diameter": {"slope": 0.049, "top": 0.049, "arm": 0.039, "rigid": 0.049, "strut": 0.028, "drop": 0.039}
+      "diameter": {"slope": 0.049, "top": 0.049, "arm": 0.039, "rigid": 0.049, "strut": 0.028, "drop": 0.039},
+      "clamp": {"length": 0.065, "wall": 0.006, "lug_width": 0.03, "lug_thickness": 0.016, "lug_margin": 0.0125}
     },
     "index": {
       "일반개소": {

@@ -513,7 +513,11 @@ class DatasetGetter:
     PARAMETRIC_DEFAULTS = {'index_start': 4000, 'object_dir': 'DeCATSBVE\\브래킷', 'round': 0.01, 'sides': 8,
                            'color': [200, 200, 200],
                            'diameter': {'slope': 0.049, 'top': 0.049, 'arm': 0.039, 'rigid': 0.049, 'strut': 0.028,
-                                        'drop': 0.039}}
+                                        'drop': 0.039},
+                           # 파이프 조립 클램프 단순 메시 (A05D13 클레비스형 파이프 조립 클램프 Φ49-4.5, KRS PW 1417 부도 4):
+                           # 길이(상대 파이프 축 방향) 65, 슬리브 두께 6, 클레비스 귀 폭 30·두께 16, 핀 너머 R12.5
+                           'clamp': {'length': 0.065, 'wall': 0.006, 'lug_width': 0.03, 'lug_thickness': 0.016,
+                                     'lug_margin': 0.0125}}
 
     def get_bracket_parametric(self):
         """350급 파라메트릭 브래킷 설정 (데이터셋 bracket.parametric, 없는 키는 기본값). 형식이 틀리면 ValueError"""
@@ -521,6 +525,7 @@ class DatasetGetter:
         data = (self.dataset.get('bracket') or {}).get('parametric') or {}
         value = {**base, **{k: v for k, v in data.items() if k in base}}
         value['diameter'] = {**base['diameter'], **(data.get('diameter') or {})}
+        value['clamp'] = {**base['clamp'], **(data.get('clamp') or {})}
 
         def number(v, what, minimum=0.0):
             if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= minimum:
@@ -540,9 +545,12 @@ class DatasetGetter:
             raise ValueError(f'bracket.parametric.color 는 [R, G, B] (0~255) 여야 합니다 ({color!r})')
         for name in base['diameter']:
             number(value['diameter'][name], f'diameter.{name}')
+        for name in base['clamp']:
+            number(value['clamp'][name], f'clamp.{name}')
         return {'index_start': value['index_start'], 'object_dir': value['object_dir'], 'round': float(value['round']),
                 'sides': value['sides'], 'color': list(color),
-                'diameter': {k: float(value['diameter'][k]) for k in base['diameter']}}
+                'diameter': {k: float(value['diameter'][k]) for k in base['diameter']},
+                'clamp': {k: float(value['clamp'][k]) for k in base['clamp']}}
 
     def get_mast_band_index(self, band_type, size):
         """전주 밴드 인덱스"""

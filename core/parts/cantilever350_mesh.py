@@ -4,6 +4,10 @@
 (core/parts/cantilever350.py `Cantilever`)으로 파이프 메시를 만들어 쓴다. 메시에는 파이프만 넣는다 —
 곡선당김금구·조가선 지지금구는 라이브러리 오브젝트를 계산 점에 그대로 둔다.
 
+파이프끼리 붙는 곳에는 클램프 단순 메시 (A05D13 클레비스형 파이프 조립 클램프, KRS PW 1417 부도 4): 상대 파이프를 감싸는
+슬리브 + 핀(붙는 파이프 끝)까지 나가는 클레비스 귀. 핀 ~ 상대 파이프 축 52 — 계산의 파이프 끝 50mm 와 같은 자리
+(데이터셋 bracket.parametric.clamp, Φ39 수평파이프에도 같은 모양을 반지름만 맞춰 씀).
+
 좌표 (메시): 원점 = 하부 고리(hinge_lower), x = 궤도 쪽 +, 전주 쪽 − (Cantilever 와 같은 방향), y = 위, z = 선로 방향.
     BVE 배치: (고리 x, 고리 y) — 전주가 오른쪽이라 브래킷을 180° 돌린 경우 x 부호를 바꾼다 (place).
 같은 메시로 묶기: 파이프 끝점(고리 기준)을 데이터셋 bracket.parametric.round(기본 1cm)로 반올림해 같으면 같은 이름.
@@ -51,28 +55,85 @@ def _num(v):
     return f'{round(v, 6):g}'
 
 
-def _tube(name, x0, y0, x1, y1, diameter, sides, color):
-    """파이프 하나 (축이 xy 평면 위): 옆면 + 양 끝 마개"""
+def _prism(label, p0, p1, radius, sides, color, start=0.0):
+    """축이 xy 평면 위인 다각기둥 (옆면 + 양 끝 마개)"""
+    (x0, y0), (x1, y1) = p0, p1
     dx, dy = x1 - x0, y1 - y0
     length = math.hypot(dx, dy)
     if length < 1e-9:
         return []
     ux, uy = -dy / length, dx / length          # 축에 수직 (xy 평면)
-    square = name in SQUARE
-    n = 4 if square else sides
-    r = diameter / 2 * (math.sqrt(2) if square else 1.0)
-    start = math.pi / 4 if square else 0.0
-    lines = [f'CreateMeshBuilder, ;{PIPE_NAMES[name]}']
+    lines = [f'CreateMeshBuilder, ;{label}']
     for x, y in ((x0, y0), (x1, y1)):
-        for k in range(n):
-            a = start + 2 * math.pi * k / n
-            c, s = math.cos(a) * r, math.sin(a) * r
+        for k in range(sides):
+            a = start + 2 * math.pi * k / sides
+            c, s = math.cos(a) * radius, math.sin(a) * radius
             lines.append(f'AddVertex, {_num(x + ux * c)}, {_num(y + uy * c)}, {_num(s)},')
-    for k in range(n):
-        k1 = (k + 1) % n
-        lines.append(f'AddFace2, {k}, {k1}, {n + k1}, {n + k},')
-    lines.append('AddFace2, ' + ', '.join(str(k) for k in range(n)) + ',')
-    lines.append('AddFace2, ' + ', '.join(str(n + k) for k in range(n)) + ',')
+    for k in range(sides):
+        k1 = (k + 1) % sides
+        lines.append(f'AddFace2, {k}, {k1}, {sides + k1}, {sides + k},')
+    lines.append('AddFace2, ' + ', '.join(str(k) for k in range(sides)) + ',')
+    lines.append('AddFace2, ' + ', '.join(str(sides + k) for k in range(sides)) + ',')
+    lines.append(f'SetColor, {color[0]}, {color[1]}, {color[2]}, 255,')
+    return lines
+
+
+def _tube(name, x0, y0, x1, y1, diameter, sides, color):
+    """파이프 하나: 원통 (사각파이프는 정사각 단면)"""
+    if name in SQUARE:
+        return _prism(PIPE_NAMES[name], (x0, y0), (x1, y1), diameter / 2 * math.sqrt(2), 4, color, math.pi / 4)
+    return _prism(PIPE_NAMES[name], (x0, y0), (x1, y1), diameter / 2, sides, color)
+
+
+# 클램프 자리: (붙는 파이프, 끝 0=시작/1=끝, 상대 파이프) — cantilever350.solve 의 파이프 끝 규칙.
+# 곡선당김금구용 수직파이프는 수평파이프에서 (축에서 시작 — 클램프 없음), 수평파이프가 없으면(터널 인장형) 경사파이프에서
+JOINTS = (('top', 1, 'slope'), ('arm', 0, 'slope'), ('rigid', 0, 'slope'), ('rigid', 1, 'arm'),
+          ('strut', 0, 'top'), ('strut', 1, 'slope'), ('drop', 0, ('arm', 'slope')))
+
+
+def clamps(segments, diameters):
+    """[(상대 파이프, 상대 축 위 발 (x, y), 상대 축 방향 단위 (ax, ay), 핀 방향 단위 (ux, uy), 핀 거리)] — 붙는 파이프
+    끝이 상대 파이프 표면 밖에 있는 곳만 (곡선당김금구용 수직파이프가 수평파이프 축에서 시작하면 클램프 없음)"""
+    seg = {name: ((x0, y0), (x1, y1)) for name, x0, y0, x1, y1 in segments}
+    out = []
+    for pipe, end, hosts in JOINTS:
+        host = next((h for h in ((hosts,) if isinstance(hosts, str) else hosts) if h in seg), None)
+        if pipe not in seg or host is None:
+            continue
+        px, py = seg[pipe][end]
+        (hx0, hy0), (hx1, hy1) = seg[host]
+        dx, dy = hx1 - hx0, hy1 - hy0
+        length = math.hypot(dx, dy)
+        if length < 1e-9:
+            continue
+        ax, ay = dx / length, dy / length
+        t = (px - hx0) * ax + (py - hy0) * ay
+        fx, fy = hx0 + ax * t, hy0 + ay * t
+        d = math.hypot(px - fx, py - fy)
+        if d <= diameters[host] / 2 + 1e-9:
+            continue
+        out.append((host, (fx, fy), (ax, ay), ((px - fx) / d, (py - fy) / d), d))
+    return out
+
+
+def _clamp(host, foot, axis, toward, distance, settings):
+    """클램프 단순 메시: 슬리브(상대 파이프 둘레, 길이 clamp.length) + 클레비스 귀(상대 파이프 표면 ~ 핀 + lug_margin,
+    폭 lug_width(상대 축 방향) · 두께 lug_thickness(z))"""
+    c, color = settings['clamp'], settings['color']
+    r = settings['diameter'][host] / 2
+    (fx, fy), (ax, ay), (ux, uy) = foot, axis, toward
+    half = c['length'] / 2
+    lines = _prism('클램프', (fx - ax * half, fy - ay * half), (fx + ax * half, fy + ay * half), r + c['wall'],
+                   settings['sides'], color)
+    r0, r1, w, t = r, distance + c['lug_margin'], c['lug_width'] / 2, c['lug_thickness'] / 2
+    lines.append('CreateMeshBuilder, ;클레비스 귀')
+    for dist in (r0, r1):
+        for sa, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+            x = fx + ux * dist + ax * w * sa
+            y = fy + uy * dist + ay * w * sa
+            lines.append(f'AddVertex, {_num(x)}, {_num(y)}, {_num(t * sz)},')
+    for face in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+        lines.append('AddFace2, ' + ', '.join(map(str, face)) + ',')
     lines.append(f'SetColor, {color[0]}, {color[1]}, {color[2]}, 255,')
     return lines
 
@@ -82,6 +143,8 @@ def mesh_lines(segments, settings, title=None):
     lines = [f';{title or "350급 가동브래킷"} — DeCATSBVE 파라메트릭 (원점 = 하부 고리)']
     for name, x0, y0, x1, y1 in segments:
         lines += _tube(name, x0, y0, x1, y1, settings['diameter'][name], settings['sides'], settings['color'])
+    for joint in clamps(segments, settings['diameter']):
+        lines += _clamp(*joint, settings)
     return lines
 
 
