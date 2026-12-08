@@ -48,18 +48,23 @@ class StationCSV:
     def create_csv(self):
         lines = [',;정거장 단면 (기둥·빔) — DeCATSBVE\n']
         for portal in self.portals:
-            lines.append(f',;{portal.post_number} {portal.pos}m 레일 {",".join(str(k) for k in portal.rails)}\n')
-            for column in portal.columns:
-                name = column_name(column)
-                column.name, column.index = name, self.index_of(name, column)
-                note = ' 홈겸용주' if getattr(column, 'on_platform', False) else ''
-                lines.append(f'{portal.pos},.freeobj 0;{column.index};{_fmt(column.x)};0;0;,;{name}{note}\n')
-            for beam in portal.beams:
-                name = beam_name(beam)
-                beam.name, beam.index = name, self.index_of(name, beam)
-                lines.append(f'{portal.pos},.freeobj 0;{beam.index};{_fmt(beam.x)};0;0;,;{name}\n')
-            for problem in portal.problems:
-                self.errors.append(problem)
+            lines += self.portal_lines(portal)
+        return lines
+
+    def portal_lines(self, portal):
+        """단면 하나의 기둥·빔 구문 (인덱스는 이 StationCSV 안에서 이름마다 하나)"""
+        lines = [f',;{portal.post_number} {portal.pos}m 레일 {",".join(str(k) for k in portal.rails)}\n']
+        for column in portal.columns:
+            name = column_name(column)
+            column.name, column.index = name, self.index_of(name, column)
+            note = ' 홈겸용주' if getattr(column, 'on_platform', False) else ''
+            lines.append(f'{portal.pos},.freeobj 0;{column.index};{_fmt(column.x)};0;0;,;{name}{note}\n')
+        for beam in portal.beams:
+            name = beam_name(beam)
+            beam.name, beam.index = name, self.index_of(name, beam)
+            lines.append(f'{portal.pos},.freeobj 0;{beam.index};{_fmt(beam.x)};0;0;,;{name}\n')
+        for problem in portal.problems:
+            self.errors.append(problem)
         return lines
 
     def create_object_list(self):
@@ -142,3 +147,87 @@ def write_station_files(runner, out_dir, names=('station.txt', 'station_objects.
     return {'portals': len(portals), 'columns': sum(len(p.columns) for p in portals),
             'beams': sum(len(p.beams) for p in portals), 'new_objects': len(csv.custom), 'problems': csv.errors,
             'mesh_dir': mesh_dir, 'meshes': len(meshes), 'mesh_problems': mesh_problems}
+
+
+def _nearest_range(pos, bounds):
+    """측점이 들어가는(없으면 가장 가까운) 정거장 범위 번호"""
+    return min(range(len(bounds)), key=lambda i: max(bounds[i][0] - pos, pos - bounds[i][1], 0.0))
+
+
+def station_bundles(runner):
+    """정거장마다 한 파일로 묶을 내용: [(파일 이름, 범위, 단면 목록, {트랙: (전주, 전선)})].
+    다선 선로(railN)의 전주·전선은 측점이 들어가는(없으면 가장 가까운) 정거장으로 나눈다 — 같은 레일 번호를 여러
+    정거장이 쓸 수 있다. 본선·상선은 노선 전체 파일 그대로. 정거장 범위가 없으면 []"""
+    from core.station.station_edit import station_ranges
+    from core.station.station_names import load_station_names, names_path_for, station_file_names
+    from core.tracks import parse_rail_track, track_keys
+    ranges = sorted(station_ranges(runner), key=lambda r: r.bounds[0])
+    if not ranges:
+        return []
+    bounds = [r.bounds for r in ranges]
+    names = station_file_names(ranges, load_station_names(names_path_for(getattr(runner, 'rail_info_file_path', None))))
+    portals = [[] for _ in ranges]
+    for portal in getattr(runner, 'station_portals', None) or []:
+        portals[_nearest_range(portal.pos, bounds)].append(portal)
+    tracks = [{} for _ in ranges]
+    for track in track_keys(runner):
+        if parse_rail_track(track) is None:
+            continue
+        poles = runner.poledata.get(track) or []
+        owner = {p.pos: _nearest_range(p.pos, bounds) for p in poles}
+        for i in range(len(ranges)):
+            mine = [p for p in poles if owner[p.pos] == i]
+            if mine:
+                wires = [w for w in runner.wire_data.get(track) or [] if owner.get(w.pos, _nearest_range(w.pos, bounds)) == i]
+                tracks[i][track] = (mine, wires)
+    return [(names[i], ranges[i], portals[i], tracks[i]) for i in range(len(ranges))]
+
+
+def write_station_bundles(runner, out_dir, object_list_name='정거장오브젝트.txt', mesh_dir=None):
+    """정거장마다 '정거장명.txt' 하나 — 단면(기둥·빔) + 그 정거장 다선 선로의 전주·전선 구문.
+    새 인덱스 오브젝트 목록(object_list_name)과 메시는 정거장 전체에 하나. 정거장 범위가 없으면 None.
+    반환: {'files': [파일 이름], 'tracks': {다선 선로 트랙}, 'problems', 'mesh_dir', 'meshes', 'mesh_problems', ...}
+    (openBVE 는 구문을 측점 순으로 정렬해 읽으므로 블록마다 측점이 처음부터 다시 시작해도 된다)"""
+    import contextlib
+    import io
+    from bve.bvecsv import BVECSV
+    from core.tracks import rail_index, track_label
+    bundles = station_bundles(runner)
+    if not bundles:
+        return None
+    csv = StationCSV([p for _, _, portals, _ in bundles for p in portals],
+                     runner.dataprocessor.get_station_settings(), runner.idxlib)
+    files, handled, problems = [], set(), []
+    for name, rng, portals, tracks in bundles:
+        start, end = rng.bounds
+        lines = [f',;정거장 {name} ({start:g}~{end:g}m) — DeCATSBVE\n']
+        if portals:
+            lines.append(',;===== 정거장 단면 (기둥·빔) =====\n')
+            for portal in portals:
+                lines += csv.portal_lines(portal)
+        for track in sorted(tracks, key=lambda t: rail_index(runner, t)):
+            poles, wires = tracks[track]
+            saver = BVECSV(poles, wires, track_index=rail_index(runner, track))
+            with contextlib.redirect_stdout(io.StringIO()):
+                pole_lines, wire_lines = saver.create_pole_csv(), saver.create_wire_csv()
+            label = track_label(track)
+            lines.append(f',;===== {label} 전주 =====\n')
+            lines += pole_lines
+            lines.append(f',;===== {label} 전차선 =====\n')
+            lines += wire_lines
+            problems += [f'[{name} {label}] {e}' for e in saver.errors]
+            handled.add(track)
+        file_name = f'{name}.txt'
+        with open(os.path.join(out_dir, file_name), 'w', encoding='utf-8') as f:
+            f.writelines(lines)
+        files.append(file_name)
+    with open(os.path.join(out_dir, object_list_name), 'w', encoding='utf-8') as f:
+        f.writelines(csv.create_object_list())
+    problems = [f'[정거장] {e}' for e in csv.errors] + problems
+    settings = csv.settings
+    if mesh_dir is None:
+        mesh_dir = os.path.join(out_dir, *settings['custom_object_dir'].replace('\\', '/').split('/'))
+    meshes, mesh_problems = csv.write_meshes(mesh_dir) if csv.custom else ([], [])
+    return {'files': files, 'tracks': handled, 'portals': len(csv.portals), 'new_objects': len(csv.custom),
+            'problems': problems, 'mesh_dir': mesh_dir, 'meshes': len(meshes),
+            'mesh_problems': [f'[정거장] {e}' for e in mesh_problems]}

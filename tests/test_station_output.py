@@ -1,0 +1,91 @@
+"""정거장구간 출력 — 정거장마다 '정거장명.txt' 하나 (단면 + 그 정거장 다선 선로 전주·전선)"""
+import contextlib
+import io
+from collections import Counter
+from types import SimpleNamespace
+
+from bve.station_csv import station_bundles, write_station_bundles, write_station_files
+from core.model_rebuilder import alignment_for, rebuild
+from core.station.station_edit import apply_station, plan_station
+from core.station.station_names import (load_station_names, names_path_for, safe_file_name, station_file_names,
+                                        station_name)
+from tests.test_station_edit import _run, _station_route
+
+
+def _rng(start, end, name=''):
+    return SimpleNamespace(bounds=(start, end), name=name)
+
+
+def test_station_names_file(tmp_path):
+    path = tmp_path / 'bve_stationcoordinates.txt'
+    path.write_text('0.0,0,0,오송\n43800.0,1,2,공주\nbad line\n89700,3,4,익산\n', encoding='utf-8')
+    assert names_path_for(str(tmp_path / 'rail_info.txt')) == str(path)
+    names = load_station_names(str(path))
+    assert names == [(0.0, '오송'), (43800.0, '공주'), (89700.0, '익산')]
+    assert load_station_names(str(tmp_path / 'none.txt')) == []
+    assert station_name(_rng(42800, 44700), names) == '공주'                 # 범위 안
+    assert station_name(_rng(89800, 91000), names) == '익산'                 # 범위 밖 500m 안
+    assert station_name(_rng(60000, 61000), names) == '정거장_60000'         # 없음
+    assert station_name(_rng(42800, 44700, '공주역'), names) == '공주역'       # 사용자 지정
+    assert station_file_names([_rng(42800, 43500), _rng(43600, 44700)], names) == ['공주', '공주_2']
+    assert safe_file_name('광주 송정/회차') == '광주_송정_회차'
+
+
+def _station_runner(tmp_path, names=True):
+    cfg = _station_route(tmp_path)
+    if names:
+        (tmp_path / 'bve_stationcoordinates.txt').write_text('700,0,0,가상역\n', encoding='utf-8')
+    runner = _run(cfg)
+    apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    return runner
+
+
+def test_station_bundle_same_lines_as_track_files(tmp_path):
+    """정거장명.txt = 예전 station.txt + 선로별 전주·전선 파일의 구문 (머리 주석만 다름), 오브젝트 목록도 같음"""
+    from bve.bvecsv import BVECSV
+    from core.tracks import parse_rail_track, rail_index, track_keys
+    runner = _station_runner(tmp_path)
+    old_dir, new_dir = tmp_path / 'old', tmp_path / 'new'
+    old_dir.mkdir()
+    new_dir.mkdir()
+    write_station_files(runner, str(old_dir))
+    info = write_station_bundles(runner, str(new_dir), 'station_objects.txt', str(tmp_path / 'mesh'))
+    assert info['files'] == ['가상역.txt']
+    rails = {t for t in track_keys(runner) if parse_rail_track(t) is not None}
+    assert info['tracks'] == rails and rails >= {'rail3', 'rail4'}
+    old = Counter(line for line in (old_dir / 'station.txt').read_text(encoding='utf-8').splitlines(True)[1:])
+    for track in rails:
+        csv = BVECSV(runner.poledata[track], runner.wire_data[track], track_index=rail_index(runner, track))
+        with contextlib.redirect_stdout(io.StringIO()):
+            old.update(csv.create_pole_csv() + csv.create_wire_csv())
+    text = (new_dir / '가상역.txt').read_text(encoding='utf-8')
+    assert text.startswith(',;정거장 가상역 (')
+    new = Counter(line for line in text.splitlines(True)[1:] if not line.startswith(',;====='))
+    assert new == old
+    assert '선로 3 전주' in text and '선로 4 전차선' in text
+    assert ((new_dir / 'station_objects.txt').read_text(encoding='utf-8')
+            == (old_dir / 'station_objects.txt').read_text(encoding='utf-8'))
+
+
+def test_station_bundle_splits_rail_tracks_by_range(tmp_path):
+    """같은 레일 번호를 두 정거장이 쓰면 전주·전선을 측점으로 나눈다 (빠짐·중복 없음), 이름이 없으면 시작 측점"""
+    runner = _station_runner(tmp_path, names=False)
+    rng = runner.station_ranges[0]
+    poles = runner.poledata['rail3']
+    cut = poles[len(poles) // 2].pos
+    runner.station_ranges = [SimpleNamespace(bounds=(rng.bounds[0], cut - 1), name=''),
+                             SimpleNamespace(bounds=(cut, rng.bounds[1]), name='')]
+    bundles = station_bundles(runner)
+    assert [b[0] for b in bundles] == [f'정거장_{rng.bounds[0]:g}', f'정거장_{cut:g}']
+    first, second = (b[3]['rail3'] for b in bundles)
+    assert [p.pos for p in first[0]] + [p.pos for p in second[0]] == [p.pos for p in poles]
+    assert all(p.pos < cut for p in first[0]) and all(p.pos >= cut for p in second[0])
+    assert len(first[1]) + len(second[1]) == len(runner.wire_data['rail3'])
+    assert sum(len(b[2]) for b in bundles) == len(runner.station_portals)
+
+
+def test_no_station_no_bundle(tmp_path):
+    runner = _run(_station_route(tmp_path))
+    assert write_station_bundles(runner, str(tmp_path)) is None

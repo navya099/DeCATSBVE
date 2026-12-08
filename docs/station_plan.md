@@ -179,8 +179,10 @@
 - 전주 미리보기·DXF: 선택 측점의 모든 트랙을 실제 레일 위치에 놓고, 정거장이면 기둥·빔도 (빔 메시가 없으면 길이만큼 임시 상자)
 - 메시: 새 인덱스 기둥·빔은 메시를 만들어 GUI 는 BVE Object 폴더\`custom_object_dir` 에 바로 (폴더가 없으면 저장 폴더 아래),
   헤드리스는 출력 폴더 아래 같은 경로에 저장. 텍스처는 라이브러리·assets 에서 복사. 미리보기도 같은 메시로 그림
-- 출력: `정거장.txt`(기둥·빔, 레일 0 기준 x) + `정거장오브젝트.txt`(라이브러리에 없는 길이별 기둥·빔에
+- 출력: 정거장마다 `정거장명.txt`(단면 기둥·빔 레일 0 기준 x + 그 정거장 다선 선로 전주·전선 — `write_station_bundles`,
+  이름은 `bve_stationcoordinates.txt`) + `정거장오브젝트.txt`(라이브러리에 없는 길이별 기둥·빔에
   `station.custom_index_start` 부터 붙인 인덱스 목록, 경로 `station.custom_object_dir`). 헤드리스는 station.txt·station_objects.txt
+  와 함께 stations/정거장명.txt
 - 삭제하면 본선·상선 전주는 원래 건식게이지의 기둥 지지로, 그 범위의 다선 선로 지지점은 삭제
 
 ### 진행 상태

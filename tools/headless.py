@@ -28,6 +28,7 @@
                                        "beams": "all"|"turnout" (빔 전 구간 / 분기구간만 — 평행 구간은 개별 전주)}
                                        (없으면 데이터셋). 실행 뒤 적용 →
                                        station.txt(기둥·빔), station_objects.txt(새 인덱스 오브젝트 목록),
+                                       stations/<정거장명>.txt (GUI CSV 저장과 같은 정거장별 묶음),
                                        350급이면 bracket350_objects.txt + DeCATSBVE/브래킷/*.csv (파라메트릭 브래킷),
                                        mast350_objects.txt + DeCATSBVE/전주/*.csv (파라메트릭 H형강주)
                                        자동 판정: "auto" 또는 {"auto": {"min_positions": 3, "merge_gap": 1, "pairing": …}}
@@ -50,7 +51,7 @@ import pandas as pd  # noqa: E402
 
 from bve.bvecsv import BVECSV  # noqa: E402
 from core.runner import AutoRunner  # noqa: E402
-from bve.station_csv import write_station_files  # noqa: E402
+from bve.station_csv import write_station_bundles, write_station_files  # noqa: E402
 from core.tracks import rail_index, track_keys  # noqa: E402
 from dataset.dataset_getter import DatasetGetter  # noqa: E402
 from dataset.dataset_manager import load_dataset  # noqa: E402
@@ -276,6 +277,13 @@ def run(cfg, out_dir, quiet=True, drawings=None, bom=False):
     if cfg.get('stations'):
         summary['stations'] = write_station_files(runner, out_dir) or {}
         summary['stations']['plan_problems'] = station_problems
+        # GUI 'CSV 저장' 과 같은 정거장명.txt (단면 + 그 정거장 다선 선로 전주·전선) — stations/ 아래
+        bundle_dir = os.path.join(out_dir, 'stations')
+        os.makedirs(bundle_dir, exist_ok=True)
+        bundles = write_station_bundles(runner, bundle_dir, 'station_objects.txt',
+                                        os.path.join(bundle_dir, '_mesh')) or {}
+        summary['stations']['files'] = bundles.get('files', [])
+        summary['stations']['bundle_problems'] = bundles.get('problems', [])
     if drawings is not None:
         from core.drawing import export_drawings
         summary['drawings'] = export_drawings(runner, out_dir, drawings)
