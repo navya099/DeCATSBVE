@@ -92,7 +92,12 @@
       "sides": 8,
       "color": [200, 200, 200],
       "diameter": {"slope": 0.049, "top": 0.049, "arm": 0.038, "rigid": 0.049, "strut": 0.028, "drop": 0.038},
-      "clamp": {"length": 0.065, "wall": 0.004, "lug_width": 0.03, "lug_thickness": 0.016, "lug_margin": 0.0125}
+      "clamp": {"length": 0.065, "wall": 0.004, "lug_width": 0.03, "lug_thickness": 0.016, "lug_margin": 0.0125},
+      "insulator": {"length": 0.625, "eye_width": 0.049, "eye_thickness": 0.016, "eye_length": 0.03,
+                    "end_length": 0.08, "end_diameter": 0.065, "core": 0.052, "shed_large": 0.155,
+                    "shed_small": 0.125, "sheds": 13, "shed_thickness": 0.006, "shed_from": 0.14, "shed_to": 0.58,
+                    "cap_length": 0.1, "cap_diameter": 0.065, "insertion": 0.086, "sides": 12,
+                    "color": [150, 150, 150]}
     },
     "index": {
       "일반개소": {

@@ -518,7 +518,15 @@ class DatasetGetter:
                            # 길이(상대 파이프 축 방향) 65, 슬리브 두께 4 (바깥 R ≈ 파이프 반지름 + 4, A04D16 R23.1),
                            # 클레비스 귀 폭 30·두께 16, 핀 ~ 파이프 축 52, 핀 너머 R12.5
                            'clamp': {'length': 0.065, 'wall': 0.004, 'lug_width': 0.03, 'lug_thickness': 0.016,
-                                     'lug_margin': 0.0125}}
+                                     'lug_margin': 0.0125},
+                           # 장간애자 단순 메시 (KRS PW 0055 고속철도용 장간애자 T-mx 부도 1·2): 취부 길이 625(아이 구멍
+                           # 중심 ~ 캡), 아이 폭 49·두께 16, 몸체 Φ52, 갓 대 Φ155·소 Φ125 번갈아 13장, 캡에 Φ49 파이프 86 꽂힘
+                           'insulator': {'length': 0.625, 'eye_width': 0.049, 'eye_thickness': 0.016,
+                                         'eye_length': 0.03, 'end_length': 0.08, 'end_diameter': 0.065,
+                                         'core': 0.052, 'shed_large': 0.155, 'shed_small': 0.125, 'sheds': 13,
+                                         'shed_thickness': 0.006, 'shed_from': 0.14, 'shed_to': 0.58,
+                                         'cap_length': 0.1, 'cap_diameter': 0.065, 'insertion': 0.086,
+                                         'sides': 12, 'color': [150, 150, 150]}}
 
     def get_bracket_parametric(self):
         """350급 파라메트릭 브래킷 설정 (데이터셋 bracket.parametric, 없는 키는 기본값). 형식이 틀리면 ValueError"""
@@ -527,6 +535,7 @@ class DatasetGetter:
         value = {**base, **{k: v for k, v in data.items() if k in base}}
         value['diameter'] = {**base['diameter'], **(data.get('diameter') or {})}
         value['clamp'] = {**base['clamp'], **(data.get('clamp') or {})}
+        value['insulator'] = {**base['insulator'], **(data.get('insulator') or {})}
 
         def number(v, what, minimum=0.0):
             if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= minimum:
@@ -540,18 +549,33 @@ class DatasetGetter:
         number(value['round'], 'round')
         if isinstance(value['sides'], bool) or not isinstance(value['sides'], int) or value['sides'] < 3:
             raise ValueError(f"bracket.parametric.sides 는 3 이상의 정수여야 합니다 ({value['sides']!r})")
-        color = value['color']
-        if not isinstance(color, list) or len(color) != 3 or any(
-                isinstance(c, bool) or not isinstance(c, int) or not 0 <= c <= 255 for c in color):
-            raise ValueError(f'bracket.parametric.color 는 [R, G, B] (0~255) 여야 합니다 ({color!r})')
+        def rgb(color, what):
+            if not isinstance(color, list) or len(color) != 3 or any(
+                    isinstance(c, bool) or not isinstance(c, int) or not 0 <= c <= 255 for c in color):
+                raise ValueError(f'bracket.parametric.{what} 는 [R, G, B] (0~255) 여야 합니다 ({color!r})')
+        rgb(value['color'], 'color')
         for name in base['diameter']:
             number(value['diameter'][name], f'diameter.{name}')
         for name in base['clamp']:
             number(value['clamp'][name], f'clamp.{name}')
+        ins = value['insulator']
+        for name in base['insulator']:
+            if name == 'color':
+                rgb(ins[name], 'insulator.color')
+            elif name in ('sheds', 'sides'):
+                if isinstance(ins[name], bool) or not isinstance(ins[name], int) or ins[name] < (1 if name == 'sheds' else 3):
+                    raise ValueError(f'bracket.parametric.insulator.{name} 는 정수여야 합니다 ({ins[name]!r})')
+            else:
+                number(ins[name], f'insulator.{name}')
+        if ins['insertion'] > ins['cap_length'] or not ins['shed_from'] < ins['shed_to'] <= ins['length'] \
+                or ins['eye_length'] + ins['end_length'] >= ins['shed_from']:
+            raise ValueError('bracket.parametric.insulator: 꽂힘 ≤ 캡 길이, 단말 금구 < 갓 시작 < 갓 끝 ≤ 취부 길이여야 합니다')
         return {'index_start': value['index_start'], 'object_dir': value['object_dir'], 'round': float(value['round']),
-                'sides': value['sides'], 'color': list(color),
+                'sides': value['sides'], 'color': list(value['color']),
                 'diameter': {k: float(value['diameter'][k]) for k in base['diameter']},
-                'clamp': {k: float(value['clamp'][k]) for k in base['clamp']}}
+                'clamp': {k: float(value['clamp'][k]) for k in base['clamp']},
+                'insulator': {k: v if k in ('sheds', 'sides', 'color') else float(v) for k, v in ins.items()
+                              if k in base['insulator']}}
 
     def get_mast_band_index(self, band_type, size):
         """전주 밴드 인덱스"""
