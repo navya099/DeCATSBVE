@@ -354,6 +354,34 @@ def test_station_feeder_double_falls_back_across_beams(cfg):
         assert [e.index for e in pole.equipments if e.spec == '전주대용물'] == [feeder['frame']['트러스빔']]
 
 
+def test_station_middle_spacing_per_station(cfg):
+    """정거장별 중간 기둥 간격 (0 = 데이터셋 middle_pole_min_spacing): 본선·상선 4.4m — 4.0 이면 그 사이 중간 기둥,
+    다른 정거장은 데이터셋 값 그대로. set_station_rules 로 바꾸거나 0 으로 되돌림 (공주역: 본선·부본선 사이 기둥 없음)"""
+    from core.station.station_edit import detect_stations
+    runner = _run(cfg)
+    plan = plan_station(runner, 450, 950, middle_spacing=4.0)
+    assert plan.ok and plan.middle_spacing == 4.0
+    with pytest.raises(ValueError):
+        plan_station(runner, 450, 950, middle_spacing=-1)
+    rng = apply_station(runner, plan, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+
+    def middles():
+        return [len([c for c in p.columns if c.position == 'middle']) for p in runner.station_portals
+                if rng.bounds[0] <= p.pos <= rng.bounds[1]]
+    narrow = middles()
+    assert '중간 기둥 4m 이상' in rng.rules_label
+    set_station_rules(runner, rng.uid, 'nearest', 'hanger', alignment_for, middle_spacing=0)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    default = runner.dataprocessor.get_station_settings()['middle_pole_min_spacing']
+    assert default > 5.0 and all(a == b + 2 for a, b in zip(narrow, middles()))     # 간격 5.0·4.4 사이 기둥이 빠짐
+    assert rng.middle_spacing == 0 and '중간 기둥 기본값' in rng.rules_label
+    # 자동 판정도 넘김
+    assert all(p.middle_spacing == 9.0 for p in detect_stations(_run(cfg), middle_spacing=9.0).plans)
+
+
 def test_detect_stations_matches_manual(cfg):
     """자동 판정: 노선 전체에서 레일 3 이 그려지는 동안 → 수동 450~950 과 같은 빔 측점"""
     from core.station.station_edit import detect_stations
