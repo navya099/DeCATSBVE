@@ -75,6 +75,17 @@ def test_quantities_include_mast_lengths_and_pipes():
     assert set(pipes) >= {'경사파이프', '상부파이프', '수평파이프', '보조파이프', '사각파이프'}
     assert pipes['경사파이프'].count == sum(len(p.brackets) for p in runner.poledata['main'])
     assert all(r.index is None for r in list(masts.values()) + list(pipes.values()))
+    # 보호선 지지크램프·아머테이프 (KR DR E-03270-02 일반개소(철주) 재료표) — 크램프가 있는 전주마다 1개, 테이프 1.0m
+    clamped = sum(1 for p in runner.poledata['main'] if p.mast is not None and len(getattr(p.mast, 'mesh', ()) or ()) == 8
+                  and p.mast.mesh[7] is not None)
+    fpw = {r.role: r for r in rows if r.role.startswith('보호선') and r.index is None}
+    assert clamped > 0 and fpw['보호선지지크램프'].count == clamped and fpw['보호선지지크램프'].category == '금구'
+    assert fpw['보호선아머테이프'].count == clamped and fpw['보호선아머테이프'].length == pytest.approx(clamped * 1.0)
+    runner.dataprocessor.dataset['mast']['parametric']['fpw_clamp'] = None          # 크램프 없음 → 행 없음
+    with contextlib.redirect_stdout(io.StringIO()):
+        from core.model_rebuilder import rebuild
+        rebuild(runner)
+    assert not [r for r in bill_of_quantities(runner, include_wires=False) if r.role.startswith('보호선') and r.index is None]
 
 
 def test_not_350_has_no_rows():

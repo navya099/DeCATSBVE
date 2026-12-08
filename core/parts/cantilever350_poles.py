@@ -161,13 +161,28 @@ def describe_warnings(results):
     return out
 
 
+# 보호선 지지 (KR DR E-03270-02 일반개소(철주) 재료표): 파라메트릭 H형강주의 크램프(전주 메시 안) 하나당
+FPW_CLAMP_ROWS = (('금구', '보호선지지크램프', 'ACSR93㎟, Cu75㎟용', '지지크램프', None),
+                  ('금구', '보호선아머테이프', '0.8mm×10mm', '아머테이프', 1.0))
+
+
+def _has_fpw_clamp(r):
+    from core.parts.mast350_mesh import _parts
+    mast = r.pole.twin.mast if r.on_twin else r.pole.mast
+    geom = getattr(mast, 'mesh', None)
+    return bool(geom) and _parts(geom)[7] is not None
+
+
 def quantity_rows(results):
-    """물량 [(분류, 역할, 형식, 이름, 개수, 총 길이 m | None)] — 전주 길이 표시별 개수, 파이프 종류별 개수·길이"""
+    """물량 [(분류, 역할, 형식, 이름, 개수, 총 길이 m | None)] — 전주 길이 표시별 개수, 파이프 종류별 개수·길이,
+    보호선 지지크램프·아머테이프 (전주 메시에 크램프가 있는 기둥마다 1개씩)"""
     masts, pipes = {}, {}
+    clamps = 0
     for r in results:
         if r.mast is not None:
             mark, length, _ = r.mast
             masts[(mark, length)] = masts.get((mark, length), 0) + 1
+            clamps += _has_fpw_clamp(r)
         for item in r.items:
             for name, length in item.cantilever.lengths().items():
                 n, total = pipes.get(name, (0, 0.0))
@@ -176,6 +191,9 @@ def quantity_rows(results):
             for (mark, length), n in sorted(masts.items(), key=lambda kv: kv[0][1])]
     rows += [('브래킷', '가동브래킷파이프', '350급', PIPE_NAMES[name], n, round(total, 3))
              for name, (n, total) in sorted(pipes.items(), key=lambda kv: list(PIPE_NAMES).index(kv[0]))]
+    if clamps:
+        rows += [(category, role, spec, name, clamps, None if each is None else round(clamps * each, 3))
+                 for category, role, spec, name, each in FPW_CLAMP_ROWS]
     return rows
 
 
