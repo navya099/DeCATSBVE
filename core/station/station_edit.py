@@ -802,7 +802,8 @@ def build_portals(runner):
                 if track in (MAIN, SUB):
                     feeders[track] = (pole, rails[key], beam)
         double = (len(feeders) == 2 and feeders[MAIN][2] is feeders[SUB][2]
-                  and modes.get(feeders[MAIN][0].uid, settings['feeder']['mode']) == 'double')
+                  and modes.get(feeders[MAIN][0].uid, settings['feeder']['mode']) == 'double'
+                  and not _portal350(feeders[MAIN][2], runner.dataprocessor))    # 포탈빔은 선로마다 (장주도)
         if double:
             set_station_feeder_double(feeders[MAIN], feeders[SUB], portal, sides, settings,
                                       runner.dataprocessor, runner.idxlib)
@@ -886,6 +887,8 @@ def set_station_feeder(pole, x, portal, beam, side, settings, dataprocessor, idx
 
     feeder = settings['feeder']
     side = 1 if side > 0 else -1
+    if _portal350(beam, dataprocessor):
+        return _set_portal_feeder(pole, x, portal, beam, side, settings, dataprocessor, idxlib)
     index = feeder['frame'].get(beam.type)
     base, hangs = _frame_ports(index, idxlib, feeder['frame_base'], [(0.0, feeder['af_height'])])
     dy = beam_top(beam.type, beam.length, settings) - base
@@ -896,6 +899,38 @@ def set_station_feeder(pole, x, portal, beam, side, settings, dataprocessor, idx
     hang_x, hang_y = hangs[0]
     pole.wire_offsets = {'AF': (round(frame_x + hang_x, 6), round(hang_y + dy, 6)),
                          'FPW': _fpw(pole, x, portal, side, dataprocessor)}
+
+
+def _portal350(beam, dataprocessor):
+    from core.station.portal_beam import is_portal
+    from core.station.station_processor import _is_350
+    return is_portal(beam.type) and dataprocessor is not None and _is_350(dataprocessor)
+
+
+def _set_portal_feeder(pole, x, portal, beam, side, settings, dataprocessor, idxlib):
+    """350급 포탈빔 (docs/station_plan.md 5단계, 호남고속 역구내 표준장주도): 원래 전주 쪽(side) 선로 중심 + offset 에
+    파라메트릭 전주대용물(고정 하수강 A04D49 + 팔 + 현수애자), 급전선 = 팔 끝 아래. 보호선 = 그쪽 바깥 기둥 지지크램프
+    (일반 350급 H형강주와 같은 높이·이격 — 기둥 메시에 크램프, 인덱스는 assemble_cantilevers 가 붙인다)"""
+    from core.equipment.equipment_data import EquipmentDATA
+    from core.station.portal_beam import column_fpw, column_fpw_point, frame_af, frame_geometry
+    from enums.component_role import ComponentRole
+    f = settings['portal_beam']['feeder']
+    geom, foot, _ = frame_geometry(settings)
+    frame_x = side * f['offset']
+    library = settings['feeder']['frame'].get(beam.type)
+    pole.equipments = _without_frame(pole)
+    pole.equipments.append(EquipmentDATA(
+        name='', index=library, offset=(round(frame_x, 6), foot), rotation=180 if side > 0 else 0, type='급전선설비',
+        role=ComponentRole.FEEDER, spec=FEEDER_FRAME_SPEC, mesh=geom))
+    offsets = {'AF': frame_af(settings, frame_x, side)}
+    column = portal.columns[0] if side < 0 else portal.columns[-1]
+    clamp = column_fpw(settings, dataprocessor)
+    if clamp is not None:
+        column.fpw = side
+        offsets['FPW'] = column_fpw_point(column, x, settings, clamp)
+    else:
+        offsets['FPW'] = _fpw(pole, x, portal, side, dataprocessor)
+    pole.wire_offsets = offsets
 
 
 def set_station_feeder_double(main, sub, portal, sides, settings, dataprocessor, idxlib):

@@ -244,10 +244,16 @@ def quantity_rows(results):
 
 
 def hanger_rows(results):
-    """정거장 파라메트릭 하수강 (KRS PW 1806 하수강 A12D01) 표시별 개수·총 길이"""
-    from core.station.portal_beam import is_hanger_geom
-    hangers, seen = {}, set()
+    """정거장 파라메트릭 하수강 (KRS PW 1806 하수강 A12D01) 표시별 개수·총 길이, 급전선 전주대용물 (고정 하수강 A04D49)"""
+    from core.station.portal_beam import is_frame_geom, is_hanger_geom
+    hangers, frames, seen = {}, {}, set()
     for r in results:
+        for e in getattr(r.pole, 'equipments', None) or []:
+            geom = getattr(e, 'mesh', None)
+            if is_frame_geom(geom) and id(e) not in seen:
+                seen.add(id(e))
+                key = (geom[7], geom[3], geom[1], geom[2])
+                frames[key] = frames.get(key, 0) + 1
         mast = getattr(r.pole, 'mast', None)
         geom = getattr(mast, 'mesh', None)
         if not is_hanger_geom(geom) or id(mast) in seen:
@@ -258,7 +264,9 @@ def hanger_rows(results):
         hangers[key] = hangers.get(key, 0) + 1
     return [('하수강', '하수강', f'{part} MARK {mark} {length:.2f}m',
              f'사각파이프 {size * 1000:g}x{size * 1000:g}x{wall * 1000:g}', n, round(n * length, 3))
-            for (part, mark, length, size, wall), n in sorted(hangers.items(), key=lambda kv: kv[0][2])]
+            for (part, mark, length, size, wall), n in sorted(hangers.items(), key=lambda kv: kv[0][2])] + \
+        [('급전선', '전주대용물', f'고정 하수강 {part} {length:.2f}m', f'사각파이프 {size * 1000:g}x{size * 1000:g}x'
+          f'{wall * 1000:g}', n, round(n * length, 3)) for (part, length, size, wall), n in sorted(frames.items())]
 
 
 SPLIT_FRAME_EARS = {'hinge_upper': 'ear_upper_rear', 'hinge_lower': 'ear_lower_rear'}

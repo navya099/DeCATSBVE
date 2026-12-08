@@ -196,8 +196,12 @@ def column_mesh(column, settings):
         return MeshResult(None, problems=[f'기둥 단면 {name} 이 데이터셋 station.portal_beam 형식 column 에 없음'])
     foot = col['foot']
     found = None if column.on_platform else mast350_mesh.foundation_box(col['foundation'], foot, col['ground'])
-    geom = mast350_mesh.geometry(section, column.length, None, found)
+    fpw = getattr(column, 'fpw', 0)
+    clamp = mast350_mesh.clamp_spec(col.get('fpw_clamp'), foot, column.length) if fpw else None
+    geom = mast350_mesh.geometry(section, column.length, None, found, clamp)
     lines = mast350_mesh.mesh_lines(geom, col, title=f'정거장 기둥 {name} {column.length:g}m (밑동 RL{foot:+g})')
+    if fpw > 0:                               # 보호선 크램프는 메시 −x(바깥) 쪽 — 오른쪽 바깥 기둥은 돌린다
+        lines.append('RotateAll, 0, 1, 0, 180,')
     return MeshResult(lines + [f'TranslateAll, 0, {foot:g}, 0,'])
 
 
@@ -249,3 +253,78 @@ def hanger_lines(geom, color, title=None):
     lines += _box('벽(앞)', -b, b, 0.0, length, b, a, color)
     lines += _box('벽(뒤)', -b, b, 0.0, length, -a, -b, color)
     return lines
+
+
+# ── 급전선 전주대용물 (호남고속 고정용, 기둥 = 고정 하수강 A04D49) ─────────────────────
+# 빔을 지나 서는 사각파이프 기둥 + 위끝 팔(바깥쪽 arm) + 현수애자. 팔 높이 = 빔 아랫면 + rise (빔 형식과 상관없이 일정 —
+# 추진계획 37쪽 '급전선 높이 일정'), 기둥 아래끝 = 빔 아랫면 − below. 원래 전주 쪽(side)이 바깥: 선로 중심 + side × offset 에
+# 기둥, 급전선 = 기둥 + side × arm, 팔 − drop.
+# 메시 제원 EquipmentDATA.mesh = (FRAME_TAG, size, wall, length, arm, arm_size, drop, part) — 원점 = 기둥 아래끝 가운데,
+# 팔은 −x 로 (오른쪽 바깥(side +1)이면 180° 돌려 놓는다)
+FRAME_TAG = '전주대용물350'
+INSULATOR = {'width': 0.16, 'core': 0.06, 'clamp': 0.05}     # 현수애자 대표 형상 (갓 지름·몸체·아래 클램프 높이)
+
+
+def is_frame_geom(geom):
+    return bool(geom) and geom[0] == FRAME_TAG
+
+
+def frame_geometry(settings):
+    """전주대용물 → (geom, 기둥 아래끝 높이, 팔 높이) 레일면 기준"""
+    f = settings['portal_beam']['feeder']
+    bottom = settings['portal_beam']['bottom']
+    arm_y = bottom + f['rise']
+    foot = bottom - f['below']
+    geom = (FRAME_TAG, f['size'], f['wall'], round(arm_y - foot, 6), f['arm'], f['arm_size'], f['drop'], f['part'])
+    return geom, round(foot, 6), round(arm_y, 6)
+
+
+def frame_af(settings, frame_x, side):
+    """급전선 현수점 (x, y) — 선로 중심 기준"""
+    f = settings['portal_beam']['feeder']
+    _, _, arm_y = frame_geometry(settings)
+    return round(frame_x + side * f['arm'], 6), round(arm_y - f['drop'], 6)
+
+
+def frame_name(geom):
+    _, size, _, length, arm, _, drop, part = geom
+    return f'전주대용물350-{part}-{size * 1000:g}-{length:.2f}m-팔{arm:g}-{drop:g}'
+
+
+def frame_lines(geom, color, title=None):
+    from core.parts.mast350_mesh import _box
+    _, size, wall, length, arm, arm_size, drop, part = geom
+    a, b = size / 2, size / 2 - wall
+    lines = [f';{title or frame_name(geom)} — DeCATSBVE 파라메트릭 급전선 전주대용물 (기둥 {part}, 원점 = 기둥 아래끝)']
+    lines += _box('기둥 벽', b, a, 0.0, length, -a, a, color)
+    lines += _box('기둥 벽', -a, -b, 0.0, length, -a, a, color)
+    lines += _box('기둥 벽', -b, b, 0.0, length, b, a, color)
+    lines += _box('기둥 벽', -b, b, 0.0, length, -a, -b, color)
+    h = arm_size / 2
+    lines += _box('팔', -arm - h, a, length - arm_size, length, -h, h, color)
+    ins, top = INSULATOR, length - arm_size
+    clamp_y = length - drop
+    lines += _box('현수애자 몸체', -arm - ins['core'] / 2, -arm + ins['core'] / 2, clamp_y + ins['clamp'], top,
+                  -ins['core'] / 2, ins['core'] / 2, [150, 150, 150])
+    for k in range(4):                       # 갓
+        y = clamp_y + ins['clamp'] + (top - clamp_y - ins['clamp']) * (k + 1) / 5
+        lines += _box('현수애자 갓', -arm - ins['width'] / 2, -arm + ins['width'] / 2, y - 0.01, y + 0.01,
+                      -ins['width'] / 2, ins['width'] / 2, [150, 150, 150])
+    lines += _box('급전선 클램프', -arm - 0.02, -arm + 0.02, clamp_y, clamp_y + ins['clamp'], -0.03, 0.03, color)
+    return lines
+
+
+def column_fpw(settings, dataset):
+    """포탈빔 기둥 보호선 지지크램프 (mast.parametric.fpw_clamp — 일반 350급 H형강주와 같은 높이·이격) {height, clearance,
+    edge} | None"""
+    try:
+        return dataset.get_mast_parametric().get('fpw_clamp')
+    except (AttributeError, ValueError):
+        return None
+
+
+def column_fpw_point(column, x, settings, clamp):
+    """보호선 지점 (선로 중심 x 기준 (x, y)) — 기둥 바깥 플랜지 면 뒤 clearance"""
+    half = settings['portal_beam']['column']['sections'].get(f'{column.kind}-{column.spec}', [0.0])[0] / 2
+    side = column.fpw or (1 if column.x > x else -1)
+    return round(column.x - x + side * (half + clamp['clearance']), 6), round(clamp['height'], 6)

@@ -256,3 +256,18 @@ def test_portal_hanger_settings():
     assert (min(ys), max(ys), min(xs), max(xs)) == (0.0, 3.55, -0.05, 0.05)
     with pytest.raises(ValueError, match='hanger'):
         DatasetGetter({'station': {'portal_beam': {'hanger': {'size': 0.01}}}}).get_station_settings()
+
+
+def test_portal_feeder_frame():
+    """급전선 전주대용물 (고정 하수강 A04D49 + 팔 + 현수애자) 제원·메시·검사"""
+    from core.station.portal_beam import frame_af, frame_geometry, frame_lines
+    portal = DatasetGetter({'station': {'beam_family': 'portal'}}).get_station_settings()
+    geom, foot, arm_y = frame_geometry(portal)
+    assert (foot, arm_y, geom[3]) == (pytest.approx(7.38), pytest.approx(10.07), pytest.approx(2.69))
+    assert frame_af(portal, -0.39, -1) == (pytest.approx(-1.603), pytest.approx(9.31))
+    lines = frame_lines(geom, [170, 170, 170])
+    xs = [float(ln.split(',')[1]) for ln in lines if ln.startswith('AddVertex')]
+    ys = [float(ln.split(',')[2]) for ln in lines if ln.startswith('AddVertex')]
+    assert min(xs) == pytest.approx(-1.213 - 0.08) and max(ys) == pytest.approx(2.69) and min(ys) == 0.0
+    with pytest.raises(ValueError, match='feeder'):
+        DatasetGetter({'station': {'portal_beam': {'feeder': {'drop': 5.0}}}}).get_station_settings()

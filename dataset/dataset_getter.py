@@ -269,6 +269,12 @@ class DatasetGetter:
             'hanger': {'part': 'A12D01', 'size': 0.1, 'wall': 0.006, 'gap': 0.05,
                        'lengths': {'101': 2.8, '102': 2.95, '103': 3.25, '104': 3.55, '105': 3.85, '106': 4.15,
                                    '107': 4.45}},
+            # 급전선 전주대용물 (호남고속 고정용 — 추진계획 37쪽 '빔폭에 따라 급전선 높이를 일정하게 유지하는 고정 길이 하수강',
+            # 기둥 = 고정 하수강 A04D49 사각파이프 125×125×6, KRS PW 1806 부도 3). 장주도에서 잰 값: 선로 중심 → 기둥
+            # offset 0.39 (원래 전주 쪽), 빔 아랫면 → 팔 윗면 rise 2.55 (빔 윗면 → 팔 1.858), 기둥 아래끝 = 빔 아랫면 − below,
+            # 팔 arm 1.213 (기둥 중심 → 현수점, 바깥쪽), 팔 단면 arm_size, 팔 → 급전선 drop 0.76 (현수애자 + 클램프)
+            'feeder': {'part': 'A04D49', 'size': 0.125, 'wall': 0.006, 'offset': 0.39, 'rise': 2.55, 'below': 0.14,
+                       'arm': 1.213, 'arm_size': 0.08, 'drop': 0.76},
             'types': [
                 {'type': '포탈빔-A10D04', 'min_span': 10.8, 'max_span': 19.8, 'first_span': 11.55,
                  'first_length': 12.5, 'step': 0.75, 'marks': [114] + list(range(101, 112)),
@@ -370,7 +376,7 @@ class DatasetGetter:
         column = {'foot': float(column['foot']), 'head': float(column['head']), 'ground': float(column['ground']),
                   'structure': column['structure'], 'lengths': sorted(set(table['lengths'].values())),
                   'sections': {}, 'color': mast['color'], 'concrete': mast['concrete'],
-                  'foundation': mast['foundation'].get(column['structure'])}
+                  'foundation': mast['foundation'].get(column['structure']), 'fpw_clamp': mast['fpw_clamp']}
         types, previous = [], 0.0
         for row in data.get('types') or base['types']:
             name = row.get('type') if isinstance(row, dict) else None
@@ -409,8 +415,13 @@ class DatasetGetter:
                   'lengths': {str(k): positive(v, f'hanger.lengths.{k}') for k, v in lengths.items()}}
         if 2 * hanger['wall'] >= hanger['size']:
             raise ValueError(f'{where}.hanger: 두께가 단면보다 큽니다')
+        feeder = {**base['feeder'], **(data.get('feeder') or {})}
+        feeder = {'part': str(feeder['part']),
+                  **{k: positive(feeder[k], f'feeder.{k}') for k in base['feeder'] if k != 'part'}}
+        if 2 * feeder['wall'] >= feeder['size'] or feeder['drop'] >= feeder['rise'] + feeder['below']:
+            raise ValueError(f'{where}.feeder: 두께 < 단면, 급전선 drop 이 기둥 길이보다 짧아야 합니다')
         return {'bottom': positive(data.get('bottom', base['bottom']), 'bottom'), 'color': list(color),
-                'column': column, 'hinge_upper': positive(data.get('hinge_upper', base['hinge_upper']), 'hinge_upper'),
+                'column': column, 'feeder': feeder, 'hinge_upper': positive(data.get('hinge_upper', base['hinge_upper']), 'hinge_upper'),
                 'hanger': hanger, 'types': types}
 
     def get_station_settings(self):
