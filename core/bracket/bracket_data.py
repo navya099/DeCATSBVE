@@ -19,4 +19,6 @@ class BracketDATA:
     # 0 이면 전주 측점 (구버전 .dat 는 속성이 없을 수 있어 getattr 로 읽는다)
     dpos: float = 0.0
     # 사용자가 위치(offset)를 정한 브래킷 — 포트 조립(core/parts/brackets.py)이 옮기지 않는다. 구버전 .dat 은 False
-    fixed: bool = False
+    fixed: bool = False    # 350급 파라메트릭 브래킷의 파이프 ((이름, x0, y0, x1, y1), …) — 하부 고리 기준 (core/parts/cantilever350_mesh.py).
+    # 비어 있으면 라이브러리 오브젝트. 구버전 .dat 은 속성이 없을 수 있어 getattr 로 읽는다
+    mesh: tuple = ()
