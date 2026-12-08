@@ -63,9 +63,24 @@ def bill_of_quantities(runner, include_wires=True):
             rows += _wire_rows(runner, track, track_name)
     order = {'전주': 0, '브래킷': 1, '금구': 2, '설비': 3, '전선': 4}
     rows.sort(key=lambda r: (r.track != '본선', r.track, order.get(r.category, 9),
-                             ROLE_ORDER.get(ComponentRole.parse(r.role), 99), r.role, r.spec, r.name,
-                             r.index if r.index is not None else -1))
+                             ROLE_ORDER.get(ComponentRole.parse(r.role), 99), str(r.role), str(r.spec), str(r.name),
+                             _index_key(r.index)))
     return rows
+
+
+def _text(value):
+    """표 칸 문자열 — 엑셀·인덱스 라이브러리의 빈 칸(None·NaN)은 '' (숫자와 문자열이 섞이면 정렬이 깨진다)"""
+    if value is None or (isinstance(value, float) and value != value):
+        return ''
+    return str(value)
+
+
+def _index_key(index):
+    """인덱스 정렬 키: 숫자 먼저(작은 순), 숫자가 아니면 뒤에 문자열 순"""
+    try:
+        return (0, float(index), '')
+    except (TypeError, ValueError):
+        return (0, -1.0, '') if index is None else (1, 0.0, str(index))
 
 
 def _wire_rows(runner, track, track_name):
@@ -79,13 +94,13 @@ def _wire_rows(runner, track, track_name):
             if w.index is None:
                 continue
             start = w.station if w.station is not None else pole.pos
-            key = (str(w.label), pole.structure, w.index)
+            key = (str(w.label), _text(pole.structure), w.index)
             groups[key][0] += 1
             groups[key][1] += pole.next_pos - start
     lib = getattr(runner, 'idxlib', None)
     rows = []
     for (label, structure, index), (n, length) in groups.items():
-        name = (lib.get_name(index) if lib is not None and hasattr(lib, 'get_name') else None) or ''
+        name = _text(lib.get_name(index) if lib is not None and hasattr(lib, 'get_name') else None)
         rows.append(QuantityRow(track_name, '전선', label, structure, name, index, n, round(length, 3)))
     return rows
 

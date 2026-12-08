@@ -131,3 +131,19 @@ def test_bill_of_quantities(tmp_path):
     with open(path, encoding='utf-8-sig') as f:
         data = list(csv.reader(f))
     assert data[0][:3] == ['트랙', '분류', '역할'] and len(data) == len(rows) + 1
+
+
+def test_bill_of_quantities_blank_library_names(tmp_path):
+    """인덱스 라이브러리 파일명이 빈 칸(NaN)이어도 물량표 정렬·저장 (GUI '물량표 저장 실패: float < str')"""
+    from core.quantities import _index_key, _text, bill_of_quantities, write_bom_csv
+    runner = run_case('synthetic_double_rail_150')
+
+    class Blank:
+        def get_name(self, index):
+            return float('nan') if index % 2 else f'obj{index}'
+    runner.idxlib = Blank()
+    rows = bill_of_quantities(runner)
+    assert all(isinstance(r.name, str) and isinstance(r.spec, str) for r in rows if r.category == '전선')
+    write_bom_csv(rows, str(tmp_path / '물량표.csv'))
+    assert _text(float('nan')) == '' and _text(None) == '' and _text('토공') == '토공'
+    assert sorted([5, None, '7a', 2.0], key=_index_key) == [None, 2.0, 5, '7a']
