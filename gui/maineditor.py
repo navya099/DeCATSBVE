@@ -7,6 +7,7 @@ from core.pole import pole_edit
 from core.pole import pole_units
 from core.tracks import sort_tracks, track_keys, track_label, track_sort_key
 from event.events import MODEL_CHANGED, POLE_SELECTED, POLES_SELECTED, WIRE_SELECTED
+from gui.flow import FlowFrame
 from gui.pole_add_ui import PoleADDUI
 from gui.pole_assembler import PoleEditor
 from gui.section_editor import SectionEditor
@@ -40,8 +41,10 @@ class AutoPoleEditor(tk.Frame):
         # 데이터 로딩
         self.load_data()
 
-        # Entry + 버튼 영역 (공통)
-        frame_controls = tk.Frame(self)
+        # Entry + 버튼 영역 (공통) — 표보다 먼저 자리를 잡고(아래쪽), 폭이 모자라면 줄을 넘긴다 (gui/flow.py)
+        bottom = tk.Frame(self)
+        bottom.pack(side="bottom", fill="x", before=self.notebook)
+        frame_controls = FlowFrame(bottom)
         frame_controls.pack(fill="x", pady=5)
         #tk변수
         self.entry_post_number_var = tk.StringVar()
@@ -51,38 +54,32 @@ class AutoPoleEditor(tk.Frame):
         self.entry_section_var = tk.StringVar()
         self.entry_base_type_var = tk.StringVar()
 
-        tk.Label(frame_controls, text="전주번호").pack(side="left")
-        self.entry_post_number = ttk.Entry(frame_controls, width=10, state="readonly", style="Readonly.TEntry", textvariable=self.entry_post_number_var)
-        self.entry_post_number.pack(side="left")
+        def field(label, var):
+            group = frame_controls.group()
+            tk.Label(group, text=label).pack(side="left")
+            entry = ttk.Entry(group, width=10, state="readonly", style="Readonly.TEntry", textvariable=var)
+            entry.pack(side="left")
+            frame_controls.add(group)
+            return entry
 
-        tk.Label(frame_controls, text="측점").pack(side="left")
-        self.entry_pos = ttk.Entry(frame_controls, width=10, state="readonly", style="Readonly.TEntry", textvariable=self.entry_pos_var)
-        self.entry_pos.pack(side="left")
-
-        tk.Label(frame_controls, text="건식게이지").pack(side="left")
-        self.entry_gauge = ttk.Entry(frame_controls, width=10, state="readonly", style="Readonly.TEntry", textvariable=self.entry_gauge_var)
-        self.entry_gauge.pack(side="left")
-
-        tk.Label(frame_controls, text="구조물").pack(side="left")
-        self.entry_structure = ttk.Entry(frame_controls, width=10, state="readonly", style="Readonly.TEntry", textvariable=self.entry_structure_var)
-        self.entry_structure.pack(side="left")
-
-        tk.Label(frame_controls, text="구간").pack(side="left")
-        self.entry_section = ttk.Entry(frame_controls, width=10, state="readonly", style="Readonly.TEntry", textvariable=self.entry_section_var)
-        self.entry_section.pack(side="left")
-
-        tk.Label(frame_controls, text="기본 타입").pack(side="left")
-        self.entry_base_type = ttk.Entry(frame_controls, width=10, state="readonly", style="Readonly.TEntry", textvariable=self.entry_base_type_var)
-        self.entry_base_type.pack(side="left")
+        self.entry_post_number = field("전주번호", self.entry_post_number_var)
+        self.entry_pos = field("측점", self.entry_pos_var)
+        self.entry_gauge = field("건식게이지", self.entry_gauge_var)
+        self.entry_structure = field("구조물", self.entry_structure_var)
+        self.entry_section = field("구간", self.entry_section_var)
+        self.entry_base_type = field("기본 타입", self.entry_base_type_var)
 
         # 버튼
-        tk.Button(self, text="전주 상세 편집", command=self.open_equipment_editor).pack(side="left")
-        tk.Button(self, text="전선 상세 편집", command=self.open_wire_editor).pack(side="left")
-        tk.Button(self, text="전주 추가", command=self.add_pole).pack(side="left")
-        tk.Button(self, text="전주 삭제", command=self.delete_pole).pack(side="left")
-        tk.Button(self, text="파일에서 전주 추가", command=self.add_pole_with_file).pack(side="left")
-        tk.Button(self, text="구간 편집 (에어조인트·에어섹션·흐름방지)", command=self.open_section_editor).pack(side="left")
-        tk.Button(self, text="정거장 편집", command=self.open_station_editor).pack(side="left")
+        buttons = FlowFrame(bottom)
+        buttons.pack(fill="x")
+        for text, command in (("전주 상세 편집", self.open_equipment_editor),
+                              ("전선 상세 편집", self.open_wire_editor),
+                              ("전주 추가", self.add_pole),
+                              ("전주 삭제", self.delete_pole),
+                              ("파일에서 전주 추가", self.add_pole_with_file),
+                              ("구간 편집 (에어조인트·에어섹션·흐름방지)", self.open_section_editor),
+                              ("정거장 편집", self.open_station_editor)):
+            buttons.add(tk.Button(buttons, text=text, command=command))
 
     # ── 트랙 탭 ─────────────────────────────────────
     COLUMNS = ("전주번호", "측점", '경간', "건식게이지", "구조물", "구간",
