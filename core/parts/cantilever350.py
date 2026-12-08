@@ -205,11 +205,13 @@ def _mast_upper(dataset, structure, mw_height, settings):
     return mast, upper, warn
 
 
-def solve_for(dataset, idxlib, catalog, structure, mast_index, stagger, bracket_type):
+def solve_for(dataset, idxlib, catalog, structure, mast_index, stagger, bracket_type, gauge=None):
     """데이터셋(DatasetGetter)·카탈로그로 구조물·기둥의 가동브래킷 기하. 기둥 전주면을 모르면 None.
+    gauge = 궤도중심 ~ 전주 중심 (없으면 데이터셋 구조물 게이지).
     전주 길이표(mast.length)가 있으면 전주를 골라 상부 고리 = 구멍 B (_mast_upper). 사양과 맞지 않으면 c.warnings"""
     from core.parts.assemble import _name
-    g = face_gauge(dataset.get_pole_gauge(structure), catalog.get(_name(idxlib, mast_index)))
+    g = face_gauge(dataset.get_pole_gauge(structure) if gauge is None else gauge,
+                   catalog.get(_name(idxlib, mast_index)))
     if g is None:
         return None
     settings = dataset.get_cantilever_settings(structure)
@@ -245,8 +247,22 @@ def solve_section(dataset, idxlib, catalog, structure, mast_index, kind):
     """에어조인트(kind 'airjoint')·에어섹션('airsection') 평행 개소 전주별 브래킷 2개의 기하.
     반환 {전주: [PairedCantilever, PairedCantilever]}, 기둥 전주면을 모르면 None.
     편위·들림은 데이터셋 airjoint/airsection.offset (x, y), 가고·평행틀 간격은 bracket.cantilever"""
+    out = {}
+    for pole, _ in SECTION_POLES[kind]:
+        items = solve_section_pole(dataset, idxlib, catalog, structure, mast_index, kind, pole)
+        if items is None:
+            return None
+        out[pole] = items
+    return out
+
+
+def solve_section_pole(dataset, idxlib, catalog, structure, mast_index, kind, pole, names=None, gauge=None):
+    """평행 개소 전주 하나(pole = SECTION_POLES 의 '중간주_시점'·'중앙주'·'중간주_끝')의 브래킷 기하 [PairedCantilever].
+    names = 이 기둥에 단 브래킷의 오프셋 이름들 (없으면 둘 다 — 복주는 기둥마다 하나라 z 0), gauge = 궤도중심 ~ 전주 중심.
+    한 기둥의 브래킷은 고리를 같이 쓴다 — 더 높은 조가선으로 전주 길이 (A10A04 E 1.40/1.80/2.00). 기둥 전주면을 모르면 None"""
     from core.parts.assemble import _name
-    g = face_gauge(dataset.get_pole_gauge(structure), catalog.get(_name(idxlib, mast_index)))
+    g = face_gauge(dataset.get_pole_gauge(structure) if gauge is None else gauge,
+                   catalog.get(_name(idxlib, mast_index)))
     if g is None:
         return None
     settings = dataset.get_cantilever_settings(structure)
@@ -254,18 +270,18 @@ def solve_section(dataset, idxlib, catalog, structure, mast_index, kind):
     cw = float(dataset.get_contact_wire_height(structure))
     heights = {'run': float(dataset.get_system_height(structure)), 'f': settings['f_messenger'],
                'high': settings['axis_messenger_high'], 'low': settings['axis_messenger_low']}
-    out = {}
-    for pole, brackets in SECTION_POLES[kind]:
-        spread = settings['spreader_axis'] if kind == 'airsection' and pole == '중앙주' else settings['spreader']
-        # 한 전주(평행틀)의 두 브래킷은 고리를 같이 쓴다 — 더 높은 조가선으로 전주 길이 (A10A04 E 1.40/1.80/2.00)
-        mast, upper_y, warnings = _mast_upper(dataset, structure, cw + max(heights[r] for _, _, r in brackets), settings)
-        items = []
-        for i, (name, bracket_type, role) in enumerate(brackets):
-            value = offset(name)
-            stagger = abs(float(value.get('x', 0))) * (-1 if bracket_type == 'I' else 1)   # I 는 전주 쪽
-            lift = abs(float(value.get('y', 0) or 0)) if role == 'f' else 0.0
-            c = solve(g, stagger, cw, heights[role], bracket_type, settings, lift=lift, upper_y=upper_y)
-            c.mast, c.warnings = mast, [f'{pole} {w}' for w in warnings]
-            items.append(PairedCantilever(name, bracket_type, role, (i - 0.5) * spread, c))
-        out[pole] = items
-    return out
+    brackets = [b for b in dict(SECTION_POLES[kind])[pole] if names is None or b[0] in names]
+    if not brackets:
+        return []
+    spread = settings['spreader_axis'] if kind == 'airsection' and pole == '중앙주' else settings['spreader']
+    mast, upper_y, warnings = _mast_upper(dataset, structure, cw + max(heights[r] for _, _, r in brackets), settings)
+    items = []
+    for i, (name, bracket_type, role) in enumerate(brackets):
+        value = offset(name)
+        stagger = abs(float(value.get('x', 0))) * (-1 if bracket_type == 'I' else 1)   # I 는 전주 쪽
+        lift = abs(float(value.get('y', 0) or 0)) if role == 'f' else 0.0
+        c = solve(g, stagger, cw, heights[role], bracket_type, settings, lift=lift, upper_y=upper_y)
+        c.mast, c.warnings = mast, list(warnings)
+        z = (i - 0.5) * spread if len(brackets) == 2 else 0.0
+        items.append(PairedCantilever(name, bracket_type, role, z, c))
+    return items

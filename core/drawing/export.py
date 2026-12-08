@@ -1,4 +1,5 @@
-"""도면 파일 저장: 평면도.dxf, 종단면도_본선.dxf (복선이면 종단면도_상선.dxf)"""
+"""도면 파일 저장: 평면도.dxf, 종단면도_본선.dxf (복선이면 종단면도_상선.dxf),
+350급이면 가동브래킷단면도_본선.dxf … (전주별 계산 기하 — core/drawing/cantilever350_dxf.py)"""
 import os
 
 from core.drawing.settings import DrawingSettings
@@ -22,4 +23,13 @@ def export_drawings(runner, out_dir, settings: DrawingSettings | None = None):
         path = os.path.join(out_dir, f'종단면도_{track_label(track)}.dxf')
         draw_profile(runner, track, settings).saveas(path)
         files.append(path)
+    from core.drawing.cantilever350_dxf import draw_cantilevers
+    from core.parts.cantilever350_poles import pole_cantilevers
+    results = pole_cantilevers(runner)
+    for track in runner.poledata:
+        mine = [r for r in results if r.track == track]
+        if mine:
+            path = os.path.join(out_dir, f'가동브래킷단면도_{track_label(track)}.dxf')
+            draw_cantilevers(mine, f'350급 가동브래킷 단면 — {track_label(track)}').saveas(path)
+            files.append(path)
     return files

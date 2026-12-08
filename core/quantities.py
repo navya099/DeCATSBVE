@@ -5,6 +5,8 @@
 
 구성품: (트랙, 분류, 역할, 형식, 오브젝트 이름, 인덱스) 별 개수
 전선:   (트랙, '전선', 전선 이름, 구조물, 오브젝트 이름, 인덱스) 별 경간 수·총 길이(m, 경간 길이 합)
+350급: 전주마다 계산한 가동브래킷 기하(core/parts/cantilever350_poles.py)로 전주 길이 표시별 개수·총 길이,
+       브래킷 파이프 종류별 개수·총 길이 (인덱스 없음 — BVE 오브젝트가 아닌 계산 물량)
 """
 import csv
 from collections import defaultdict
@@ -40,6 +42,8 @@ def _name(obj):
 
 def bill_of_quantities(runner, include_wires=True):
     """전주 구성품·전선 물량 (트랙·분류·역할 순). 인덱스가 없는 자리(출력되지 않는 구성품)는 제외"""
+    from core.parts.cantilever350_poles import pole_cantilevers, quantity_rows
+    cantilevers = pole_cantilevers(runner)
     rows = []
     for track, poles in (runner.poledata or {}).items():
         counts = defaultdict(int)
@@ -53,6 +57,8 @@ def bill_of_quantities(runner, include_wires=True):
         for (role, spec, name, index), n in counts.items():
             category = CATEGORY.get(ComponentRole.parse(role), '설비')
             rows.append(QuantityRow(track_name, category, role, spec, name, index, n))
+        for category, role, spec, name, n, length in quantity_rows([c for c in cantilevers if c.track == track]):
+            rows.append(QuantityRow(track_name, category, role, spec, name, None, n, length))
         if include_wires:
             rows += _wire_rows(runner, track, track_name)
     order = {'전주': 0, '브래킷': 1, '금구': 2, '설비': 3, '전선': 4}

@@ -219,6 +219,10 @@ def rebuild(runner):
     runner.assembly_errors = check_assembly(runner)
     for message in runner.assembly_errors[:20]:
         runner.log(f'⚠️ {message}')
+    # 1-8) 350급 가동브래킷 계산 (전주 길이·B 구멍) 경고 — BVE CSV 는 대표 메시 그대로 (core/parts/cantilever350_poles.py)
+    from core.parts.cantilever350_poles import check_cantilevers
+    for message in check_cantilevers(runner)[:20]:
+        runner.log(f'⚠️ {message}')
 
     # 2) 전선 재생성
     runner.wire_processor = WireProcessor(runner.dataprocessor, runner.alignment_by_track,

@@ -765,7 +765,7 @@ class AutoPoleApp(tk.Tk):
             if errors:
                 self._set_status(f"생성 완료 — 오류 {len(errors)}건", "warning")
                 self.log_append(f"⚠️ 전주 배치 완료, 처리 오류 {len(errors)}건 (빠진 전주·전선)", "WARN")
-                show_errors('처리 오류', '다음 전주·전선이 만들어지지 않아 출력에서 빠졌습니다.', errors)
+                show_errors('처리 오류', '다음 전주·전선이 만들어지지 않아 출력에서 빠졌거나 조립·계산 점검에 걸렸습니다.', errors)
             else:
                 self._set_status("생성 완료", "success")
                 self.log_append("✅ 전주 배치 완료", "SUCCESS")
@@ -820,7 +820,7 @@ class AutoPoleApp(tk.Tk):
                 if errors:
                     self._set_status(f"CSV 저장 — 누락 {len(errors)}건", "warning")
                     self.log_append(f"⚠️ CSV 저장 완료 → {main_path} (누락 {len(errors)}건)", "WARN")
-                    show_errors('CSV 저장', '저장은 했지만 다음 항목이 출력에서 빠졌습니다.', errors)
+                    show_errors('CSV 저장', '저장은 했지만 다음 항목이 출력에서 빠졌거나 조립·계산 점검에 걸렸습니다.', errors)
                 else:
                     self._set_status("CSV 저장 완료", "success")
                     self.log_append(f"✅ CSV 저장 완료 → {main_path}", "SUCCESS")
