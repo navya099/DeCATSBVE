@@ -362,6 +362,7 @@
       "length": 9.0
     },
     "middle_pole_min_spacing": 6.0,
+    "beams_at_turnouts_only": true,
     "beam": [
       {
         "type": "트러스빔",
