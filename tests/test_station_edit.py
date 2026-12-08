@@ -387,6 +387,34 @@ def test_detect_merge_gap(cfg, tmp_path):
     assert len(split) == 1 and split[0].positions == merged[0].positions
 
 
+def test_detect_merge_within_anchor_spans(cfg):
+    """두 후보 사이 본선 전주가 건넘선 인류 경간 수(crossover.anchor_spans) 이하면 join_distance 를 넘어도 한 정거장
+    (앞 정거장 인류 3경간이 뒤 정거장 전주를 바꾸지 않게 — 호남고속 공주)"""
+    from core.station.station_edit import detect_stations
+    runner = _run(cfg)
+    rail3 = runner.rail_alignments[3]
+    poles = [p.pos for p in runner.poledata['main'] if 540 <= p.pos <= 855]
+    hole = poles[1:3]                   # 전주 2개 동안 레일 3 이 안 그려지게
+    rail3.visible_blocks = {b for b in rail3.visible_blocks if not any(h - 25 < b <= h for h in hole)}
+    station = runner.dataprocessor.dataset.setdefault('station', {})
+    station['crossover'] = {**(station.get('crossover') or {}), 'join_distance': 1}
+    split = detect_stations(runner, min_positions=1, merge_gap=0).plans
+    station['crossover']['anchor_spans'] = 0
+    apart = detect_stations(runner, min_positions=1, merge_gap=0).plans
+    assert len(split) == 1 and split[0].start == poles[0] and split[0].end == poles[-1]
+    assert len(apart) == 2
+
+
+def test_anchor_extents():
+    """다른 정거장의 건넘선 인류 구간(D ~ A)은 에어조인트·에어섹션의 새 자리가 될 수 없음"""
+    from types import SimpleNamespace
+    from core.station.section_relocate import anchor_extents
+    ranges = [SimpleNamespace(anchors=[{'D': 1000, 'poles': [(950, 'C'), (900, 'B'), (850, 'A')]},
+                                       {'D': 2000, 'poles': [(2050, 'C'), (2100, 'B'), (2150, 'A')]}]),
+              SimpleNamespace(anchors=[])]
+    assert anchor_extents(ranges) == [(850, 1000), (2000, 2150)]
+
+
 def test_far_rails_are_not_station_tracks(cfg):
     """본선과 max_track_gap 넘게 떨어진 레일(다른 노선)은 정거장 선로가 아님"""
     from core.station.portal import connected_rails
@@ -1110,6 +1138,48 @@ def test_station_350_beam_airjoint(tmp_path):
         for b in pole.brackets:
             assert b.bracket_name.startswith('가동브래킷350-'), (pole.pos, b.bracket_name)
     assert not runner.wire_errors
+
+
+def test_station_350_crossover_anchor_brackets(tmp_path):
+    """350급 건넘선 인류 C·B 브래킷도 계산 (C = 3호주처럼 AJ형 I·O 작용 높이, B = 모선 AJ형 + 들린 F형) — 기둥·빔 지지 모두.
+    계산 못 한 브래킷(라이브러리 오브젝트 그대로) 경고 없음"""
+    import pandas as pd
+    from core.parts.cantilever350_poles import pole_cantilevers, unsolved
+    from core.station.crossover_anchor import XO_SPEC
+    from core.station.station_edit import detect_stations
+    from tests.test_cantilever350_poles import NAMES
+    from xref_module.index_libmgr import IndexLibrary
+    runner = headless.build_runner({**_station_route(tmp_path, crossovers=True), 'speed': 350})
+    runner.idxlib = IndexLibrary(pd.DataFrame([{'인덱스': i, '파일명': n, '경로': n + '.csv'} for i, n in NAMES]))
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner.run()
+    for plan in detect_stations(runner).plans:
+        apply_station(runner, plan, alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    results = pole_cantilevers(runner)
+    by_bracket = {id(i.bracket): i for r in results for i in r.items if i.bracket is not None}
+    anchors = [a for r in runner.station_ranges for a in r.anchors]
+    assert anchors
+    lift = runner.dataprocessor.get_airjoint_offset('F형_시점')['y']
+    for a in anchors:
+        by_pos = {p.pos: p for p in runner.poledata[a['parent']]}
+        for pos, role in a['poles']:
+            pole = by_pos[pos]
+            if role not in ('C', 'B'):
+                continue
+            xo = next(b for b in pole.brackets if b.spec == XO_SPEC)
+            item = by_bracket.get(id(xo))
+            assert item is not None, (pole.pos, pole.support)
+            own = [by_bracket[id(b)] for b in pole.brackets if b is not xo]
+            assert len(own) == 1 and own[0].role == 'run'
+            if role == 'C':
+                assert item.name == '건넘선인류_C' and item.role == 'run'
+                assert {item.bracket_type, own[0].bracket_type} == {'I', 'O'}
+            else:
+                assert item.name == '건넘선인류_B' and item.role == 'f'
+                assert item.cantilever.cw[1] - own[0].cantilever.cw[1] == pytest.approx(abs(lift))
+    assert not unsolved(runner, results)
 
 
 def test_station_350_portal_hanger_and_brackets(tmp_path):

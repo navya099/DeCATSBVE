@@ -76,6 +76,55 @@ def _section_name(bracket, kind, pole_key):
     return None
 
 
+def xo_specs(dataset, structure, pole, brackets):
+    """건넘선 인류 C·B 전주(core/station/crossover_anchor — 모선 브래킷 + 건넘선 브래킷 spec XO_SPEC)의
+    [(브래킷, (이름, 형식, 역할, 편위, 들림))] (pair_items). 건넘선 브래킷이 없으면 None.
+    C = 에어조인트 3호주처럼 AJ형 둘(모선과 반대 형식, 둘 다 작용 높이), B = 2·4호주처럼 모선 AJ형 + F형(들림)"""
+    from core.station.crossover_anchor import XO_SPEC
+    xo = [b for b in brackets if getattr(b, 'spec', '') == XO_SPEC]
+    if len(xo) != 1:
+        return None
+    xo = xo[0]
+    own = [b for b in brackets if b is not xo and str(getattr(b, 'role', '')) in (ComponentRole.BRACKET,
+                                                                                   ComponentRole.BRACKET_AJ)]
+    cw = float(dataset.get_contact_wire_height(structure))
+    out = []
+    own_kind = None
+    for b in own[:1]:
+        if str(b.role) == ComponentRole.BRACKET_AJ:
+            own_kind = str(b.spec)
+            stagger = abs(float(b.stagger or 0)) * (-1 if own_kind == 'I' else 1)
+        else:                     # 분기기 목: 모선은 일반 가동브래킷 그대로 (NOTE 1 편위 우선)
+            own_kind, stagger = b.bracket_type, float(b.stagger or 0)
+        if own_kind not in ('I', 'O'):
+            return None
+        out.append((b, ('건넘선인류_모선', own_kind, 'run', stagger, 0.0)))
+    fits = {str(f.role): f.offset for f in xo.fittings or []}
+    point = fits.get(ComponentRole.FIT_MW) or fits.get(ComponentRole.FIT_STEADY)
+    if point is None:
+        return None
+    x = float(point[0])
+    if str(xo.role) == ComponentRole.BRACKET_F:
+        kind = 'I' if (-x if pole.side == 1 else x) < 0 else 'O'      # crossover_anchor 의 F형 종류와 같은 규칙
+        cw_fit = fits.get(ComponentRole.FIT_CW)
+        lift = max(float(cw_fit[1]) - cw, 0.0) if cw_fit is not None else 0.0
+        spec = ('건넘선인류_B', kind, 'f', abs(x) * (-1 if kind == 'I' else 1), lift)
+    else:
+        if own_kind is not None:
+            kind = 'O' if own_kind == 'I' else 'I'
+        else:
+            kind = 'O' if x * (1 if pole.side == 1 else -1) < 0 else 'I'
+        spec = ('건넘선인류_C', kind, 'run', abs(x) * (-1 if kind == 'I' else 1), 0.0)
+    out.append((xo, spec))
+    return out
+
+
+def xo_spread(dataset, structure, specs):
+    """건넘선 인류 평행틀 간격: C 는 3호주처럼 축 간격(1.6M 틀), B 는 2·4호주 간격(1M 틀) — crossover_anchor 의 평행틀"""
+    settings = dataset.get_cantilever_settings(structure)
+    return settings['spreader_axis'] if any(sp[0] == '건넘선인류_C' for _, sp in specs) else settings['spreader']
+
+
 def _support_index(mast, brackets):
     """브래킷을 받는 기둥 인덱스: 기둥(MastDATA), 없으면 브래킷 금구 하수강(역할 HANGER — 터널 에어조인트·에어섹션
     평행 개소는 기둥 대신 하수강을 브래킷 금구로 단다, section_bracket_builder._tunnel_hanger). 없으면 None"""
@@ -92,7 +141,8 @@ def _support_index(mast, brackets):
 def solve_pole(dataset, idxlib, catalog, track, pole):
     """전주 하나의 [PoleCantilever] (복주면 기둥 둘). 계산할 브래킷이 없거나 기둥 전주면을 모르면 []"""
     from core.parts.assemble import _name
-    from core.parts.cantilever350 import PairedCantilever, face_gauge, solve_for, solve_section_pole
+    from core.parts.cantilever350 import (PairedCantilever, face_gauge, solve_for, solve_pair_pole,
+                                          solve_section_pole)
     if getattr(pole, 'support', 'mast') == 'beam':
         return solve_station_pole(dataset, track, pole)
     if getattr(pole, 'support', 'mast') != 'mast':
@@ -114,7 +164,14 @@ def solve_pole(dataset, idxlib, catalog, track, pole):
         if g is None:
             continue
         result = PoleCantilever(track, pole, on_twin, mast_index, face_gauge=g)
-        if key is not None:
+        xo = xo_specs(dataset, pole.structure, pole, brackets)
+        if xo is not None:        # 건넘선 인류 C·B (에어조인트 구간 전주에 겹쳐도 인류 브래킷 짝이 우선)
+            items = solve_pair_pole(dataset, idxlib, catalog, pole.structure, mast_index, [sp for _, sp in xo],
+                                    gauge=abs(pole.gauge), spread=xo_spread(dataset, pole.structure, xo)) or []
+            for item, (b, _) in zip(items, xo):
+                item.bracket = b
+            result.items = items
+        elif key is not None:
             kind, pole_key = key
             named = [(n, b) for n, b in ((_section_name(b, kind, pole_key), b) for b in brackets) if n]
             names = [n for n, _ in named]
@@ -175,6 +232,18 @@ def solve_station_pole(dataset, track, pole):
     result = PoleCantilever(track, pole, False, getattr(mast, 'index', None), face_gauge=g)
     section = getattr(pole, 'section', None)
     key = SECTION_KEYS.get(section.role if section is not None else None)
+    xo = xo_specs(dataset, structure, pole, pole.brackets or [])
+    if xo is not None:            # 건넘선 인류 C·B
+        from core.parts.cantilever350 import pair_items, role_heights
+        mw = cw + max(role_heights(dataset, structure)[sp[2]] for _, sp in xo)
+        if upper < mw + cs['upper_clearance'] - 1e-9:
+            warnings = [f'정거장 상부 고리 {upper:g} 가 조가선 + 여유 {mw + cs["upper_clearance"]:.2f} 보다 낮습니다']
+        items = pair_items(dataset, structure, g, upper, [sp for _, sp in xo], warnings=warnings,
+                           spread=xo_spread(dataset, structure, xo))
+        for item, (b, _) in zip(items, xo):
+            item.bracket = b
+        result.items = items
+        return [result] if result.items else []
     if key is not None:           # 빔 지지 에어조인트 2·3·4호주 (core/station/station_processor.set_airjoint_brackets)
         from core.parts.cantilever350 import section_brackets, section_items
         kind, pole_key = key
