@@ -855,9 +855,26 @@ class AutoPoleApp(tk.Tk):
         try:
             main_path = askdirectory(title='저장 경로 선택')
             if main_path:
-                # 트랙마다 전주·전선 CSV (본선 전주.txt·전차선.txt, 상선 상선전주.txt…, 다선 선로 선로N전주.txt…)
+                # 정거장마다 '정거장명.txt' 하나 (단면 기둥·빔 + 그 정거장 다선 선로 전주·전선 — bve/station_csv)
+                # 메시는 BVE Object 폴더(사용자 설정)가 있으면 그 아래 custom_object_dir 에 바로, 없으면 저장 폴더 아래
+                from bve.station_csv import write_station_bundles
+                from xref_module.path_resolver import PathResolver
                 errors = []
+                mesh_dir = None
+                if PathResolver.object_root() and os.path.isdir(PathResolver.object_root()):
+                    folder = self.runner.dataprocessor.get_station_settings()['custom_object_dir']
+                    mesh_dir = PathResolver.object_path(folder)
+                station = write_station_bundles(self.runner, main_path, '정거장오브젝트.txt', mesh_dir)
+                in_stations = station['tracks'] if station else set()
+                if station:
+                    errors += station['problems'] + station['mesh_problems']
+                    self.runner.log(f"정거장 {len(station['files'])}곳 → {', '.join(station['files'])}")
+                    if station['meshes']:
+                        self.runner.log(f"정거장 오브젝트 {station['meshes']}개 → {station['mesh_dir']}")
+                # 나머지 트랙(본선 전주.txt·전차선.txt, 상선 상선전주.txt…)은 트랙마다 전주·전선 CSV
                 for track in track_keys(self.runner):
+                    if track in in_stations:
+                        continue
                     saver = BVECSV(self.runner.poledata[track], self.runner.wire_data[track],
                                    track_index=rail_index(self.runner, track))
                     pole_name, wire_name = csv_file_names(track)
@@ -865,19 +882,6 @@ class AutoPoleApp(tk.Tk):
                     write_to_file(os.path.join(main_path, wire_name), saver.create_wire_csv())
                     prefix = '' if track == 'main' else f'[{track_label(track)}] '
                     errors += [f'{prefix}{e}' for e in saver.errors]
-                # 정거장 단면(기둥·빔)과 새 인덱스 오브젝트 목록
-                # 메시는 BVE Object 폴더(사용자 설정)가 있으면 그 아래 custom_object_dir 에 바로, 없으면 저장 폴더 아래
-                from bve.station_csv import write_station_files
-                from xref_module.path_resolver import PathResolver
-                mesh_dir = None
-                if PathResolver.object_root() and os.path.isdir(PathResolver.object_root()):
-                    folder = self.runner.dataprocessor.get_station_settings()['custom_object_dir']
-                    mesh_dir = PathResolver.object_path(folder)
-                station = write_station_files(self.runner, main_path, ('정거장.txt', '정거장오브젝트.txt'), mesh_dir)
-                if station:
-                    errors += [f'[정거장] {e}' for e in station['problems'] + station['mesh_problems']]
-                    if station['meshes']:
-                        self.runner.log(f"정거장 오브젝트 {station['meshes']}개 → {station['mesh_dir']}")
                 # 350급 파라메트릭 브래킷 (계산 제원 메시) 목록·메시 — 정거장과 같은 규칙으로 Object 폴더
                 from bve.bracket350_files import write_bracket350_files, write_mast350_files
                 has_object_root = PathResolver.object_root() and os.path.isdir(PathResolver.object_root())

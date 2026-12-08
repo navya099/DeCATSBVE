@@ -11,6 +11,7 @@
 | `bve_alignment.txt` | **권장.** 25m 블록마다 `측점,X,Y,Z,Bearing,Radius,Cant,Pitch,height` — 좌표·곡선·구배를 한 파일로 |
 | `bve_coordinates.txt`, `curve_info.txt`, `pitch_info.txt` | 예전 형식 (bve_alignment.txt 가 없을 때) |
 | `rail_info.txt` | 복선 상선: 레일별 실제 좌표와 `visible`(레일이 그려지는지). 상선 레일번호를 지정하면 이 좌표를 상선 선형으로 쓰고, 레일이 끊긴 경간은 잇지 않는다. 없으면 선로중심간격만큼 일정 오프셋. 7번째 열 `drawn`(레일 오브젝트가 무언가를 그리는지, null 이면 0)이 있는 파서는 본선(레일 0)도 기록 — 본선이 200m 이상 null 인 구간은 보이지 않는 기준선으로 보고 본선 전주는 자리만(오브젝트·전선 없음), 정거장 단면에서도 뺀다 |
+| `bve_stationcoordinates.txt` | (선택) 정거장 — BVEParser 가 노선 `Track.Sta` 를 (측점, X, Y, 정거장명). rail_info.txt 와 같은 폴더. 정거장구간 출력 파일 이름(`정거장명.txt`)에 씀: 범위 안의 정거장 → 범위에서 500m 안 → 없으면 `정거장_<시작 측점>` (`core/station/station_names.py`) |
 | `form_info.txt` | (선택) 승강장 — BVEParser 가 노선 `.Form` 을 블록마다 (측점, 레일1, 레일2 또는 L/R, 지붕, 승강장). rail_info.txt 와 같은 폴더. 있으면 승강장 위 기둥·전주를 홈겸용주로(기초 없음), 섬식 승강장 위에 빔 가운데 기둥. 없으면 그대로 |
 
 - 25m 는 BVE 블록 단위다. 곡선·구배·구조물이 블록마다 정의되고, 측점→블록은 `get_block_index`.
@@ -66,9 +67,9 @@ BVE `.freeobj(N)` 인덱스 ↔ 오브젝트 이름·경로 (`xref_module/index_
 
 | 출력 | 파일 | 코드 |
 |---|---|---|
-| BVE CSV | `전주.txt`, `전차선.txt` (복선: `상선전주.txt`, `상선전차선.txt`, 다선 선로: `선로N전주.txt`…) — `측점,.freeobj 레일;인덱스;x;y;yaw…`. 레일은 `core/tracks.rail_index` | `bve/bvecsv.py` |
+| BVE CSV | `전주.txt`, `전차선.txt` (복선: `상선전주.txt`, `상선전차선.txt`; 정거장 다선 선로는 아래 `정거장명.txt` 에) — `측점,.freeobj 레일;인덱스;x;y;yaw…`. 레일은 `core/tracks.rail_index` | `bve/bvecsv.py` |
 | 도면 | `평면도.dxf`, `종단면도_본선.dxf` (복선 `종단면도_상선.dxf`) — 'CSV 저장' + '도면 작성 (DXF)' | `core/drawing/` |
-| 정거장 | `정거장.txt`(기둥·빔, 레일 0 기준), `정거장오브젝트.txt`(새 인덱스 길이별 기둥·빔 목록 — 노선 Structure 에 추가) — 'CSV 저장' | `bve/station_csv.py` |
+| 정거장 | 정거장마다 `정거장명.txt` 하나 — 단면(기둥·빔, 레일 0 기준) + 그 정거장 다선 선로(railN)의 전주·전선 (같은 레일 번호를 여러 정거장이 쓰면 측점으로 나눔), `정거장오브젝트.txt`(새 인덱스 길이별 기둥·빔 목록 — 노선 Structure 에 추가) — 'CSV 저장'. 헤드리스는 `station.txt`·`railN_*.txt` 와 함께 `stations/정거장명.txt` | `bve/station_csv.py` |
 | 350급 가동브래킷 | `가동브래킷오브젝트.txt`(계산 제원 파라메트릭 브래킷 목록, 인덱스 4000~ — 노선 Structure 에 추가) + 메시 `DeCATSBVE\브래킷\*.csv` (BVE Object 폴더 설정 시 그 아래). 헤드리스 `bracket350_objects.txt` — 'CSV 저장' | `bve/bracket350_files.py` |
 | 350급 H형강주 | `전주오브젝트.txt`(계산 길이 파라메트릭 전주 목록, 인덱스 3800~ — 노선 Structure 에 추가) + 메시 `DeCATSBVE\전주\*.csv` (BVE Object 폴더 설정 시 그 아래). 헤드리스 `mast350_objects.txt` — 'CSV 저장' | `bve/bracket350_files.py` |
 | 물량표 | `물량표.csv` (엑셀용 UTF-8 BOM) — 유틸리티 '물량표 저장' | `core/quantities.py` |
