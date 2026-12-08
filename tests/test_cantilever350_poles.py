@@ -209,3 +209,21 @@ def test_parametric_dataset_validation():
     doc.data['bracket']['parametric']['diameter']['slope'] = 0
     doc.data['bracket']['parametric']['sides'] = 2
     assert any('bracket.parametric' in p.where or 'bracket.parametric' in p.message for p in doc.errors())
+
+
+def test_tunnel_section_hanger_is_support():
+    """터널 평행 개소(에어조인트·에어섹션)는 기둥 대신 하수강을 브래킷 금구(HANGER)로 단다 — 그 하수강으로 계산.
+    계산하지 못한 AJ·F형 브래킷도 경고 (예전엔 I/O 형만 보아 터널 AJ 가 조용히 라이브러리로 남음)"""
+    from types import SimpleNamespace
+
+    from core.parts.cantilever350_poles import _support_index, unsolved
+    from enums.component_role import ComponentRole
+    hanger = SimpleNamespace(role=ComponentRole.HANGER, index=798)
+    aj = SimpleNamespace(role=ComponentRole.BRACKET_AJ, bracket_type='AJ', fittings=[hanger], index=639)
+    assert _support_index(None, [aj]) == 798
+    assert _support_index(SimpleNamespace(index=619), [aj]) == 619
+    assert _support_index(None, [SimpleNamespace(fittings=[])]) is None
+    pole = SimpleNamespace(support='mast', brackets=[aj], pos=100, post_number='1-1')
+    runner = SimpleNamespace(poledata={'main': [pole]})
+    warnings = unsolved(runner, [])
+    assert len(warnings) == 1 and '639' in warnings[0]

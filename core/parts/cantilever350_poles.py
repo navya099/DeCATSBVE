@@ -76,11 +76,23 @@ def _section_name(bracket, kind, pole_key):
     return None
 
 
+def _support_index(mast, brackets):
+    """브래킷을 받는 기둥 인덱스: 기둥(MastDATA), 없으면 브래킷 금구 하수강(역할 HANGER — 터널 에어조인트·에어섹션
+    평행 개소는 기둥 대신 하수강을 브래킷 금구로 단다, section_bracket_builder._tunnel_hanger). 없으면 None"""
+    if mast is not None:
+        return mast.index
+    for b in brackets:
+        for fit in getattr(b, 'fittings', None) or []:
+            if str(getattr(fit, 'role', '')) == ComponentRole.HANGER and getattr(fit, 'index', None) is not None:
+                return fit.index
+    return None
+
+
 def solve_pole(dataset, idxlib, catalog, track, pole):
     """전주 하나의 [PoleCantilever] (복주면 기둥 둘). 계산할 브래킷이 없거나 기둥 전주면을 모르면 []"""
     from core.parts.assemble import _name
     from core.parts.cantilever350 import PairedCantilever, face_gauge, solve_for, solve_section_pole
-    if getattr(pole, 'support', 'mast') != 'mast' or pole.mast is None:
+    if getattr(pole, 'support', 'mast') != 'mast':
         return []
     section = getattr(pole, 'section', None)
     key = SECTION_KEYS.get(section.role if section is not None else None)
@@ -92,18 +104,18 @@ def solve_pole(dataset, idxlib, catalog, track, pole):
     for on_twin, brackets in groups.items():
         if not brackets:
             continue
-        mast = twin.mast if on_twin else pole.mast
-        if mast is None:
+        mast_index = _support_index(twin.mast if on_twin else pole.mast, brackets)
+        if mast_index is None:
             continue
-        g = face_gauge(abs(pole.gauge), catalog.get(_name(idxlib, mast.index)))
+        g = face_gauge(abs(pole.gauge), catalog.get(_name(idxlib, mast_index)))
         if g is None:
             continue
-        result = PoleCantilever(track, pole, on_twin, mast.index, face_gauge=g)
+        result = PoleCantilever(track, pole, on_twin, mast_index, face_gauge=g)
         if key is not None:
             kind, pole_key = key
             named = [(n, b) for n, b in ((_section_name(b, kind, pole_key), b) for b in brackets) if n]
             names = [n for n, _ in named]
-            items = solve_section_pole(dataset, idxlib, catalog, pole.structure, mast.index, kind, pole_key,
+            items = solve_section_pole(dataset, idxlib, catalog, pole.structure, mast_index, kind, pole_key,
                                        names=names, gauge=abs(pole.gauge)) if names else []
             result.items = items or []
             for item in result.items:
@@ -112,7 +124,7 @@ def solve_pole(dataset, idxlib, catalog, track, pole):
             for b in brackets:
                 if str(getattr(b, 'role', '')) != ComponentRole.BRACKET or b.bracket_type not in ('I', 'O'):
                     continue
-                c = solve_for(dataset, idxlib, catalog, pole.structure, mast.index, float(b.stagger),
+                c = solve_for(dataset, idxlib, catalog, pole.structure, mast_index, float(b.stagger),
                               b.bracket_type, gauge=abs(pole.gauge))
                 if c is not None:
                     result.items.append(PairedCantilever('', b.bracket_type, 'run', 0.0, c, bracket=b))
@@ -204,7 +216,7 @@ def unsolved(runner, results):
             if getattr(pole, 'support', 'mast') != 'mast':
                 continue
             for b in pole.brackets or []:
-                if str(getattr(b, 'role', '')) in BRACKET_ROLES and b.bracket_type in ('I', 'O') and id(b) not in done:
+                if str(getattr(b, 'role', '')) in BRACKET_ROLES and id(b) not in done:
                     out.append(f'[{track}] {pole.pos}m {pole.post_number}: 350급 가동브래킷 — 제원을 계산하지 못해 '
                                f'라이브러리 오브젝트 {b.index} 그대로 (기둥 이름이 인덱스 라이브러리·카탈로그에 있는지, '
                                f'구간 브래킷 짝 확인)')
