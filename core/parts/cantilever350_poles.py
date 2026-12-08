@@ -93,6 +93,8 @@ def solve_pole(dataset, idxlib, catalog, track, pole):
     """전주 하나의 [PoleCantilever] (복주면 기둥 둘). 계산할 브래킷이 없거나 기둥 전주면을 모르면 []"""
     from core.parts.assemble import _name
     from core.parts.cantilever350 import PairedCantilever, face_gauge, solve_for, solve_section_pole
+    if getattr(pole, 'support', 'mast') == 'beam':
+        return solve_station_pole(dataset, track, pole)
     if getattr(pole, 'support', 'mast') != 'mast':
         return []
     section = getattr(pole, 'section', None)
@@ -134,6 +136,50 @@ def solve_pole(dataset, idxlib, catalog, track, pole):
                 result.face_gauge = result.items[0].cantilever.gauge
             out.append(result)
     return out
+
+
+STATION_MOUNTS = ('hanger', 'shared', 'column')
+
+
+def station_face(settings, pole):
+    """정거장 지지점의 전주면 ~ 궤도중심: 하수강이면 하수강 면(사각파이프 size/2), 기둥이면 H형강 H/2 (포탈빔 기둥 단면)"""
+    portal = settings['portal_beam']
+    if getattr(pole, 'beam_mount', 'hanger') == 'column':
+        sections = portal['column']['sections']
+        half = max(dims[0] for dims in sections.values()) / 2 if sections else 0.0
+    else:
+        half = portal['hanger']['size'] / 2
+    return abs(float(pole.gauge)) - half
+
+
+def solve_station_pole(dataset, track, pole):
+    """350급 포탈빔 정거장 전주(빔 지지 — 하수강·짝 하수강·기둥)의 가동브래킷 [PoleCantilever].
+    사용자 결정 (docs/station_plan.md 4단계): 기둥과 하수강이 같은 고리 높이 — 상부 고리 = station.portal_beam.hinge_upper
+    (장주도 7.28), 하부 고리는 350급 계산 (전차선 + m). 전주 길이 선택 없음 (기둥은 단면 출력, 하수강은 빔 높이로)"""
+    from core.parts.cantilever350 import PairedCantilever, solve
+    try:
+        settings = dataset.get_station_settings()
+    except (AttributeError, ValueError):
+        return []
+    if settings.get('beam_family') != 'portal' or getattr(pole, 'beam_mount', 'hanger') not in STATION_MOUNTS:
+        return []
+    structure = pole.structure
+    cs = dataset.get_cantilever_settings(structure)
+    cw, e = float(dataset.get_contact_wire_height(structure)), float(dataset.get_system_height(structure))
+    g = station_face(settings, pole)
+    upper = settings['portal_beam']['hinge_upper']
+    warnings = []
+    if upper < cw + e + cs['upper_clearance'] - 1e-9:
+        warnings.append(f'정거장 상부 고리 {upper:g} 가 조가선 + 여유 {cw + e + cs["upper_clearance"]:.2f} 보다 낮습니다')
+    mast = pole.mast if getattr(pole, 'beam_mount', '') == 'hanger' else None
+    result = PoleCantilever(track, pole, False, getattr(mast, 'index', None), face_gauge=g)
+    for b in pole.brackets or []:
+        if str(getattr(b, 'role', '')) != ComponentRole.BRACKET or b.bracket_type not in ('I', 'O'):
+            continue
+        c = solve(g, float(b.stagger), cw, e, b.bracket_type, cs, upper_y=upper)
+        c.warnings, c.gauge = list(warnings), g
+        result.items.append(PairedCantilever('', b.bracket_type, 'run', 0.0, c, bracket=b))
+    return [result] if result.items else []
 
 
 def pole_cantilevers(runner, catalog=None):
@@ -194,7 +240,25 @@ def quantity_rows(results):
     if clamps:
         rows += [(category, role, spec, name, clamps, None if each is None else round(clamps * each, 3))
                  for category, role, spec, name, each in FPW_CLAMP_ROWS]
-    return rows
+    return rows + hanger_rows(results)
+
+
+def hanger_rows(results):
+    """정거장 파라메트릭 하수강 (KRS PW 1806 하수강 A12D01) 표시별 개수·총 길이"""
+    from core.station.portal_beam import is_hanger_geom
+    hangers, seen = {}, set()
+    for r in results:
+        mast = getattr(r.pole, 'mast', None)
+        geom = getattr(mast, 'mesh', None)
+        if not is_hanger_geom(geom) or id(mast) in seen:
+            continue
+        seen.add(id(mast))
+        _, size, wall, length, mark, part = geom
+        key = (part, mark, length, size, wall)
+        hangers[key] = hangers.get(key, 0) + 1
+    return [('하수강', '하수강', f'{part} MARK {mark} {length:.2f}m',
+             f'사각파이프 {size * 1000:g}x{size * 1000:g}x{wall * 1000:g}', n, round(n * length, 3))
+            for (part, mark, length, size, wall), n in sorted(hangers.items(), key=lambda kv: kv[0][2])]
 
 
 SPLIT_FRAME_EARS = {'hinge_upper': 'ear_upper_rear', 'hinge_lower': 'ear_lower_rear'}
@@ -266,7 +330,9 @@ def assemble_cantilevers(runner):
         return runner.cantilever_warnings
     results = pole_cantilevers(runner)
     apply(results, dataset.get_bracket_parametric())
-    _, mast_warnings = mast350_mesh.apply(results, dataset.get_mast_parametric(), dataset, getattr(runner, 'idxlib', None))
+    mast_settings = dataset.get_mast_parametric()
+    registry, mast_warnings = mast350_mesh.apply(results, mast_settings, dataset, getattr(runner, 'idxlib', None))
+    mast350_mesh.apply_hangers(runner, registry, mast_settings)     # 정거장 하수강 (포탈빔)
     place_frames(results, getattr(runner, 'idxlib', None))
     runner.cantilever_warnings = describe_warnings(results) + unsolved(runner, results) + mast_warnings
     return runner.cantilever_warnings

@@ -199,3 +199,53 @@ def column_mesh(column, settings):
     geom = mast350_mesh.geometry(section, column.length, None, found)
     lines = mast350_mesh.mesh_lines(geom, col, title=f'정거장 기둥 {name} {column.length:g}m (밑동 RL{foot:+g})')
     return MeshResult(lines + [f'TranslateAll, 0, {foot:g}, 0,'])
+
+
+# ── 하수강 (KRS PW 1806 부도 5 하수강 A12D01, 350급 파라메트릭) ─────────────────────
+# 빔에 매단 사각파이프. 위끝 = 빔 윗면 (현재 사이를 지나 윗면 지지금구에 — 호남고속 역구내 표준장주도), 길이 = 표시별
+# 길이표에서 아래끝 ≤ 하부 밴드(하부 고리 − f) − gap 인 가장 짧은 것. 전주면 = 하수강 면 (선로 쪽 size/2).
+# 메시 제원 Mast.mesh = (HANGER_TAG, size, wall, length, mark, part) — 원점 = 아래끝 가운데 (core/parts/mast350_mesh 가 씀)
+HANGER_TAG = '하수강350'
+
+
+def is_hanger_geom(geom):
+    return bool(geom) and geom[0] == HANGER_TAG
+
+
+def lower_band(dataset, structure, face):
+    """전주면 ~ 궤도중심 face 에서 350급 계산의 하부 밴드 높이 (하부 고리 − f, core/parts/cantilever350.solve 와 같음)"""
+    from core.parts.cantilever350 import fitting_m
+    cs = dataset.get_cantilever_settings(structure)
+    cw = float(dataset.get_contact_wire_height(structure))
+    return cw + fitting_m(face - cs['mast_to_fitting']) - cs['fitting_rise']
+
+
+def hanger_geometry(beam_type, gauge, settings, dataset, structure):
+    """하수강 제원 → (geom, 아래끝 높이, 문제 목록). gauge = 선로 중심 ~ 하수강 중심"""
+    h = settings['portal_beam']['hanger']
+    top = heights(beam_type, settings)[1]
+    need = top - (lower_band(dataset, structure, abs(gauge) - h['size'] / 2) - h['gap'])
+    rows = sorted((length, mark) for mark, length in h['lengths'].items())
+    fits = [r for r in rows if r[0] >= need - 1e-9]
+    problems = [] if fits else [f'하수강 {h["part"]}: 필요 길이 {need:.2f}m 가 길이표보다 길어 가장 긴 것']
+    length, mark = (fits or rows[-1:])[0]
+    geom = (HANGER_TAG, h['size'], h['wall'], length, mark, h['part'])
+    return geom, round(top - length, 6), problems
+
+
+def hanger_name(geom):
+    _, size, _, length, mark, part = geom
+    return f'하수강350-{part}-{mark}-{size * 1000:g}-{length:.2f}m'
+
+
+def hanger_lines(geom, color, title=None):
+    """사각파이프 네 벽 (원점 = 아래끝 가운데, y 위)"""
+    from core.parts.mast350_mesh import _box
+    _, size, wall, length, mark, part = geom
+    a, b = size / 2, size / 2 - wall
+    lines = [f';{title or hanger_name(geom)} — DeCATSBVE 파라메트릭 하수강 {part} MARK {mark} (원점 = 아래끝)']
+    lines += _box('벽(선로 쪽)', b, a, 0.0, length, -a, a, color)
+    lines += _box('벽(반대)', -a, -b, 0.0, length, -a, a, color)
+    lines += _box('벽(앞)', -b, b, 0.0, length, b, a, color)
+    lines += _box('벽(뒤)', -b, b, 0.0, length, -a, -b, color)
+    return lines

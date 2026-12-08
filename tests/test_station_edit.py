@@ -988,3 +988,48 @@ def test_station_column_bands(cfg):
     # 하수강 지지(기둥 아님)에는 없음
     assert not any(e.spec == BAND_SPEC for ps in runner.poledata.values() for p in ps
                    if p.beam_mount in ('hanger', 'shared') for e in p.equipments)
+
+
+def test_station_350_portal_hanger_and_brackets(tmp_path):
+    """350급 정거장 4단계: 포탈빔 하수강 = 파라메트릭 A12D01 (위끝 빔 윗면, 아래끝 ≤ 하부 밴드 − 0.05 인 가장 짧은 길이),
+    하수강·짝·기둥 브래킷 모두 350급 계산 메시 — 전주면 = 하수강 면(0.05)·H형강 면(0.15), 상부 고리 7.28 (장주도)"""
+    import pandas as pd
+    from bve.bracket350_files import write_mast350_files
+    from core.parts.cantilever350_poles import pole_cantilevers, quantity_rows
+    from tests.test_cantilever350_poles import NAMES
+    from xref_module.index_libmgr import IndexLibrary
+    runner = headless.build_runner({**_station_route(tmp_path), 'speed': 350})
+    runner.idxlib = IndexLibrary(pd.DataFrame([{'인덱스': i, '파일명': n, '경로': n + '.csv'} for i, n in NAMES]))
+    with contextlib.redirect_stdout(io.StringIO()):
+        runner.run()
+    apply_station(runner, plan_station(runner, 450, 950), alignment_for)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    portal = next(p for p in runner.station_portals if 4 in p.rails)
+    poles = {t: next(p for p in ps if p.pos == portal.pos) for t, ps in runner.poledata.items()}
+    main, sub = poles['main'], poles['sub']
+    assert (main.beam_mount, sub.beam_mount, poles['rail3'].beam_mount) == ('hanger', 'shared', 'column')
+    # 하수강: A10D04 윗면 8.07, 하부 고리 5.08 (X1 = 2.15 − 0.2 ≤ 2.8 → m 0) − f 0.11 − 0.05 = 4.92 → 3.25 (MARK 103)
+    assert main.mast.mesh[0] == '하수강350' and main.mast.mesh[3:5] == (3.25, '103')
+    assert main.mast.offset[1] == pytest.approx(4.82) and main.mast.name == '하수강350-A12D01-103-100-3.25m'
+    results = {r.pole.uid: r for r in pole_cantilevers(runner)}
+    hanger_c = results[main.uid].items[0].cantilever
+    column_c = results[poles['rail3'].uid].items[0].cantilever
+    assert hanger_c.gauge == pytest.approx(2.15) and hanger_c.hinge_upper[1] == pytest.approx(7.28)
+    assert hanger_c.hinge_lower[1] == pytest.approx(5.08)
+    assert column_c.gauge == pytest.approx(3.35) and column_c.hinge_lower[1] == pytest.approx(5.19)   # X1 3.15 → m 0.11
+    assert results[sub.uid].items[0].cantilever.gauge == pytest.approx(2.15)
+    for pole in (main, sub, poles['rail3'], poles['rail4']):
+        assert pole.brackets[0].bracket_name.startswith('가동브래킷350-')
+    hangers = [r for r in quantity_rows(list(results.values())) if r[0] == '하수강']
+    assert hangers and hangers[0][2] == 'A12D01 MARK 103 3.25m' and hangers[0][3] == '사각파이프 100x100x6'
+    # 재계산해도 같은 하수강·인덱스, 목록·메시에 하수강
+    index = main.mast.index
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(runner)
+    assert main.mast.index == index and main.mast.mesh[3] == 3.25
+    written = write_mast350_files(runner, str(tmp_path))
+    listing = open(written['list'], encoding='utf-8').read()
+    assert f'.freeobj({index})' in listing and '하수강350-A12D01-103-100-3.25m' in listing
+    mesh = open(os.path.join(written['mesh_dir'], '하수강350-A12D01-103-100-3.25m.csv'), encoding='utf-8').read()
+    assert 'MARK 103' in mesh and mesh.count('CreateMeshBuilder') == 4          # 사각파이프 네 벽

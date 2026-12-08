@@ -241,3 +241,18 @@ def test_portal_columns_are_parametric_h():
             .get_station_settings()
     with pytest.raises(ValueError, match='foot'):
         DatasetGetter({'station': {'portal_beam': {'column': {'foot': 0.0}}}}).get_station_settings()
+
+
+def test_portal_hanger_settings():
+    """하수강 A12D01 (KRS PW 1806 부도 5) 길이표·상부 고리 기본값과 검사"""
+    from core.station.portal_beam import hanger_lines, hanger_name
+    s = DatasetGetter({}).get_station_settings()['portal_beam']
+    assert s['hinge_upper'] == 7.28 and s['hanger']['size'] == 0.1 and s['hanger']['lengths']['107'] == 4.45
+    geom = ('하수강350', 0.1, 0.006, 3.55, '104', 'A12D01')
+    assert hanger_name(geom) == '하수강350-A12D01-104-100-3.55m'
+    lines = hanger_lines(geom, [170, 170, 170])
+    ys = [float(ln.split(',')[2]) for ln in lines if ln.startswith('AddVertex')]
+    xs = [float(ln.split(',')[1]) for ln in lines if ln.startswith('AddVertex')]
+    assert (min(ys), max(ys), min(xs), max(xs)) == (0.0, 3.55, -0.05, 0.05)
+    with pytest.raises(ValueError, match='hanger'):
+        DatasetGetter({'station': {'portal_beam': {'hanger': {'size': 0.01}}}}).get_station_settings()
