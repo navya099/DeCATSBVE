@@ -61,5 +61,5 @@ class AutoRunner(BaseRunner):
         for track, poles in (self.poledata or {}).items():
             PoleUpdator.update_all(poles, alignment_for(self, track))
         follow_brackets(self)
-        from core.parts.cantilever350_poles import check_cantilevers
-        check_cantilevers(self)
+        from core.parts.cantilever350_poles import assemble_cantilevers
+        assemble_cantilevers(self)      # 350급: 상·하부 평행틀을 계산 고리에, 경고

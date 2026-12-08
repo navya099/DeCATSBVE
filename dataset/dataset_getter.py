@@ -33,6 +33,25 @@ class DatasetGetter:
         spreader_values = spreader_dictionary.get(current_structure, {})
         return spreader_values.get(length, None)
 
+    def get_spreader_parts(self, length: str):
+        """상부·하부로 나눈 평행틀 {'upper': 인덱스, 'lower': 인덱스} (데이터셋 spreader_parts.<1m|1.6m>, 350급 —
+        각각 계산 상·하부 고리에 놓음, core/parts/cantilever350_poles.place_frames). 없으면 None (한 몸 평행틀 spreader)"""
+        value = (self.dataset.get('spreader_parts') or {}).get(length)
+        if value is None:
+            return None
+        if not isinstance(value, dict) or any(
+                isinstance(value.get(k), bool) or not isinstance(value.get(k), int) for k in ('upper', 'lower')):
+            raise ValueError(f'spreader_parts.{length} 는 {{upper: 인덱스, lower: 인덱스}} 여야 합니다 ({value!r})')
+        return {'upper': value['upper'], 'lower': value['lower']}
+
+    def get_airjoint_middle_spreader(self):
+        """에어조인트 3호주(중앙주) 평행틀 길이 '1m' / '1.6m' (데이터셋 airjoint.middle_spreader, 기본 '1.6m' —
+        350급은 조립도 A04C06 1m)"""
+        value = (self.dataset.get('airjoint') or {}).get('middle_spreader', '1.6m')
+        if value not in ('1m', '1.6m'):
+            raise ValueError(f"airjoint.middle_spreader 는 '1m' 또는 '1.6m' 여야 합니다 ({value!r})")
+        return value
+
     def get_bracket_codes(self, bracket_type: str, current_structure: str, base_type: str | None = None):
         """
         브래킷 타입과 구조물에 따른 인덱스 반환

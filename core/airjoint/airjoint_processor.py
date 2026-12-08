@@ -23,9 +23,11 @@ class AirJointProcessor:
         feeder_idx = dataprocessor.get_feeder_insulator_idx(pole.structure)
         feeder_name =idxlib.get_name(feeder_idx)
         # 평행틀 설비 인덱스 가져오기
-        length = '1.6m' if section_role(pole.section) == SectionType.AJ_MIDDLE else '1m'
+        length = dataprocessor.get_airjoint_middle_spreader() if section_role(pole.section) == SectionType.AJ_MIDDLE else '1m'
         spreader_idx = dataprocessor.get_spreader_idx(pole.structure, length)
         spreader_name = idxlib.get_name(spreader_idx)
+        parts = dataprocessor.get_spreader_parts(length)
+        spreader_parts = None if parts is None else {k: (v, idxlib.get_name(v)) for k, v in parts.items()}
         #F브래킷 인상높이
         f_bracket_height = dataprocessor.get_airjoint_f_bracket_height()
 
@@ -42,7 +44,8 @@ class AirJointProcessor:
             feeder_name=feeder_name,
             spreader_name=spreader_name,
             spreader_idx=spreader_idx,
-            f_bracket_height=f_bracket_height
+            f_bracket_height=f_bracket_height,
+            spreader_parts=spreader_parts,
         )
         # 에어조인트 구간별 처리(2호주 ,3호주, 4호주)
         adder = AirjointBracketAdder(context, dataprocessor, idxlib)
