@@ -1,5 +1,6 @@
 """도면 파일 저장: 평면도.dxf, 종단면도_본선.dxf (복선이면 종단면도_상선.dxf),
-350급이면 가동브래킷단면도_본선.dxf … (전주별 계산 기하 — core/drawing/cantilever350_dxf.py)"""
+350급이면 가동브래킷단면도_본선.dxf … (전주별 계산 기하 — core/drawing/cantilever350_dxf.py),
+정거장마다 정거장단면도_<정거장명>.dxf (단면마다 기둥·빔·브래킷 — core/drawing/station_dxf.py)"""
 import os
 
 from core.drawing.settings import DrawingSettings
@@ -31,5 +32,12 @@ def export_drawings(runner, out_dir, settings: DrawingSettings | None = None):
         if mine:
             path = os.path.join(out_dir, f'가동브래킷단면도_{track_label(track)}.dxf')
             draw_cantilevers(mine, f'350급 가동브래킷 단면 — {track_label(track)}').saveas(path)
+            files.append(path)
+    from bve.station_csv import station_bundles
+    from core.drawing.station_dxf import draw_station
+    for name, _, portals, _ in station_bundles(runner):
+        if portals:
+            path = os.path.join(out_dir, f'정거장단면도_{name}.dxf')
+            draw_station(runner, name, portals).saveas(path)
             files.append(path)
     return files
