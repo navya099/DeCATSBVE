@@ -16,6 +16,7 @@ from xref_module.dxf_controller.dxf_controller import DXFController
 from xref_module.preview.preview_sevice import PreviewService
 from xref_module.preview.preview_viewer import PreviewViewer
 from core.tracks import track_keys, track_label
+from gui.flow import FlowFrame
 from core.alignment.rail_alignment import rail_segments
 
 
@@ -39,14 +40,14 @@ class PlotPoleMap(tk.Frame):
         plt.rcParams['axes.unicode_minus'] = False
 
         self.fig, self.ax = plt.subplots(figsize=(8,8))
+        # 아래쪽(버튼·툴바)이 그림보다 먼저 자리를 잡고, 버튼은 폭이 모자라면 줄을 넘긴다 (gui/flow.py)
+        # — 그림이 먼저 pack(expand) 되면 낮은 해상도에서 버튼·툴바가 높이 0 으로 밀려 보이지 않았다
+        bottom = tk.Frame(self)
+        bottom.pack(side="bottom", fill="x")
         self.canvas = FigureCanvasTkAgg(self.fig, master=self)
+        # 그림의 요청 크기(8×8 인치)가 창 배치를 키우지 않게 — 남는 자리를 채운다
+        self.canvas.get_tk_widget().configure(width=1, height=1)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
-
-        # 툴바 추가
-        toolbar = NavigationToolbar2Tk(self.canvas, self)
-        toolbar.update()
-        toolbar.pack(side="bottom", fill="x")
-        self.toolbar = toolbar
 
         # 배치도 클릭으로 전주 선택: 가장 가까운 전주(복주는 앞/뒤 각각)를 select_callback(트랙, 행 키) 으로 알림
         # (메인 앱이 편집기 테이블 선택에 연결 → 다른 화면도 그 선택을 따라감)
@@ -54,15 +55,18 @@ class PlotPoleMap(tk.Frame):
         self.pick_tolerance_px = 12
         self.canvas.mpl_connect('button_press_event', self.on_click)
 
-        # 이동 버튼 등록
-        btn_left = tk.Button(self, text="-1m", command=self.move_left)
-        btn_right = tk.Button(self, text="+1m", command=self.move_right)
-        btn_left.pack(side="left")
-        btn_right.pack(side="right")
-        btn_preview = tk.Button(self, text="전주 미리보기", command=self.show_preview)
-        btn_preview.pack(side="bottom")
-        btn_savedxf = tk.Button(self, text="도면 저장", command=self.save_dxf)
-        btn_savedxf.pack(side="bottom")
+        # 이동·미리보기·도면 버튼
+        buttons = FlowFrame(bottom)
+        buttons.pack(fill="x")
+        for text, command in (("-1m", self.move_left), ("+1m", self.move_right),
+                              ("전주 미리보기", self.show_preview), ("도면 저장", self.save_dxf)):
+            buttons.add(tk.Button(buttons, text=text, command=command))
+
+        # 툴바 (확대·이동·저장)
+        toolbar = NavigationToolbar2Tk(self.canvas, bottom, pack_toolbar=False)
+        toolbar.update()
+        toolbar.pack(side="bottom", fill="x")
+        self.toolbar = toolbar
 
         # ✅ 미리보기 뷰어를 한 번만 생성
         self.viewer = PreviewViewer()
