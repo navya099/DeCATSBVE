@@ -4,6 +4,8 @@ import io
 from collections import Counter
 from types import SimpleNamespace
 
+import pytest
+
 from bve.station_csv import station_bundles, write_station_bundles, write_station_files
 from core.model_rebuilder import alignment_for, rebuild
 from core.station.station_edit import apply_station, plan_station
@@ -89,3 +91,32 @@ def test_station_bundle_splits_rail_tracks_by_range(tmp_path):
 def test_no_station_no_bundle(tmp_path):
     runner = _run(_station_route(tmp_path))
     assert write_station_bundles(runner, str(tmp_path)) is None
+
+
+def test_bill_of_quantities_station_columns_and_beams(tmp_path):
+    """물량표에 정거장 기둥·빔: 정거장마다 형식·이름·인덱스별 개수·총 길이, 이름·인덱스는 정거장 CSV 와 같다"""
+    import re
+
+    from core.quantities import bill_of_quantities, write_bom_csv
+    runner = _station_runner(tmp_path)
+    rows = [r for r in bill_of_quantities(runner) if r.category == '정거장']
+    portals = runner.station_portals
+    assert {r.track for r in rows} == {'정거장 가상역'}
+    columns = [c for p in portals for c in p.columns]
+    beams = [b for p in portals for b in p.beams]
+    assert sum(r.count for r in rows if r.role == '기둥') == len(columns)
+    assert sum(r.count for r in rows if r.role == '빔') == len(beams)
+    assert sum(r.length for r in rows if r.role == '빔') == pytest.approx(sum(b.length for b in beams))
+    out = tmp_path / 'out'
+    out.mkdir()
+    write_station_bundles(runner, str(out), 'objects.txt', str(tmp_path / 'mesh'))
+    text = (out / '가상역.txt').read_text(encoding='utf-8')
+    csv_counts = {}
+    for index, name in re.findall(r'^[\d.]+,\.freeobj 0;(\d+);[-\d.]+;0;0;,;([^ \n]+)', text, re.M):
+        csv_counts[(int(index), name)] = csv_counts.get((int(index), name), 0) + 1
+    bom_counts = {}
+    for r in rows:
+        bom_counts[(r.index, r.name)] = bom_counts.get((r.index, r.name), 0) + r.count
+    assert bom_counts == csv_counts
+    path = write_bom_csv(bill_of_quantities(runner), str(tmp_path / 'bom.csv'))
+    assert '정거장 가상역,정거장,빔' in open(path, encoding='utf-8-sig').read()

@@ -5,6 +5,8 @@
 
 구성품: (트랙, 분류, 역할, 형식, 오브젝트 이름, 인덱스) 별 개수
 전선:   (트랙, '전선', 전선 이름, 구조물, 오브젝트 이름, 인덱스) 별 경간 수·총 길이(m, 경간 길이 합)
+정거장: 정거장마다 ('정거장 <이름>', '정거장', 기둥/빔, 형식, 오브젝트 이름, 인덱스) 별 개수·총 길이
+       — 이름·인덱스는 정거장 CSV 출력과 같다 (bve/station_csv.StationCSV, 정거장별 묶음 station_bundles)
 350급: 전주마다 계산한 가동브래킷 기하(core/parts/cantilever350_poles.py)로 전주 길이 표시별 개수·총 길이,
        브래킷 파이프 종류별 개수·총 길이 (인덱스 없음 — BVE 오브젝트가 아닌 계산 물량)
 """
@@ -61,8 +63,9 @@ def bill_of_quantities(runner, include_wires=True):
             rows.append(QuantityRow(track_name, category, role, spec, name, None, n, length))
         if include_wires:
             rows += _wire_rows(runner, track, track_name)
-    order = {'전주': 0, '브래킷': 1, '금구': 2, '설비': 3, '전선': 4}
-    rows.sort(key=lambda r: (r.track != '본선', r.track, order.get(r.category, 9),
+    rows += _station_rows(runner)
+    order = {'정거장': 0, '전주': 0, '브래킷': 1, '금구': 2, '설비': 3, '전선': 4}
+    rows.sort(key=lambda r: (r.track != '본선', r.track.startswith('정거장'), r.track, order.get(r.category, 9),
                              ROLE_ORDER.get(ComponentRole.parse(r.role), 99), str(r.role), str(r.spec), str(r.name),
                              _index_key(r.index)))
     return rows
@@ -81,6 +84,40 @@ def _index_key(index):
         return (0, float(index), '')
     except (TypeError, ValueError):
         return (0, -1.0, '') if index is None else (1, 0.0, str(index))
+
+
+def _station_rows(runner):
+    """정거장 단면의 기둥·빔 (정거장마다): 형식·이름·인덱스별 개수, 총 길이(기둥 길이·빔 길이 합).
+    홈겸용주(승강장 위, 기초 없음)는 형식에 표시해 따로 센다"""
+    if not getattr(runner, 'station_portals', None):
+        return []
+    from bve.station_csv import StationCSV, station_bundles
+    try:
+        settings = runner.dataprocessor.get_station_settings()
+    except (AttributeError, ValueError):
+        return []
+    bundles = station_bundles(runner)
+    if not bundles:          # 범위 없이 단면만 있는 데이터 (구버전) — 한 묶음으로
+        bundles = [('', None, list(runner.station_portals), {})]
+    csv = StationCSV([p for _, _, portals, _ in bundles for p in portals], settings, getattr(runner, 'idxlib', None))
+    csv.create_csv()        # CSV 출력과 같은 순서로 이름·인덱스를 정한다
+    rows = []
+    for name, _, portals, _ in bundles:
+        groups = defaultdict(lambda: [0, 0.0])
+        for portal in portals:
+            for column in portal.columns:
+                spec = f'{column.kind} {column.spec}' + (' 홈겸용주' if getattr(column, 'on_platform', False) else '')
+                key = (str(column.role), spec, _text(column.name), column.index)
+                groups[key][0] += 1
+                groups[key][1] += float(column.length)
+            for beam in portal.beams:
+                key = (str(beam.role), _text(beam.type), _text(beam.name), beam.index)
+                groups[key][0] += 1
+                groups[key][1] += float(beam.length)
+        track = f'정거장 {name}' if name else '정거장'
+        for (role, spec, obj, index), (n, length) in groups.items():
+            rows.append(QuantityRow(track, '정거장', role, spec, obj, index, n, round(length, 3)))
+    return rows
 
 
 def _wire_rows(runner, track, track_name):
