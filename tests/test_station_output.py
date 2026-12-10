@@ -120,3 +120,32 @@ def test_bill_of_quantities_station_columns_and_beams(tmp_path):
     assert bom_counts == csv_counts
     path = write_bom_csv(bill_of_quantities(runner), str(tmp_path / 'bom.csv'))
     assert '정거장 가상역,정거장,빔' in open(path, encoding='utf-8-sig').read()
+
+
+def test_bill_of_quantities_groups_station_rails(tmp_path):
+    """정거장 다선 선로 물량은 '정거장 <이름> / 선로 N' — 같은 레일을 두 정거장이 쓰면 측점으로 나누고 합계는 그대로,
+    표 순서는 본선·상선 → 정거장마다 기둥·빔, 그 정거장 선로"""
+    from collections import Counter
+
+    from core.quantities import bill_of_quantities
+
+    def totals(rows):
+        out = Counter()
+        for r in rows:
+            out[(r.category, r.role, r.spec, r.name, r.index)] += r.count
+        return out
+
+    runner = _station_runner(tmp_path, names=False)
+    whole = bill_of_quantities(runner)
+    start, end = runner.station_ranges[0].bounds
+    tracks = list(dict.fromkeys(r.track for r in whole))
+    assert tracks[:3] == ['본선', '상선', f'정거장 정거장_{start:g}']
+    assert f'정거장 정거장_{start:g} / 선로 3' in tracks and '선로 3' not in tracks
+    poles = runner.poledata['rail3']
+    cut = poles[len(poles) // 2].pos
+    runner.station_ranges = [SimpleNamespace(bounds=(start, cut - 1), name='가'),
+                             SimpleNamespace(bounds=(cut, end), name='나')]
+    split = bill_of_quantities(runner)
+    tracks = list(dict.fromkeys(r.track for r in split))
+    assert tracks.index('정거장 가 / 선로 3') < tracks.index('정거장 나') < tracks.index('정거장 나 / 선로 3')
+    assert totals(split) == totals(whole)
