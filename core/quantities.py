@@ -5,6 +5,9 @@
 
 구성품: (트랙, 분류, 역할, 형식, 오브젝트 이름, 인덱스) 별 개수
 전선:   (트랙, '전선', 전선 이름, 구조물, 오브젝트 이름, 인덱스) 별 경간 수·총 길이(m, 경간 길이 합)
+정거장: 정거장마다 ('정거장 <이름>', '정거장', 기둥/빔, 형식, 오브젝트 이름, 인덱스) 별 개수·총 길이
+       — 이름·인덱스는 정거장 CSV 출력과 같다 (bve/station_csv.StationCSV, 정거장별 묶음 station_bundles).
+       그 정거장 다선 선로 구성품·전선은 '정거장 <이름> / 선로 N' (같은 레일 번호를 여러 정거장이 쓰면 측점으로 나눔)
 350급: 전주마다 계산한 가동브래킷 기하(core/parts/cantilever350_poles.py)로 전주 길이 표시별 개수·총 길이,
        브래킷 파이프 종류별 개수·총 길이 (인덱스 없음 — BVE 오브젝트가 아닌 계산 물량)
 """
@@ -41,11 +44,27 @@ def _name(obj):
 
 
 def bill_of_quantities(runner, include_wires=True):
-    """전주 구성품·전선 물량 (트랙·분류·역할 순). 인덱스가 없는 자리(출력되지 않는 구성품)는 제외"""
+    """전주 구성품·전선 물량 (트랙·분류·역할 순). 인덱스가 없는 자리(출력되지 않는 구성품)는 제외.
+    정거장 다선 선로(railN)는 정거장마다 '정거장 <이름> / 선로 N' 으로 나눠 그 정거장 기둥·빔('정거장 <이름>') 뒤에
+    (정거장 CSV 묶음 bve/station_csv.station_bundles 와 같은 기준 — 같은 레일 번호를 여러 정거장이 써도 섞이지 않음)"""
     from core.parts.cantilever350_poles import pole_cantilevers, quantity_rows
+    from core.tracks import track_keys
     cantilevers = pole_cantilevers(runner)
+    bundles = _bundles(runner)
+    in_stations = {track for _, _, _, tracks in bundles for track in tracks}
+    groups = []          # (표의 트랙 이름, 트랙 키, 전주, 전선) — 표 순서
+    for track in track_keys(runner):
+        if track not in in_stations:
+            groups.append((track_label(track), track, runner.poledata.get(track) or [],
+                           (runner.wire_data or {}).get(track) or []))
+    station_groups = []
+    for name, _, portals, tracks in bundles:
+        station_groups.append((name, portals))
+        for track in sorted(tracks, key=_rail_key):
+            poles, wires = tracks[track]
+            groups.append((f'{_station_label(name)} / {track_label(track)}', track, poles, wires))
     rows = []
-    for track, poles in (runner.poledata or {}).items():
+    for track_name, track, poles, wires in groups:
         counts = defaultdict(int)
         for pole in poles:
             for _, obj in iter_components(pole):
@@ -53,19 +72,47 @@ def bill_of_quantities(runner, include_wires=True):
                     continue    # 인덱스 없는 자리, BVE 빈 오브젝트(null)
                 role = getattr(obj, 'role', '') or ComponentRole.OTHER
                 counts[(str(role), str(getattr(obj, 'spec', '') or ''), _name(obj), obj.index)] += 1
-        track_name = track_label(track)
         for (role, spec, name, index), n in counts.items():
             category = CATEGORY.get(ComponentRole.parse(role), '설비')
             rows.append(QuantityRow(track_name, category, role, spec, name, index, n))
-        for category, role, spec, name, n, length in quantity_rows([c for c in cantilevers if c.track == track]):
+        mine = {id(p) for p in poles}
+        for category, role, spec, name, n, length in quantity_rows(
+                [c for c in cantilevers if c.track == track and id(c.pole) in mine]):
             rows.append(QuantityRow(track_name, category, role, spec, name, None, n, length))
         if include_wires:
-            rows += _wire_rows(runner, track, track_name)
-    order = {'전주': 0, '브래킷': 1, '금구': 2, '설비': 3, '전선': 4}
-    rows.sort(key=lambda r: (r.track != '본선', r.track, order.get(r.category, 9),
+            rows += _wire_rows(runner, poles, wires, track_name)
+    rows += _station_rows(runner, station_groups)
+    # 표 순서: 본선·상선·(정거장 밖 다선 선로) → 정거장마다 기둥·빔, 그 정거장 선로들
+    track_order = {}
+    for track_name, *_ in groups[:len(groups) - sum(len(t) for *_, t in bundles)]:
+        track_order.setdefault(track_name, len(track_order))
+    for name, _, _, tracks in bundles:
+        track_order.setdefault(_station_label(name), len(track_order))
+        for track in sorted(tracks, key=_rail_key):
+            track_order.setdefault(f'{_station_label(name)} / {track_label(track)}', len(track_order))
+    order = {'정거장': 0, '전주': 0, '브래킷': 1, '금구': 2, '설비': 3, '전선': 4}
+    rows.sort(key=lambda r: (track_order.get(r.track, len(track_order)), r.track, order.get(r.category, 9),
                              ROLE_ORDER.get(ComponentRole.parse(r.role), 99), str(r.role), str(r.spec), str(r.name),
                              _index_key(r.index)))
     return rows
+
+
+def _station_label(name):
+    return f'정거장 {name}' if name else '정거장'
+
+
+def _rail_key(track):
+    from core.tracks import track_sort_key
+    return track_sort_key(track)
+
+
+def _bundles(runner):
+    """정거장 묶음 [(이름, 범위, 단면, {트랙: (전주, 전선)})]. 범위 없이 단면만 있는 데이터(구버전)는 단면만 한 묶음"""
+    from bve.station_csv import station_bundles
+    bundles = station_bundles(runner)
+    if not bundles and getattr(runner, 'station_portals', None):
+        bundles = [('', None, list(runner.station_portals), {})]
+    return bundles
 
 
 def _text(value):
@@ -83,10 +130,40 @@ def _index_key(index):
         return (0, -1.0, '') if index is None else (1, 0.0, str(index))
 
 
-def _wire_rows(runner, track, track_name):
-    poles = {p.pos: p for p in runner.poledata.get(track, [])}
+def _station_rows(runner, station_groups):
+    """정거장 단면의 기둥·빔 (정거장마다): 형식·이름·인덱스별 개수, 총 길이(기둥 길이·빔 길이 합).
+    station_groups: [(정거장 이름, 단면 목록)]. 홈겸용주(승강장 위, 기초 없음)는 형식에 표시해 따로 센다"""
+    if not station_groups:
+        return []
+    from bve.station_csv import StationCSV
+    try:
+        settings = runner.dataprocessor.get_station_settings()
+    except (AttributeError, ValueError):
+        return []
+    csv = StationCSV([p for _, portals in station_groups for p in portals], settings, getattr(runner, 'idxlib', None))
+    csv.create_csv()        # CSV 출력과 같은 순서로 이름·인덱스를 정한다
+    rows = []
+    for name, portals in station_groups:
+        groups = defaultdict(lambda: [0, 0.0])
+        for portal in portals:
+            for column in portal.columns:
+                spec = f'{column.kind} {column.spec}' + (' 홈겸용주' if getattr(column, 'on_platform', False) else '')
+                key = (str(column.role), spec, _text(column.name), column.index)
+                groups[key][0] += 1
+                groups[key][1] += float(column.length)
+            for beam in portal.beams:
+                key = (str(beam.role), _text(beam.type), _text(beam.name), beam.index)
+                groups[key][0] += 1
+                groups[key][1] += float(beam.length)
+        for (role, spec, obj, index), (n, length) in groups.items():
+            rows.append(QuantityRow(_station_label(name), '정거장', role, spec, obj, index, n, round(length, 3)))
+    return rows
+
+
+def _wire_rows(runner, poles, wires, track_name):
+    poles = {p.pos: p for p in poles}
     groups = defaultdict(lambda: [0, 0.0])
-    for wd in (runner.wire_data or {}).get(track, []):
+    for wd in wires:
         pole = poles.get(wd.pos)
         if pole is None or pole.next_pos is None:
             continue
