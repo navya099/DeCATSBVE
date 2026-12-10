@@ -149,3 +149,23 @@ def test_bill_of_quantities_groups_station_rails(tmp_path):
     tracks = list(dict.fromkeys(r.track for r in split))
     assert tracks.index('정거장 가 / 선로 3') < tracks.index('정거장 나') < tracks.index('정거장 나 / 선로 3')
     assert totals(split) == totals(whole)
+
+
+def test_station_section_drawing(tmp_path):
+    """정거장단면도_<이름>.dxf: 단면마다 기둥·빔(정거장 CSV 와 같은 이름), 선로, 치수 — 도면 저장에 포함"""
+    ezdxf = pytest.importorskip('ezdxf')
+    from core.drawing import export_drawings
+    runner = _station_runner(tmp_path)
+    files = export_drawings(runner, str(tmp_path / 'dwg'))
+    path = tmp_path / 'dwg' / '정거장단면도_가상역.dxf'
+    assert str(path) in files
+    msp = ezdxf.readfile(str(path)).modelspace()
+    portals = runner.station_portals
+    columns = [c for p in portals for c in p.columns]
+    beams = [b for p in portals for b in p.beams]
+    assert len(msp.query('LWPOLYLINE[layer=="정거장기둥"]')) == len(columns)
+    assert len(msp.query('LWPOLYLINE[layer=="정거장빔"]')) == len(beams)
+    texts = ' '.join(m.text for m in msp.query('MTEXT'))
+    assert all(c.name in texts for c in columns) and all(b.name in texts for b in beams)
+    assert all(f'{p.pos:g}m' in texts for p in portals)
+    assert len(msp.query('MTEXT[layer=="치수"]')) >= sum(len(p.columns) - 1 for p in portals)
