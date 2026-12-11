@@ -395,8 +395,20 @@ class AutoPoleEditor(tk.Frame):
         track = self._current_track()
         al = alignment_for(self.runner, track)
 
+        # 기본값: 선택한 전주 뒤 (없으면 마지막 전주 뒤)
+        after = None
+        selected = self.trees[track].selection()
+        if selected:
+            unit = self.unit_of_row(track, selected[0])
+            after = unit.pole if unit is not None else None
+        poles = self.runner.poledata.get(track, []) or []
+        try:
+            defaults = pole_edit.suggest_new_pole(self.runner, track, after=after or (poles[-1] if poles else None))
+        except Exception:  # noqa: BLE001 - 기본값을 못 정해도 입력창은 연다
+            defaults = None
+
         #UI열기
-        addui = PoleADDUI()
+        addui = PoleADDUI(defaults)
         self.wait_window(addui)  # 입력창 닫힐 때까지 대기
         values = addui.comfirm()
 

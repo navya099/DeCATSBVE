@@ -487,6 +487,8 @@ def move_pole(runner, pole, new_pos, alignment):
     # 검증 통과 → 반영
     notices = []
     old_structure = pole.structure
+    old_curve = (pole.radius, pole.cant)
+    old_auto = _auto_brackets(runner, pole, al)         # 옮기기 전 자리의 자동 브래킷 (직접 편집했는지 판정용)
     pole.pos = new_pos
     pole.structure = new_structure
     curves, pitches = track_lists(runner, pole.track)
@@ -497,6 +499,8 @@ def move_pole(runner, pole, new_pos, alignment):
         notices.append(f'구조물이 {old_structure} → {new_structure} 로 바뀌어 건식게이지({pole.gauge})와 '
                        '구성품을 자동으로 다시 만들었습니다.')
     place_on_alignment(pole, al, curves, pitches)   # 좌표·계획고·곡선·구배 (게이지가 바뀐 뒤)
+    if new_structure == old_structure and (pole.radius, pole.cant) != old_curve:
+        notices += _follow_curve(runner, pole, al, old_auto)
     # 앞뒤 전주와의 연결(next_pos·span 등)을 바로 맞춤 (전체 재계산 전에도 데이터가 일관되도록)
     from core.pole.pole_updator import PoleUpdator
     PoleUpdator.update_all(poles, al)   # 트랙 전체를 다시 이음 (일부만 넘기면 끝 전주 연결이 끊김)
@@ -505,6 +509,38 @@ def move_pole(runner, pole, new_pos, alignment):
     if next_pole is not None and pole.next_pos == next_pole.pos:
         notices += filter(None, [span_limit_notice(runner, pole.pos, next_pole.pos, '뒤')])
     return notices
+
+
+def _bracket_signature(brackets):
+    """자동 브래킷 비교용: (인덱스, 편위, 금구(인덱스, 위치)) — 브래킷 위치는 포트 조립이 정하므로 빼고 본다"""
+    return [(b.index, round(float(getattr(b, 'stagger', 0.0) or 0.0), 6),
+             [(f.index, tuple(round(float(v), 6) for v in _xy(f.offset))) for f in b.fittings]) for b in brackets]
+
+
+def _auto_brackets(runner, pole, alignment):
+    """지금 자리·속성으로 자동 배치하면 나올 브래킷 (전주는 바꾸지 않음). 만들 수 없으면 None"""
+    import copy
+    probe = copy.deepcopy(pole)
+    try:
+        regenerate(runner, probe, alignment)
+    except Exception:  # noqa: BLE001 - 판정용이라 실패하면 "모름"
+        return None
+    return probe.brackets
+
+
+def _follow_curve(runner, pole, alignment, old_auto):
+    """곡선 반경·캔트가 바뀐 자리로 옮긴 전주: 브래킷이 옮기기 전 자동 구성 그대로면 새 자리 자동 브래킷·편위로 바꾼다.
+    직접 편집한 브래킷은 그대로 두고 알림. 기둥·설비 편집은 유지. 반환: 안내 문구 목록"""
+    if old_auto is None or _bracket_signature(pole.brackets) != _bracket_signature(old_auto):
+        return ['곡선 반경·캔트가 다른 자리로 옮겼지만 브래킷을 직접 편집한 전주라 브래킷·편위는 그대로입니다. '
+                '새 자리에 맞추려면 "자동 구성으로 되돌리기"를 쓰세요.']
+    new_auto = _auto_brackets(runner, pole, alignment)
+    if new_auto is None or _bracket_signature(new_auto) == _bracket_signature(pole.brackets):
+        return []
+    pole.brackets = new_auto
+    return [f'곡선 반경·캔트가 바뀌어 브래킷·편위를 새 자리에 맞게 다시 만들었습니다 '
+            f'(편위 {pole.brackets[0].stagger:+.3f}m).' if pole.brackets else
+            '곡선 반경·캔트가 바뀌어 브래킷을 다시 만들었습니다.']
 
 
 def span_limit_notice(runner, start_pos, end_pos, label=''):
@@ -586,12 +622,56 @@ def add_pole(runner, track, pos, post_number, gauge, base_type, alignment):
     regenerate(runner, pole, al)   # 구조물(터널 등)에 맞는 자동 구성
     poles.insert(idx, pole)
     PoleUpdator.update_all(poles, al)   # 트랙 전체를 다시 이음 (일부만 넘기면 끝 전주 연결이 끊김)
-    notices = []
+    notices = list(filter(None, [_alternation_notice(poles, pole)]))
     if prev_pole is not None:
         notices += filter(None, [span_limit_notice(runner, prev_pole.pos, pos, '앞')])
     if next_pole is not None:
         notices += filter(None, [span_limit_notice(runner, pos, next_pole.pos, '뒤')])
     return pole, notices
+
+
+def _structure_side(runner, track, structure):
+    """그 구조물에서 트랙 전주 방향 (터널은 터널 전주 방향) — 자동 배치·배치표 불러오기와 같은 규칙"""
+    directions = (getattr(runner, 'tunnel_direction', None) if structure == '터널'
+                  else getattr(runner, 'track_direction', None)) or {}
+    return -1 if directions.get(track) == -1 else 1
+
+
+def suggest_new_pole(runner, track, after=None, pos=None):
+    """전주 추가 창 기본값 {'pos', 'gauge', 'base_type', 'post_number'}.
+    after: 이 전주 뒤에 넣을 때 (측점 = 다음 전주와의 가운데, 0.1m 반올림), pos: 측점을 정해 줄 때.
+    건식게이지 = 그 자리 구조물 게이지 × 트랙 전주 방향, 기본 타입 = 앞 전주와 반대(I/O 번갈아), 전주번호 = 앞 전주번호-1, -2…"""
+    from core.structure.define_structure import isbridge_tunnel
+    poles = runner.poledata.get(track, []) or []
+    if pos is None and after is not None:
+        nxt = next((p for p in poles if p.pos > after.pos), None)
+        pos = round((after.pos + nxt.pos) / 2, 1) if nxt is not None else after.pos + 25
+    if pos is None:
+        pos = poles[-1].pos + 25 if poles else 0
+    pos = int(pos) if float(pos).is_integer() else float(pos)
+    prev = next((p for p in reversed(poles) if p.pos < pos), None)
+    structure = isbridge_tunnel(pos, runner.structure_list)
+    gauge = runner.dataprocessor.get_pole_gauge(structure) * _structure_side(runner, track, structure)
+    base_type = {'I': 'O', 'O': 'I'}.get(getattr(prev, 'base_type', None), 'I')
+    taken = {p.post_number for p in poles}
+    stem = prev.post_number if prev is not None else 'NEW'
+    k = 1
+    while f'{stem}-{k}' in taken:
+        k += 1
+    return {'pos': pos, 'gauge': gauge, 'base_type': base_type, 'post_number': f'{stem}-{k}'}
+
+
+def _alternation_notice(poles, pole):
+    """직선 일반개소에서 앞·뒤 전주와 기본 타입(I/O)이 같으면 안내 (편위 지그재그가 깨짐)"""
+    if pole.radius or pole.base_type not in ('I', 'O'):
+        return None
+    i = poles.index(pole)
+    same = [p.post_number for p in (poles[i - 1] if i > 0 else None, poles[i + 1] if i + 1 < len(poles) else None)
+            if p is not None and p.section is None and not p.radius and p.base_type == pole.base_type]
+    if not same:
+        return None
+    return (f'기본 타입 {pole.base_type} 가 이웃 전주({", ".join(same)})와 같아 직선 편위 지그재그가 깨집니다 '
+            '(실제 노선과 같으면 그대로 두세요).')
 
 
 def delete_pole(runner, pole):
