@@ -69,7 +69,8 @@ def test_catalog_matches_meshes():
     assert checked >= 5 and not [p for p in problems if p[4]], problems        # 확인된 항목은 메시와 맞음
     unconfirmed = {p[0] for p in problems if not p[4]}
     assert unconfirmed <= {'강관주-P10-8m', '강관주-P12-8M', '강관주-P14-9m', '강관주-P12-7m',   # 기초 속까지 그린 메시
-                           'CaKo250-OpG3.5-I', 'CaKo250-OpG3.5-O'}     # 레거시 메시 — AJ형 복사로 교체 예정 (사용자)
+                           'CaKo250-OpG3.5-I', 'CaKo250-OpG3.5-O',    # 레거시 메시 — AJ형 복사로 교체 예정 (사용자)
+                           '지선기초_토공'}            # 앵커 고리가 블록 상단(top) 위로 나옴
 
 
 def test_any_mast_shape_from_catalog_only():
