@@ -58,6 +58,9 @@ class PoleDATA:
     # 빔 지지일 때 브래킷을 다는 곳: 'hanger'(이 지지점이 하수강을 냄) / 'shared'(짝 선로의 하수강) /
     # 'column'(정거장 기둥에 직접) — core/station/bracket_rules.py
     beam_mount: str = 'hanger'
+    # 복선 터널 에어조인트 전주 — 하수강이 가운데가 아니라 터널 측면에 선다 (core/pole/pole_side.py).
+    # 터널 급전선설비·보호선은 평소처럼 측면(이 전주와 같은 쪽)에 그대로
+    side_wall: bool = False
     # 급전선·보호선 위치를 데이터셋(wire.offset) 대신 직접 지정 {'AF': (x, y), 'FPW': (x, y)} — x 는 선로 중심 기준
     # 부호 있는 값(우측 +). 정거장 빔 지지점(build_portals)이 넣는다. None 이면 데이터셋 × side
     wire_offsets: dict | None = None

@@ -26,6 +26,7 @@ from core.mast.base.mast_base import MastBase
 from core.mast.mast_accessory.mast_accessory import MastAccessory
 from core.pole.normal_section_processor import NormalSectionProcessor
 from core.pole.pole_geometry import place_on_alignment, track_lists
+from core.pole.pole_side import apply_pole_side, runner_pole_direction
 from core.pole.tunnel_section_processor import TunnelSectionProcessor
 from enums.component_role import ComponentRole, infer_role, known_indices
 from enums.section_type import AIRSECTION_SINGLE, SectionType
@@ -367,6 +368,7 @@ def regenerate(runner, pole, alignment):
     pole.__dict__.pop('xo_saved_brackets', None)     # 건넘선 인류가 바꾼 브래킷 기록 (새로 만들었으니 버림)
     if getattr(pole, 'support', 'mast') == 'wire':     # 전선 지지점만 (건넘선 끝점 등 — 오브젝트 없음)
         return
+    apply_pole_side(runner, pole, alignment)           # 터널: 복선 에어조인트는 측면, 일반개소는 터널 전주 방향
     if getattr(pole, 'support', 'mast') == 'bracket':  # 다른 선로 전주(기둥)에 단 두 번째 브래킷 — 브래킷·금구만
         processor = TunnelSectionProcessor if pole.structure == '터널' else NormalSectionProcessor
         processor.process(pole, runner.dataprocessor, runner.idxlib)
@@ -689,8 +691,7 @@ def load_pole_table(runner, sheets):
             poles = []
             for pos, post_number, base_type, section in rows:
                 structure = isbridge_tunnel(pos, runner.structure_list)
-                direction = (runner.tunnel_direction if structure == '터널' else runner.track_direction).get(track)
-                side = -1 if direction == -1 else 1
+                side = runner_pole_direction(runner, track, structure, section)
                 gauge = runner.dataprocessor.get_pole_gauge(structure) * side
                 poles.append(ManualPoleProcessor.create_pole(al, runner.dataprocessor, runner.idxlib,
                                                              runner.curvelist, runner.pitchlist,

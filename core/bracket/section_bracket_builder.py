@@ -75,8 +75,10 @@ class SectionBracketBuilder:
         """평행 개소 공통 설비: 기둥(터널 제외), 급전선설비, 평행틀(터널 제외)"""
         p = self.params
         if pole.structure == '터널':
-            feeder_rotation = 180 if pole.side == -1 else 0
-            pole.equipments.append(EquipmentDATA(name=p.feeder_name, index=p.feeder_idx, offset=(pole.gauge * -1, 0),
+            from core.pole.pole_side import tunnel_wire_side
+            feeder_side = tunnel_wire_side(pole)                # 측면 (측면 에어조인트 전주는 전주와 같은 쪽)
+            feeder_rotation = 180 if feeder_side == 1 else 0
+            pole.equipments.append(EquipmentDATA(name=p.feeder_name, index=p.feeder_idx, offset=(abs(pole.gauge) * feeder_side, 0),
                                                  rotation=feeder_rotation, type='급전선설비', role=ComponentRole.FEEDER))
             return
         mast_rotation = 180 if pole.side == 1 else 0

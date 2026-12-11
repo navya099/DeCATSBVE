@@ -3,6 +3,7 @@ from core.airjoint.aj_checker import check_isairjoint
 from core.alignment.rail_alignment import is_span_visible
 from core.alignment.define_funtion import iscurve, isslope
 from core.pole.normal_section_processor import NormalSectionProcessor
+from core.pole.pole_side import is_side_wall_airjoint, pole_direction
 from core.pole.poledata import PoleDATA
 from core.pole.tunnel_section_processor import TunnelSectionProcessor
 from core.structure.define_structure import isbridge_tunnel
@@ -18,7 +19,7 @@ class PoleProcessor:
 
     def _process_single_track(self, positions, structure_list, curve_list, pitchlist,
                               dataprocessor, airjoint_list, polyline_with_sta, idxlib,
-                              track_name="main", side=-1, tunnel_direction=1):
+                              track_name="main", side=-1, tunnel_direction=1, double=False):
         """단일 트랙 처리 함수"""
         alignment = as_alignment(polyline_with_sta)
         post_number_lst = generate_postnumbers(positions)
@@ -33,23 +34,19 @@ class PoleProcessor:
                 currentspan = next_pos - pos
                 current_structure = isbridge_tunnel(pos, structure_list)
                 next_structure = isbridge_tunnel(next_pos, structure_list)
+                current_airjoint = check_isairjoint(pos, airjoint_list)
+                next_airjoint = check_isairjoint(next_pos, airjoint_list)
                 current_curve, R, c = iscurve(pos, curve_list)
                 current_slope, pitch = isslope(pos, pitchlist)
                 z = alignment.elevation(pos)
                 next_z = alignment.elevation(next_pos)
-                current_airjoint = check_isairjoint(pos, airjoint_list)
                 post_number = find_post_number(post_number_lst, pos)
 
                 gauge = dataprocessor.get_pole_gauge(current_structure)
                 next_gauge = dataprocessor.get_pole_gauge(next_structure)
-                if current_structure == '터널':
-                    poleside = tunnel_direction
-                else:
-                    poleside = side
-                if next_structure == '터널':
-                    nextside  = tunnel_direction
-                else:
-                    nextside  = side
+                # 터널은 터널 전주 방향, 복선 터널 에어조인트는 측면(트랙 방향) — core/pole/pole_side.py
+                poleside = pole_direction(side, tunnel_direction, current_structure, current_airjoint, double)
+                nextside = pole_direction(side, tunnel_direction, next_structure, next_airjoint, double)
                 if nextside == -1:
                     next_gauge *= -1  # 다음 전주 방향 기준 (토공→터널 등 방향이 바뀌는 경간)
                 if poleside == -1:
@@ -86,7 +83,8 @@ class PoleProcessor:
                     coord=pos_coord_with_offset,
                     track=track_name,  # 추가
                     side=poleside,
-                    next_side=nextside # 추가
+                    next_side=nextside, # 추가
+                    side_wall=is_side_wall_airjoint(current_structure, current_airjoint, double),
                 )
                 if current_airjoint is None:
                     if pole.structure == '터널':
@@ -118,6 +116,7 @@ class PoleProcessor:
                 curve_list_by_track[track],
                 pitchlist_by_track[track],
                 dataprocessor, airjoint_list[track] if isinstance(airjoint_list, dict) else airjoint_list,
-                polyline_with_sta[track], idxlib, track_name=track, side=track_direction[track], tunnel_direction=tunnel_direction[track]
+                polyline_with_sta[track], idxlib, track_name=track, side=track_direction[track], tunnel_direction=tunnel_direction[track],
+                double=track_mode == 'double'
             )
         return results

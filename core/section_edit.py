@@ -202,7 +202,9 @@ def apply_add(runner, plan, alignment_for):
         pole.section = tag
         pole.flowstop = None
     alignment = alignment_for(runner, plan.track)
+    from core.pole.pole_side import apply_pole_side
     for pole in plan.poles:
+        apply_pole_side(runner, pole, alignment)     # 복선 터널 에어조인트는 터널 측면으로
         pole.brackets, pole.mast, pole.equipments = [], None, []
         pole.twin = None
         kind.processor(runner, pole, alignment)

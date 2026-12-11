@@ -1,3 +1,4 @@
+from core.pole.pole_side import tunnel_wire_side
 from core.pole.poledata import PoleDATA
 from core.wire.base_wire_procsseor import BaseWireProcessor
 
@@ -11,13 +12,14 @@ class ExtraWireProcessor(BaseWireProcessor):
             idx = self.pro.get_feeder_span(pole.span)
             # 현재 구조물 처리
             if pole.structure == '터널':
-                x_offset *= -pole.side  # 터널은 항상 side 반대
+                x_offset *= tunnel_wire_side(pole)  # 터널은 측면 (core/pole/pole_side.py)
             else:
                 x_offset *= pole.side
 
             # 다음 구조물 처리
             if pole.next_structure == '터널':
-                x_offset_next *= -pole.next_side  # 터널은 항상 side 반대
+                nxt = pole.next_pole
+                x_offset_next *= tunnel_wire_side(nxt) if nxt is not None else -pole.next_side
             else:
                 x_offset_next *= pole.next_side
 
