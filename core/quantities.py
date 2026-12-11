@@ -179,8 +179,18 @@ def _wire_rows(runner, poles, wires, track_name):
     rows = []
     for (label, structure, index), (n, length) in groups.items():
         name = _text(lib.get_name(index) if lib is not None and hasattr(lib, 'get_name') else None)
+        if not name:
+            name = _parametric_wire_name(runner, index) or name
         rows.append(QuantityRow(track_name, '전선', label, structure, name, index, n, round(length, 3)))
     return rows
+
+
+def _parametric_wire_name(runner, index):
+    """소수 경간 파라메트릭 전선 이름 (종류 길이m). 아니면 None"""
+    from core.wire.parametric_wire import decode
+    dataset = getattr(runner, 'dataprocessor', None)
+    info = decode(dataset, index) if dataset is not None else None
+    return f'{info[0]} {info[1]:g}m (파라메트릭)' if info else None
 
 
 def write_bom_csv(rows, path):

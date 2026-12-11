@@ -62,6 +62,8 @@ class AutoRunner(BaseRunner):
         self.anticreeping_pr = AnticreepingDeviceProcessor(self.poledata, self.wire_data, self.airjoint_list, self.wire_processor)
         self.anticreeping_pr.idxlib = self.idxlib   # 흐름방지장치·봉강지선 오브젝트 이름
         self.anticreeping_pr.process()
+        from core.wire.parametric_wire import limit_parametric_wires
+        limit_parametric_wires(self)                # 소수 경간 파라메트릭 전선 종류 수 상한
         # 교량 지선 끝 기초 (core/parts/guy_foundation.py) — 장력 지선·봉강지선이 모두 달린 뒤
         from core.parts.guy_foundation import attach_guy_foundations
         attach_guy_foundations(self)

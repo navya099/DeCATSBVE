@@ -170,12 +170,41 @@ class DatasetGetter:
         return self._get_span(currentspan, '무효용조가선')
 
     def _get_span(self, currentspan, key):
-        """공통 스판 조회 메서드"""
+        """공통 스판 조회 메서드. 경간표(1m 단위)에 있는 길이는 그 인덱스, 정수에서 wire.parametric.snap 이내면
+        가까운 정수 길이 인덱스, 그 밖의 소수 경간은 파라메트릭 전선 인덱스 (core/wire/parametric_wire.py —
+        같은 종류의 가까운 정수 길이 메시를 선로방향으로 늘려 저장할 때 만든다). 경간표 범위 밖이면 ValueError"""
         span_data = self.dataset['span_data']
         values = span_data[key]
-        if currentspan not in values:
+        if currentspan in values:
+            return values[currentspan]
+        from core.wire.parametric_wire import parametric_index
+        index = parametric_index(self, key, currentspan)
+        if index is None:
             raise ValueError(f"유효하지 않은 경간 값: {currentspan}")
-        return values[currentspan]
+        return index
+
+    WIRE_PARAMETRIC_DEFAULTS = {'index_start': 5000, 'object_dir': 'DeCATSBVE\\전선', 'snap': 0.05, 'step': 0.1,
+                                'max_objects': 1000}
+
+    def get_wire_parametric(self):
+        """소수 경간 파라메트릭 전선 설정 (데이터셋 wire.parametric, 없는 키는 기본값). 형식이 틀리면 ValueError.
+        index_start: 생성 인덱스 시작 (전선 종류 × 길이 칸으로 고정 배정 — core/wire/parametric_wire.py),
+        object_dir: Object 폴더 기준 메시 폴더, snap: 정수 길이에서 이 거리(m) 이내면 라이브러리 전선 그대로,
+        step: 길이 묶음 단위(m), max_objects: 생성 오브젝트 수 상한 (넘는 경간은 반올림 길이 전선 + 오류)"""
+        base = self.WIRE_PARAMETRIC_DEFAULTS
+        data = (self.dataset.get('wire') or {}).get('parametric') or {}
+        value = {**base, **{k: v for k, v in data.items() if k in base}}
+        for name in ('index_start', 'max_objects'):
+            v = value[name]
+            if isinstance(v, bool) or not isinstance(v, int) or v < (0 if name == 'index_start' else 1):
+                raise ValueError(f'wire.parametric.{name} 는 {"0" if name == "index_start" else "1"} 이상의 정수여야 합니다 ({v!r})')
+        if not isinstance(value['object_dir'], str) or not value['object_dir'].strip():
+            raise ValueError('wire.parametric.object_dir 는 폴더 이름(문자)이어야 합니다')
+        for name, low, high in (('snap', 0.0, 0.5), ('step', 0.0, 1.0)):
+            v = value[name]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not low <= v <= high or (name == 'step' and v == 0):
+                raise ValueError(f'wire.parametric.{name} 는 {low}~{high} 사이 숫자여야 합니다 ({v!r})')
+        return {k: (float(value[k]) if k in ('snap', 'step') else value[k]) for k in base}
 
     def get_af_offset(self, current_structure):
         """구조물에 해당하는 급전선 오프셋 {'x', 'y'} — 급전선설비 af 포트(core/parts/feeders.py)가 없을 때만 쓰는 대체값.
