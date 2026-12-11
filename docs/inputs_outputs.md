@@ -41,6 +41,7 @@ BVE `.freeobj(N)` 인덱스 ↔ 오브젝트 이름·경로 (`xref_module/index_
 | `mast.index` | `일반개소`/`평행개소` × 구조물 → 기둥 인덱스 (터널은 하수강) |
 | `mast.gauge` | 구조물별 건식게이지 (m) |
 | `mast.foundation` | 구조물별 기초 |
+| `guy` | 교량 지선 끝 기초 (`core/parts/guy_foundation.py`): `structures` (기본 `["교량"]`) 구조물에 지선·봉강지선 끝이 닿으면 그 자리에 `foundation.<구조물>` 기초 (없으면 `mast.foundation` 의 그 구조물 기초, 표준 626 교량기초). `foundation_distance` 전주 ~ 기초 중심 선로 방향 거리 (6.9m — 지선 봉강이 RL 에 닿는 곳). 없으면 기본값 |
 | `mast.foundation_level` | 구조물별 기초 상단 높이 (RL 레일 상면 기준, m — 토공 −0.381, 교량 0, 터널 0). 기초 `top`·기둥 `base` 포트를 여기에 맞춤 (`config/parts.json`, docs/port_assembly.md). 없으면 기본값 |
 | `config/parts.json` | 부품 카탈로그 — 오브젝트 이름별 포트(기둥 `base`, 기초 `top` …). 사용자 덧씌움 `~/.decatsbve/parts.json`. 점검 `python -m tools.parts check` |
 | `mast.band.index` / `yoffset` | `가동브래킷용`(상부·하부)·`완철용`·`기타` × 규격(P10/P12/H…) → 밴드 인덱스·높이 |

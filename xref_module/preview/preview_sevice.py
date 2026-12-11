@@ -183,7 +183,9 @@ class PreviewService:
             for equip in equipments or []:
                 try:
                     if equip:
-                        self._component(items, missing, equip, equip.name, PreviewCategory.FEEDER, pivot, dy)
+                        # 지선 끝 기초처럼 전주에서 선로 방향으로 떨어진 설비 (EquipmentDATA.dpos)
+                        self._component(items, missing, equip, equip.name, PreviewCategory.FEEDER, pivot,
+                                        dy + (getattr(equip, 'dpos', 0.0) or 0.0))
                 except Exception as e:  # noqa: BLE001
                     print(f"[Equipment 처리 오류] {e}")
                     missing.append("설비 처리 실패")

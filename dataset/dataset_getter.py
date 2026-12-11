@@ -197,6 +197,27 @@ class DatasetGetter:
     EQUIPMENT_DEFAULTS = {'장력장치': 1247, '지선': 674, '인류장치': 682, '장간애자': 678,
                           '흐름방지장치': 679, '봉강지선': 674}
 
+    # 교량 지선 끝 기초 (core/parts/guy_foundation.py): 구조물별 기초 인덱스 (없으면 mast.foundation 의 그 구조물 기초),
+    # 전주 ~ 기초 중심 선로 방향 거리 (지선 오브젝트의 봉강이 교면(RL)에 닿는 곳)
+    GUY_DEFAULTS = {'structures': ['교량'], 'foundation_distance': 6.9}
+
+    def get_guy_foundation(self):
+        """{'structures': [구조물], 'foundation': {구조물: 인덱스|None}, 'distance': m}. 형식이 틀리면 ValueError"""
+        data = self.dataset.get('guy') or {}
+        structures = list(data.get('structures', self.GUY_DEFAULTS['structures']))
+        bases = (self.dataset.get('mast') or {}).get('foundation') or {}
+        table = data.get('foundation') or {}
+        foundation = {}
+        for s in structures:
+            index = table.get(s, bases.get(s))
+            if index is not None and not isinstance(index, int):
+                raise ValueError(f'guy.foundation.{s} 는 정수 인덱스여야 합니다: {index!r}')
+            foundation[s] = index
+        distance = float(data.get('foundation_distance', self.GUY_DEFAULTS['foundation_distance']))
+        if distance <= 0:
+            raise ValueError(f'guy.foundation_distance 는 0보다 커야 합니다: {distance}')
+        return {'structures': structures, 'foundation': foundation, 'distance': distance}
+
     def get_equipment_index(self, name):
         """설비 오브젝트 인덱스: 장력장치·지선·인류장치·장간애자·흐름방지장치·봉강지선"""
         table = {**self.EQUIPMENT_DEFAULTS, **(self.dataset.get('equipment') or {})}

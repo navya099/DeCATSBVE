@@ -26,8 +26,10 @@ class BVECSV:
             for eq in eqs:
                 if eq:
                     if eq.index:
+                        dpos = getattr(eq, 'dpos', 0.0) or 0.0     # 지선 끝 기초처럼 전주에서 떨어진 설비
+                        at = round(float(pos) + dpos, 6) if dpos else pos
                         self.lines.append(
-                            f'{pos},.freeobj {self.track_index};{eq.index};{eq.offset[0]};{eq.offset[1]};{eq.rotation};,;{eq.name}\n'
+                            f'{at},.freeobj {self.track_index};{eq.index};{eq.offset[0]};{eq.offset[1]};{eq.rotation};,;{eq.name}\n'
                         )
 
         def write_mast(pos, mast):
