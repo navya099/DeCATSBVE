@@ -29,6 +29,7 @@ class BaseRunner:
         self.offset_line_with_25 = None
         self.rail_alignments = {}   # rail_info 모든 레일 {레일 키: RailAlignment} (core/alignment/rail_alignment.py)
         self.pole_positions = None
+        self.tunnel_pole_ranges = []  # 터널 갱구 고정 전주 [(시점 고정, 종점 고정)] (AutoRunner.run)
         self.idxlib = None
         self.airjoint_list = None
         self.pitchlist = None

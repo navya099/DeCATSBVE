@@ -221,6 +221,28 @@ class DatasetGetter:
                 raise ValueError(f'guy.foundation_distance.{s} 는 0보다 커야 합니다: {value}')
         return {'structures': structures, 'foundation': foundation, 'distance': distance}
 
+    TUNNEL_POLES_DEFAULTS = {'portal_distance': 5.0, 'stagger': {}}
+
+    def get_tunnel_poles(self):
+        """터널 전주 배치: {'portal_distance': 갱구에서 안쪽 고정 전주 거리(m), 'stagger': {트랙: 오프셋 m}}
+
+        stagger: 복선 터널 안(두 고정 전주 사이) 전주를 트랙별로 옮기는 거리 — 350급 본선 -5·상선 +5 (하선·상선 브래킷
+        엇갈림). 없으면 엇갈림 없음. 형식이 틀리면 ValueError"""
+        data = self.dataset.get('tunnel_poles') or {}
+        distance = data.get('portal_distance', self.TUNNEL_POLES_DEFAULTS['portal_distance'])
+        if not isinstance(distance, (int, float)) or distance < 0:
+            raise ValueError(f'tunnel_poles.portal_distance 는 0 이상의 수여야 합니다: {distance!r}')
+        stagger = data.get('stagger') or {}
+        if not isinstance(stagger, dict):
+            raise ValueError(f'tunnel_poles.stagger 는 {{트랙: 오프셋}} 이어야 합니다: {stagger!r}')
+        for track, value in stagger.items():
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise ValueError(f'tunnel_poles.stagger.{track} 는 정수(m)여야 합니다 (경간표가 정수 경간): {value!r}')
+            if abs(value) > distance:
+                raise ValueError(f'tunnel_poles.stagger.{track} 는 portal_distance({distance}) 이하여야 합니다 '
+                                 f'(고정 전주가 터널 밖으로 나감): {value}')
+        return {'portal_distance': float(distance), 'stagger': dict(stagger)}
+
     def get_equipment_index(self, name):
         """설비 오브젝트 인덱스: 장력장치·지선·인류장치·장간애자·흐름방지장치·봉강지선"""
         table = {**self.EQUIPMENT_DEFAULTS, **(self.dataset.get('equipment') or {})}

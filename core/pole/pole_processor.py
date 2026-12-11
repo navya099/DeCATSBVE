@@ -107,7 +107,8 @@ class PoleProcessor:
                                 curve_list_by_track, pitchlist_by_track,
                                 dataprocessor, airjoint_list, polyline_with_sta,
                                 idxlib, track_mode="single", track_direction=None, tunnel_direction=None):
-        """트랙마다 전주 생성. 단선은 본선만, 그 밖에는 positions_by_track 의 모든 트랙 (core/tracks.py 순서)"""
+        """트랙마다 전주 생성. 단선은 본선만, 그 밖에는 positions_by_track 의 모든 트랙 (core/tracks.py 순서)
+        airjoint_list: [(측점, 구간)] 또는 트랙별 {트랙: [(측점, 구간)]} (터널 엇갈림으로 트랙마다 측점이 다를 때)"""
         results = {}
         tracks = [MAIN] if track_mode == "single" else sort_tracks(positions_by_track)
         for track in tracks:
@@ -116,7 +117,7 @@ class PoleProcessor:
                 structure_list_by_track[track],
                 curve_list_by_track[track],
                 pitchlist_by_track[track],
-                dataprocessor, airjoint_list, polyline_with_sta[track], idxlib,
-                track_name=track, side=track_direction[track], tunnel_direction=tunnel_direction[track]
+                dataprocessor, airjoint_list[track] if isinstance(airjoint_list, dict) else airjoint_list,
+                polyline_with_sta[track], idxlib, track_name=track, side=track_direction[track], tunnel_direction=tunnel_direction[track]
             )
         return results

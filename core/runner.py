@@ -1,10 +1,11 @@
 from core.base_runner import BaseRunner
 from core.equipment.anticreepingdevice.anticreeping_device_processor import AnticreepingDeviceProcessor
 from core.pole.pole_processor import PoleProcessor
-from core.tracks import track_keys, track_label
+from core.tracks import configured_tracks, track_keys, track_label
 from core.wire.wire_processor import WireProcessor
 from enums.section_type import AIRJOINT_DOUBLE_POLE_SEQUENCE
-from utils.comom_util import distribute_pole_spacing_flexible, define_airjoint_section
+from utils.comom_util import (distribute_pole_spacing_flexible, define_airjoint_section, shift_airjoints, shift_positions,
+                               tunnel_pole_ranges)
 
 class AutoRunner(BaseRunner):
     def __init__(self):
@@ -14,16 +15,31 @@ class AutoRunner(BaseRunner):
         """전체 작업을 관리하는 메인 함수"""
         self.base_info_load()
         self.apply_dataset_options()
-        self.pole_positions = distribute_pole_spacing_flexible(self.start_station, self.end_station, curvelist=self.curvelist,structure_list=self.structure_list, design_speed=self.designspeed)
+        # 터널 갱구 안쪽 고정 전주 → 구간별 배치 (모든 급). 복선 엇갈림(350급)은 터널 앞뒤 경간에 여유를 둔다
+        tunnel = self.dataprocessor.get_tunnel_poles()
+        stagger = {t: v for t, v in tunnel['stagger'].items() if t in configured_tracks(self)} \
+            if self.track_mode == 'double' else {}
+        self.tunnel_pole_ranges = tunnel_pole_ranges(self.structure_list, self.start_station, self.end_station,
+                                                     tunnel['portal_distance'])
+        self.pole_positions = distribute_pole_spacing_flexible(
+            self.start_station, self.end_station, curvelist=self.curvelist, structure_list=self.structure_list,
+            design_speed=self.designspeed, fixed_ranges=self.tunnel_pole_ranges,
+            stagger_lead=max([-v for v in stagger.values()] + [0]), stagger_trail=max([v for v in stagger.values()] + [0]))
         self.create_dictionary_by_track()
 
         tags = AIRJOINT_DOUBLE_POLE_SEQUENCE if getattr(self, 'airjoint_type', 'single') == 'double_pole' else None
         self.airjoint_list = define_airjoint_section(self.pole_positions, airjoint_span=1600, tags=tags)
+        # 트랙별 전주 측점: 엇갈린 트랙은 터널 안 전주를 옮기고 에어조인트 구간도 같이 옮긴다
+        airjoint_by_track = {t: self.airjoint_list for t in self.positions_by_track}
+        for track, offset in stagger.items():
+            shifted = shift_positions(self.pole_positions, self.tunnel_pole_ranges, offset)
+            self.positions_by_track[track] = shifted
+            airjoint_by_track[track] = shift_airjoints(self.airjoint_list, self.pole_positions, shifted)
         self.pole_processor = PoleProcessor()
 
         self.poledata = self.pole_processor.process_pole_multitrack(
             self.positions_by_track, self.structure_list_by_track, self.curve_list_by_track, self.pitchlist_by_track,
-            self.dataprocessor, self.airjoint_list, self.alignment_by_track, self.idxlib,
+            self.dataprocessor, airjoint_by_track, self.alignment_by_track, self.idxlib,
             self.track_mode, self.track_direction,tunnel_direction=self.tunnel_direction
         )
 
