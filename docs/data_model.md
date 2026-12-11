@@ -15,6 +15,7 @@
 | `wire_overrides` | 전선 상세 편집 내용 (경간 uid 단위, 아래) |
 | `anticreeping_pr` | 흐름방지 처리기 (사용자 추가/삭제 요청 보관) |
 | `airjoint_type`, `double_pole_spacing`, `double_pole_feeder` | 에어조인트 방식(단주/복주)·복주 설정 (데이터셋보다 우선) |
+| `fixed_sections` | 자동 배치 구간 위치 지정 [{kind, pos, span, positions}] (`core/section_layout.py`). 비면 1600m 자동, 구버전 .dat 은 없음 → 빈 목록 |
 | `pole_errors`, `wire_errors`, `processing_errors()` | 처리 중 빠진 전주·전선 |
 
 `alignment_for(runner, track)` (`core/model_rebuilder.py`) 로 트랙 선형을 얻는다.

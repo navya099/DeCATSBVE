@@ -21,14 +21,21 @@ class AutoRunner(BaseRunner):
             if self.track_mode == 'double' else {}
         self.tunnel_pole_ranges = tunnel_pole_ranges(self.structure_list, self.start_station, self.end_station,
                                                      tunnel['portal_distance'])
+        # 구간 위치 지정(실행 설정): 그 구간 전주를 먼저 고정하고 사이를 채운다. 없으면 1600m 배수마다 에어조인트
+        sections = self.plan_fixed_sections()
         self.pole_positions = distribute_pole_spacing_flexible(
             self.start_station, self.end_station, curvelist=self.curvelist, structure_list=self.structure_list,
             design_speed=self.designspeed, fixed_ranges=self.tunnel_pole_ranges,
-            stagger_lead=max([-v for v in stagger.values()] + [0]), stagger_trail=max([v for v in stagger.values()] + [0]))
+            stagger_lead=max([-v for v in stagger.values()] + [0]), stagger_trail=max([v for v in stagger.values()] + [0]),
+            fixed_sections=[positions for _, positions in sections])
         self.create_dictionary_by_track()
 
-        tags = AIRJOINT_DOUBLE_POLE_SEQUENCE if getattr(self, 'airjoint_type', 'single') == 'double_pole' else None
-        self.airjoint_list = define_airjoint_section(self.pole_positions, airjoint_span=1600, tags=tags)
+        if sections:
+            from core.section_layout import section_list
+            self.airjoint_list = section_list(sections)
+        else:
+            tags = AIRJOINT_DOUBLE_POLE_SEQUENCE if getattr(self, 'airjoint_type', 'single') == 'double_pole' else None
+            self.airjoint_list = define_airjoint_section(self.pole_positions, airjoint_span=1600, tags=tags)
         # 트랙별 전주 측점: 엇갈린 트랙은 터널 안 전주를 옮기고 에어조인트 구간도 같이 옮긴다
         airjoint_by_track = {t: self.airjoint_list for t in self.positions_by_track}
         for track, offset in stagger.items():
@@ -83,6 +90,27 @@ class AutoRunner(BaseRunner):
             for message in warnings:
                 self.log(f'  {message}')
         self.log('모든 작업 완료')
+
+    def plan_fixed_sections(self):
+        """실행 설정의 구간 위치(fixed_sections) → [(종류, 전주 측점)]. 겹치는 터널 갱구 고정 전주는 뺀다.
+        형식·범위·겹침·경간표 문제는 ValueError (실행 전에 알림), 설계 최대 경간 초과는 로그 경고"""
+        from core import section_layout
+        from core.structure.define_structure import isbridge_tunnel
+        entries = section_layout.normalize(getattr(self, 'fixed_sections', None) or [],
+                                           getattr(self, 'airjoint_type', 'single'))
+        if not entries:
+            return []
+
+        def span_check(span, pos):
+            self.dataprocessor.get_contact_wire_span(span, isbridge_tunnel(pos, self.structure_list))
+
+        sections, notices = section_layout.plan(entries, self.start_station, self.end_station, self.designspeed,
+                                                self.curvelist, self.structure_list, span_check=span_check)
+        self.tunnel_pole_ranges, dropped = section_layout.drop_conflicting_ranges(self.tunnel_pole_ranges, sections)
+        self.log(f'구간 위치 지정: {len(sections)}곳 (1600m 자동 에어조인트 대신)')
+        for message in notices + dropped:
+            self.log(f'  ⚠️ {message}')
+        return sections
 
     def link_and_assemble(self):
         """트랙마다 전주를 잇고(PoleUpdator.update_all — 레일 단절 구간은 잇지 않음) 포트로 조립 (core/parts/bands.follow_brackets).

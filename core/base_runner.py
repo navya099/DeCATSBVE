@@ -64,6 +64,8 @@ class BaseRunner:
         self.alignment_file_path = None
         # 자동 배치 에어조인트 방식: 'single' = 단주(전주 1개에 브래킷 2개), 'double_pole' = 복주(2·3·4호주 전주 2개)
         self.airjoint_type = 'single'
+        # 자동 배치 구간 위치 지정 [{kind, pos(중앙), span, positions}] (core/section_layout.py). 비우면 1600m 배수마다 에어조인트
+        self.fixed_sections = []
         # 복주 쌍 전주 간격(m). None 이면 데이터셋 airjoint.double_pole.spacing
         self.double_pole_spacing = None
         # 복주 급전선설비: 'both' 두 전주 | 'front' 앞 전주만 | None 데이터셋 airjoint.double_pole.feeder

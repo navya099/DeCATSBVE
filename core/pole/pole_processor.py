@@ -10,6 +10,21 @@ from utils.comom_util import generate_postnumbers, find_post_number
 from core.alignment.alignment import as_alignment
 from core.tracks import MAIN, sort_tracks
 
+def _airsection_mode(pos, airjoint_list):
+    """구간 목록 [(측점, 구간 값)] 에서 pos 전주가 에어섹션이면 'single'/'double', 아니면 None
+    (1~3호주 값은 단일·이중이 같아 구간 시작부터 순서로 판단)"""
+    from enums.section_type import AIRSECTION_DOUBLE, AIRSECTION_SINGLE, SectionType
+    tags = [SectionType.parse(tag) for _, tag in airjoint_list]
+    i = next((k for k, (sta, _) in enumerate(airjoint_list) if sta == pos), None)
+    if i is None or tags[i] not in set(AIRSECTION_SINGLE) | set(AIRSECTION_DOUBLE):
+        return None
+    for sequence, mode in ((AIRSECTION_DOUBLE, 'double'), (AIRSECTION_SINGLE, 'single')):
+        for start in range(max(0, i - len(sequence) + 1), i + 1):
+            if tuple(tags[start:start + len(sequence)]) == sequence:
+                return mode
+    return None
+
+
 class PoleProcessor:
     def __init__(self):
         self.poles = []
@@ -93,6 +108,10 @@ class PoleProcessor:
                         TunnelSectionProcessor.process(pole, dataprocessor, idxlib)
                     else:
                         NormalSectionProcessor.process(pole, dataprocessor, idxlib)
+                elif _airsection_mode(pos, airjoint_list) is not None:     # 구간 위치 지정의 에어섹션
+                    from core.airsection.airsection_processor import AirSectionProcessor
+                    AirSectionProcessor.process(pole, polyline_with_sta, dataprocessor, idxlib,
+                                                mode=_airsection_mode(pos, airjoint_list))
                 else:
                     AirJointProcessor.process(pole, polyline_with_sta, dataprocessor, idxlib)
 

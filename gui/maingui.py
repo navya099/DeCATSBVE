@@ -415,6 +415,13 @@ class AutoPoleApp(tk.Tk):
         make_radio(row_fd, "앞 전주만", self.double_pole_feeder, "front").pack(side="left", padx=(0, 4))
         make_radio(row_fd, "데이터셋", self.double_pole_feeder, "dataset").pack(side="left")
         self.double_pole_feeder.trace_add('write', lambda *_: self._sync_double_pole_spacing())
+        # 구간 위치 지정: 실제 노선 에어조인트·에어섹션 위치(중앙 측점) — 비우면 1600m 배수마다 자동 (core/section_layout.py)
+        self.fixed_sections = []
+        self.fixed_sections_text = tk.StringVar()
+        make_button(c_body2, "구간 위치 지정…", self.open_section_layout).pack(fill="x", pady=(6, 0))
+        tk.Label(c_body2, textvariable=self.fixed_sections_text, font=FONT_SMALL,
+                 fg=PALETTE["text_dim"], bg=PALETTE["surface2"]).pack(anchor="w")
+        self._show_fixed_sections()
 
         # ── 트랙 설정 ──
         c_outer3, c_body3 = card(sidebar, "🛤️ 트랙 설정")
@@ -681,6 +688,7 @@ class AutoPoleApp(tk.Tk):
             self.runner.custom_spandata = self.custom_spandata
             self.runner.is_create_dxf = int(self.is_create_dxf.get())
             self.runner.airjoint_type = self.airjoint_type.get()
+            self.runner.fixed_sections = [dict(e) for e in self.fixed_sections]
             self.runner.double_pole_spacing = self._double_pole_spacing_value()
             self.runner.double_pole_feeder = self._double_pole_feeder_value()
             self.runner.idxlib = self.idxlib
@@ -817,6 +825,19 @@ class AutoPoleApp(tk.Tk):
         user_settings.set('bve_object_root', path)
         self.log_append(f"BVE Object 폴더: {path}", "INFO")
         self._set_status("Object 폴더 지정됨")
+
+    def _show_fixed_sections(self):
+        n = len(self.fixed_sections)
+        self.fixed_sections_text.set(f'지정 구간 {n}곳 (1600m 자동 대신)' if n else '지정 없음 — 1600m 배수마다 에어조인트')
+
+    def open_section_layout(self):
+        from gui.section_layout_dialog import SectionLayoutDialog
+
+        def on_ok(entries):
+            self.fixed_sections = entries
+            self._show_fixed_sections()
+            self.log_append(f"구간 위치 지정: {len(entries)}곳" if entries else "구간 위치 지정 해제 (1600m 자동)")
+        self.section_layout_dialog = SectionLayoutDialog(self, self.fixed_sections, self.airjoint_type.get(), on_ok)
 
     def run_and_open_editor(self):
         try:
@@ -960,6 +981,8 @@ class AutoPoleApp(tk.Tk):
             self.entry_speed_var.set(runner.designspeed)
             self.is_custom_mode.set(bool(runner.iscustommode))
             self.airjoint_type.set(getattr(runner, 'airjoint_type', 'single'))
+            self.fixed_sections = [dict(e) for e in getattr(runner, 'fixed_sections', None) or []]
+            self._show_fixed_sections()
             # 두 값을 먼저 읽고 설정 (입력값 변경 trace 가 runner 값을 덮어쓰므로)
             spacing = getattr(runner, 'double_pole_spacing', None)
             feeder = getattr(runner, 'double_pole_feeder', None) or 'dataset'

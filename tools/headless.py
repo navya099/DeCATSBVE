@@ -71,6 +71,7 @@ DEFAULTS = {
     'double_pole_feeder': None,   # 복주 급전선설비 'both' | 'front', None = 데이터셋 값
     'stations': None,             # 정거장 범위 [[시작, 끝], ...]
     'tunnel_portal_beam': False,  # 터널 갱구 앞 전주 빔 (정거장 빔과 같은 형식)
+    'sections': None,             # 구간 위치 지정 [{kind, pos(중앙), span, positions}] — 없으면 1600m 자동 (core/section_layout.py)
 }
 PATH_KEYS = ('alignment', 'coord', 'curve', 'pitch', 'structure', 'rail_info', 'idxlib', 'custom_json',
              'custom_spandata')
@@ -155,6 +156,8 @@ def build_runner(cfg):
     if cfg['airjoint_type'] not in AIRJOINT_TYPES:
         raise ValueError(f"airjoint_type 은 {'/'.join(AIRJOINT_TYPES)} 중 하나: {cfg['airjoint_type']}")
     r.airjoint_type = cfg['airjoint_type']
+    from core.section_layout import normalize
+    r.fixed_sections = normalize(cfg['sections'] or [], r.airjoint_type)    # 형식 오류는 실행 전에
     if cfg['double_pole_spacing'] is not None:
         r.double_pole_spacing = float(cfg['double_pole_spacing'])
     if cfg['double_pole_feeder'] is not None:
