@@ -244,6 +244,38 @@ if len(aj) != 1 or after != before + 1:
     failures.append('에어조인트 추가 또는 흐름방지 재계산 안 됨')
 if both and not [i for i in sections('sub', 'airjoint_2span') if i.start_pos == p.pos]:
     failures.append('상선에 에어조인트가 함께 추가되지 않음')
+# 구간 이동: 통째로(3호주 기준 ±1m, 경간 유지) → 전주별 지정으로 원래 자리
+if len(aj) == 1:
+    origin = [q.pos for q in aj[0].poles]
+    inner = [b - a for a, b in zip(origin, origin[1:])]
+    iid = next(i for i, inst in sx._instances.items() if inst.track == 'main' and inst.kind
+               and inst.kind.id == 'airjoint_2span' and inst.start_pos == p.pos)
+    sx.list_tree.selection_set(iid); sx._update_list_buttons(); app.update()
+    if 'disabled' in sx.btn_move.state():
+        failures.append('구간 이동 버튼이 비활성')
+    shift = next((d for d in (1, -1) if not section_edit.check_move(
+        runner, aj[0], section_edit.shifted_positions(aj[0], aj[0].poles[2], origin[2] + d), alignment_for)), 1)
+    sx.move_selected(); md = sx.move_dialog; app.update()
+    md.base_var.set(md._labels[2]); md._base_changed(); md.base_pos_var.set(f'{origin[2] + shift:g}'); app.update()
+    if 'disabled' in md.btn_apply.state():
+        failures.append(f'구간 통째 이동 {shift:+}m 가 막힘: {md.problem_var.get()}')
+    md.apply(); app.update()
+    check(f'구간 편집: 에어조인트 통째 이동 {shift:+}m')
+    moved = [q.pos for q in aj[0].poles]
+    if moved != [v + shift for v in origin] or [b - a for a, b in zip(moved, moved[1:])] != inner:
+        failures.append(f'구간 통째 이동 결과 이상: {moved}')
+    iid = next(i for i, inst in sx._instances.items() if inst.track == 'main' and inst.kind
+               and inst.kind.id == 'airjoint_2span' and inst.start_pos == origin[0] + shift)
+    sx.list_tree.selection_set(iid); sx._update_list_buttons()
+    sx.move_selected(); md = sx.move_dialog; app.update()
+    md.mode_var.set(md.EACH); md._mode_changed()
+    for var, v in zip(md.pos_vars, origin):
+        var.set(f'{v:g}')
+    app.update()
+    md.apply(); app.update()
+    check('구간 편집: 에어조인트 전주별 측점 지정 (원래 자리)')
+    if [q.pos for q in aj[0].poles] != origin:
+        failures.append('구간 전주별 측점 지정 반영 안 됨')
 # 겹치는 위치에서는 추가 버튼 비활성 + 문제 표시
 select('main', aj[0].poles[2].pos); app.update()
 if 'disabled' not in sx.btn_add.state() or not sx.problem_var.get():

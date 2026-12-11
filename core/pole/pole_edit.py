@@ -463,62 +463,117 @@ def move_pole(runner, pole, new_pos, alignment):
     에어조인트·에어섹션 전주도 옮길 수 있다 — 구간 소속은 전주 순서라 그대로이고, 구간 전선은 rebuild 가 다시 만든다.
     장력장치·인류장치 회전각(그 전주 → 다음 전주 무효선 방향)은 이 전주와 앞 전주 것을 새 자리로 맞춘다 (직접 고친 각은 유지).
     반환: 안내 문구 목록"""
+    return move_poles(runner, [(pole, new_pos)], alignment)
+
+
+def _clean_pos(value):
+    value = float(value)
+    return int(value) if value.is_integer() else round(value, 6)
+
+
+def check_moves(runner, moves, alignment):
+    """여러 전주를 한꺼번에 옮길 때의 검증 (옮긴 뒤 배치 기준 — 중간 단계는 보지 않음). 문제가 있으면 ValueError.
+    moves: [(전주, 새 측점)] (같은 트랙). 반환: (트랙 전주 목록, {id(전주): 새 측점}, {id(전주): 새 구조물})"""
     from core.alignment.alignment import as_alignment
     from core.structure.define_structure import isbridge_tunnel
 
-    new_pos = float(new_pos)
-    new_pos = int(new_pos) if new_pos.is_integer() else new_pos
-    if pole.section is not None and getattr(pole, 'support', 'mast') != 'mast':
-        raise ValueError(f'{pole.post_number}: 정거장 빔 지지 구간 전주는 정거장 편집에서 옮기세요.')
-    poles, idx = _track_poles(runner, pole)
-    prev_pole = poles[idx - 1] if idx > 0 else None
-    next_pole = poles[idx + 1] if idx + 1 < len(poles) else None
-    if prev_pole is not None and new_pos + _half_twin(pole)[0] <= prev_pole.pos + _half_twin(prev_pole)[1]:
-        raise ValueError(f'앞 전주({prev_pole.post_number}, {prev_pole.pos}m)보다 뒤여야 합니다'
-                         + (' (복주 전주끼리 겹침)' if _half_twin(pole)[1] or _half_twin(prev_pole)[1] else '') + '.')
-    if next_pole is not None and new_pos + _half_twin(pole)[1] >= next_pole.pos + _half_twin(next_pole)[0]:
-        raise ValueError(f'뒤 전주({next_pole.post_number}, {next_pole.pos}m)보다 앞이어야 합니다'
-                         + (' (복주 전주끼리 겹침)' if _half_twin(pole)[1] or _half_twin(next_pole)[1] else '') + '.')
+    if not moves:
+        raise ValueError('옮길 전주가 없습니다.')
+    track = moves[0][0].track
+    if any(p.track != track for p, _ in moves):
+        raise ValueError('한 번에 한 트랙의 전주만 옮길 수 있습니다.')
+    if len({id(p) for p, _ in moves}) != len(moves):
+        raise ValueError('같은 전주가 두 번 들어 있습니다.')
     al = as_alignment(alignment)
-    if not (al.start <= new_pos <= al.end):
-        raise ValueError(f'선형 범위({al.start:g}~{al.end:g}m) 밖입니다.')
-    new_structure = isbridge_tunnel(new_pos, runner.structure_list)
-    if prev_pole is not None and prev_pole.next_pos == pole.pos:
-        _check_span(runner, new_pos - prev_pole.pos, prev_pole.structure, '앞')
-    if next_pole is not None and pole.next_pos == next_pole.pos:
-        _check_span(runner, next_pole.pos - new_pos, new_structure, '뒤')
+    new_pos, new_structure, indices = {}, {}, []
+    for pole, pos in moves:
+        if pole.section is not None and getattr(pole, 'support', 'mast') != 'mast':
+            raise ValueError(f'{pole.post_number}: 정거장 빔 지지 구간 전주는 정거장 편집에서 옮기세요.')
+        poles, idx = _track_poles(runner, pole)
+        pos = _clean_pos(pos)
+        if not (al.start <= pos <= al.end):
+            raise ValueError(f'{pole.post_number}: 선형 범위({al.start:g}~{al.end:g}m) 밖입니다.')
+        new_pos[id(pole)] = pos
+        new_structure[id(pole)] = isbridge_tunnel(pos, runner.structure_list)
+        indices.append(idx)
+    poles = runner.poledata[track]
+    single = moves[0][0] if len(moves) == 1 else None
 
-    # 검증 통과 → 반영
-    notices = []
-    old_structure = pole.structure
-    old_curve = (pole.radius, pole.cant)
-    old_auto = _auto_brackets(runner, pole, al)         # 옮기기 전 자리의 자동 브래킷 (직접 편집했는지 판정용)
-    # 무효선 방향 장력장치: 이 전주(자기 측점)와 앞 전주(다음 전주 = 이 전주) 것이 바뀜
-    anchor_poles = [p for p in (prev_pole, pole) if p is not None and _anchors(p)]
-    old_anchors = {id(p): _auto_anchors(runner, p, al) for p in anchor_poles}
-    pole.pos = new_pos
-    pole.structure = new_structure
-    curves, pitches = track_lists(runner, pole.track)
-    if new_structure != old_structure:
-        sign = -1 if pole.gauge < 0 else 1
-        pole.gauge = runner.dataprocessor.get_pole_gauge(new_structure) * sign
-        regenerate(runner, pole, al)
-        notices.append(f'구조물이 {old_structure} → {new_structure} 로 바뀌어 건식게이지({pole.gauge})와 '
-                       '구성품을 자동으로 다시 만들었습니다.')
-    place_on_alignment(pole, al, curves, pitches)   # 좌표·계획고·곡선·구배 (게이지가 바뀐 뒤)
-    if new_structure == old_structure and (pole.radius, pole.cant) != old_curve:
-        notices += _follow_curve(runner, pole, al, old_auto)
-    # 앞뒤 전주와의 연결(next_pos·span 등)을 바로 맞춤 (전체 재계산 전에도 데이터가 일관되도록)
+    def npos(p):
+        return new_pos.get(id(p), p.pos)
+
+    pairs = sorted({j for idx in indices for j in (idx - 1, idx) if 0 <= j and j + 1 < len(poles)})
+    for i in pairs:                     # 순서·겹침을 먼저 (경간 오류보다 알기 쉬움)
+        a, b = poles[i], poles[i + 1]
+        overlap = _half_twin(a)[1] or _half_twin(b)[1]
+        if npos(a) + _half_twin(a)[1] >= npos(b) + _half_twin(b)[0]:
+            twin = ' (복주 전주끼리 겹침)' if overlap else ''
+            if single is b:
+                raise ValueError(f'앞 전주({a.post_number}, {a.pos}m)보다 뒤여야 합니다{twin}.')
+            if single is a:
+                raise ValueError(f'뒤 전주({b.post_number}, {b.pos}m)보다 앞이어야 합니다{twin}.')
+            raise ValueError(f'{a.post_number}({npos(a)}m)가 {b.post_number}({npos(b)}m)보다 앞이어야 합니다{twin} '
+                             '(전주 순서는 바꿀 수 없음).')
+    for i in pairs:
+        a, b = poles[i], poles[i + 1]
+        if a.next_pole is b:
+            label = '앞' if single is b else '뒤' if single is a else f'{a.post_number}~{b.post_number}'
+            _check_span(runner, npos(b) - npos(a), new_structure.get(id(a), a.structure), label)
+    return poles, new_pos, new_structure
+
+
+def move_poles(runner, moves, alignment):
+    """여러 전주를 한꺼번에 옮긴다 (구간 전체 이동 등) — 옮긴 뒤 배치로 검증(check_moves)한 다음 반영.
+    전주마다 move_pole 과 같이: 구조물이 바뀌면 재생성, 곡선이 바뀌면 자동 브래킷·편위를 따름, 장력장치 회전각.
+    반환: 안내 문구 목록"""
+    from core.alignment.alignment import as_alignment
     from core.pole.pole_updator import PoleUpdator
+
+    poles, new_pos, new_structure = check_moves(runner, moves, alignment)
+    al = as_alignment(alignment)
+    moved = [p for p, _ in moves]
+    tag = (lambda p: '') if len(moved) == 1 else (lambda p: f'{p.post_number}: ')
+    # 옮기기 전 자리의 자동 브래킷 (직접 편집했는지 판정용)
+    before = {id(p): (p.structure, (p.radius, p.cant), _auto_brackets(runner, p, al)) for p in moved}
+    # 무효선 방향 장력장치: 옮긴 전주(자기 측점)와 앞 전주(다음 전주 = 옮긴 전주) 것이 바뀜
+    anchor_poles = []
+    for p in moved:
+        i = poles.index(p)
+        for q in ((poles[i - 1],) if i > 0 else ()) + (p,):
+            if _anchors(q) and all(q is not r for r in anchor_poles):
+                anchor_poles.append(q)
+    old_anchors = {id(p): _auto_anchors(runner, p, al) for p in anchor_poles}
+
+    # 검증 통과 → 반영 (측점을 모두 바꾼 뒤 구성품 — 재생성이 새 이웃 측점을 보도록)
+    for p in moved:
+        p.pos, p.structure = new_pos[id(p)], new_structure[id(p)]
+    notices, regenerated = [], []
+    curves, pitches = track_lists(runner, moved[0].track)
+    for p in moved:
+        old_structure, old_curve, old_auto = before[id(p)]
+        if p.structure != old_structure:
+            sign = -1 if p.gauge < 0 else 1
+            p.gauge = runner.dataprocessor.get_pole_gauge(p.structure) * sign
+            regenerate(runner, p, al)
+            regenerated.append(p)
+            notices.append(f'{tag(p)}구조물이 {old_structure} → {p.structure} 로 바뀌어 건식게이지({p.gauge})와 '
+                           '구성품을 자동으로 다시 만들었습니다.')
+        place_on_alignment(p, al, curves, pitches)   # 좌표·계획고·곡선·구배 (게이지가 바뀐 뒤)
+        if p.structure == old_structure and (p.radius, p.cant) != old_curve:
+            notices += [tag(p) + n for n in _follow_curve(runner, p, al, old_auto)]
+    # 앞뒤 전주와의 연결(next_pos·span 등)을 바로 맞춤 (전체 재계산 전에도 데이터가 일관되도록)
     PoleUpdator.update_all(poles, al)   # 트랙 전체를 다시 이음 (일부만 넘기면 끝 전주 연결이 끊김)
     for p in anchor_poles:
-        if p is pole and new_structure != old_structure:
+        if any(p is r for r in regenerated):
             continue                    # 위에서 새 자리로 다시 만듦
         notices += _follow_anchors(runner, p, al, old_anchors[id(p)])
-    if prev_pole is not None and prev_pole.next_pos == pole.pos:
-        notices += filter(None, [span_limit_notice(runner, prev_pole.pos, pole.pos, '앞')])
-    if next_pole is not None and pole.next_pos == next_pole.pos:
-        notices += filter(None, [span_limit_notice(runner, pole.pos, next_pole.pos, '뒤')])
+    single = moved[0] if len(moved) == 1 else None
+    for i in sorted({j for p in moved for j in (poles.index(p) - 1, poles.index(p))
+                     if 0 <= j and j + 1 < len(poles)}):
+        a, b = poles[i], poles[i + 1]
+        if a.next_pole is b:
+            label = '앞' if single is b else '뒤' if single is a else f'{a.post_number}~{b.post_number}'
+            notices += filter(None, [span_limit_notice(runner, a.pos, b.pos, label)])
     return notices
 
 
