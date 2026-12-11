@@ -52,6 +52,23 @@ class DatasetGetter:
             raise ValueError(f"airjoint.middle_spreader 는 '1m' 또는 '1.6m' 여야 합니다 ({value!r})")
         return value
 
+    TUNNEL_ANCHOR_DEFAULTS = {'offset': 1.0, 'hanger': None}
+
+    def get_tunnel_airjoint_anchor(self):
+        """복선 터널 에어조인트 1·5호주 인류(장력장치) — core/airjoint/tunnel_anchor.py
+        {'offset': 선로중심 ~ 장력장치 거리 m (측면 쪽, 기본 1.0), 'hanger': 장력장치를 매다는 터널 하수강 인덱스
+        (없으면 mast.index.일반개소.터널)}. 형식이 틀리면 ValueError"""
+        data = (self.dataset.get('airjoint') or {}).get('tunnel_anchor') or {}
+        offset = data.get('offset', self.TUNNEL_ANCHOR_DEFAULTS['offset'])
+        if isinstance(offset, bool) or not isinstance(offset, (int, float)) or offset <= 0:
+            raise ValueError(f'airjoint.tunnel_anchor.offset 는 0보다 큰 수(m)여야 합니다: {offset!r}')
+        hanger = data.get('hanger')
+        if hanger is None:
+            hanger = ((self.dataset.get('mast') or {}).get('index') or {}).get('일반개소', {}).get('터널')
+        if hanger is not None and (isinstance(hanger, bool) or not isinstance(hanger, int)):
+            raise ValueError(f'airjoint.tunnel_anchor.hanger 는 정수 인덱스여야 합니다: {hanger!r}')
+        return {'offset': float(offset), 'hanger': hanger}
+
     def get_bracket_codes(self, bracket_type: str, current_structure: str, base_type: str | None = None):
         """
         브래킷 타입과 구조물에 따른 인덱스 반환

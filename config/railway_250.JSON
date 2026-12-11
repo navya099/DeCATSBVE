@@ -229,6 +229,7 @@
     }
   },
   "airjoint": {
+    "tunnel_anchor": {"offset": 1.0, "hanger": null},
     "offset": {
       "F형_시점": {
         "x": 0.3,
