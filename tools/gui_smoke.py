@@ -180,8 +180,8 @@ from gui import pole_add_ui  # noqa: E402
 _orig_add_ui = pole_add_ui.PoleADDUI
 import gui.maineditor as _me  # noqa: E402
 class _CancelUI(_orig_add_ui):
-    def __init__(self):
-        super().__init__()
+    def __init__(self, defaults=None):
+        super().__init__(defaults)
         self.after(50, self.cancle)
 _me.PoleADDUI = _CancelUI
 n_before = len(runner.poledata['main'])
