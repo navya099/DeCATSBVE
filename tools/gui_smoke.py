@@ -191,6 +191,38 @@ if len(runner.poledata['main']) != n_before:
     failures.append('전주 추가 창을 취소했는데 전주가 추가됨')
 check('전주 추가 창 취소')
 
+# 경간 재배치: 일반 전주 하나를 고르면 둘러싼 고정 전주 사이 → 사이 전주 +1 개로 고르게, 다시 최대 경간으로
+from core.pole import pole_edit as _pe  # noqa: E402
+
+
+def _inner_count(q):
+    lo, hi = _pe.respan_range(runner, q)
+    ps = runner.poledata['main']
+    return ps.index(hi) - ps.index(lo) - 1
+
+
+cand = next(q for q in runner.poledata['main'][2:] if not _pe._respan_fixed(q) and _inner_count(q) >= 3
+            and _pe.plan_respan(runner, *_pe.respan_range(runner, q)).ok)
+select('main', cand.pos)
+ed.open_respan(); rd = ed.respan_dialog; app.update()
+n_inner = len(rd.plan.old) if rd.plan is not None else 0
+total_before = len(runner.poledata['main'])
+rd.mode_var.set('count'); rd.count_var.set(str(n_inner + 1)); rd.refresh(); app.update()
+if 'disabled' in rd.btn_apply.state():
+    failures.append(f'경간 재배치(+1개)가 막힘: {rd.message_var.get()}')
+else:
+    rd.apply(); app.update()
+    check(f'경간 재배치 사이 전주 {n_inner} → {n_inner + 1}개')
+    if len(runner.poledata['main']) != total_before + 1:
+        failures.append('경간 재배치로 전주가 1개 늘지 않음')
+    select('main', cand.pos)
+    ed.open_respan(); rd = ed.respan_dialog; app.update()
+    if 'disabled' in rd.btn_apply.state():
+        failures.append(f'경간 재배치(최대 경간)가 막힘: {rd.message_var.get()}')
+    else:
+        rd.apply(); app.update()
+        check('경간 재배치 최대 경간으로 되돌림')
+
 # 3~5) 구간 편집기: 에어조인트 추가(→ 흐름방지 재계산)·삭제, 에어섹션 단일/이중, 흐름방지 수동 추가·삭제
 from core import section_edit  # noqa: E402
 from event.events import MODEL_CHANGED, POLE_SELECTED  # noqa: E402
