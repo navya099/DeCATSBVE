@@ -56,8 +56,7 @@ class AirSectionWireProcessor(SectionWireProcessor):
         self._wire(wire, cw_index, pole, (o['end'], scw), (o['end'], ecw), pitch_angle, '본선전차선')
         self._falling_to_tension(wire, pole, pitch_angle, 4, o['f_end'], h, **SHORT_TENSION)
         second_f_start = o['f_start'] * (-1 if pole.side == -1 else 1)
-        self._rising_from_tension(wire, pole, pitch_angle, self.datap.get_inactive_mw_span(pole.span - 6),
-                                  self.datap.get_inactive_cw_span(pole.span - 6), second_f_start, h)
+        self._rising_from_tension(wire, pole, pitch_angle, 6, second_f_start, h)
 
     def process_parallel_out(self, pole, next_pole, wire, cw_index, pitch_angle, second, cut, **tension):
         """AS1_4_S / AS2_3: 본선 AS 끝 → 다음 전주 편위, 무효선 F 끝 → 장력장치, 장간애자"""

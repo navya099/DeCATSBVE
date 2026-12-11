@@ -170,7 +170,7 @@ def test_set_gauge_moves_gauge_components_and_keeps_edits(setup):
     assert row(pole, k_off).offset == (old + 0.7, 1.5)  # 게이지 위치가 아닌 것은 그대로
     line = load_main_line(os.path.join(CASES, 'synthetic_route', 'bve_coordinates.txt'))
     by_pos = {p.pos: p for p in runner.poledata['main']}
-    rows = [dict(pos=wd.pos, next_pos=by_pos[wd.pos].next_pos, start=list(w.offset), end=list(w.end_point),
+    rows = [dict(pos=wd.pos, next_pos=w.end_station or by_pos[wd.pos].next_pos, start=list(w.offset), end=list(w.end_point),
                  yaw=w.adjusted_angle, station=w.station, label=w.label, radius=0)
             for wd in runner.wire_data['main'] for w in wd.wires]
     assert wire_errors(rows, line)[0][0] < 1e-5

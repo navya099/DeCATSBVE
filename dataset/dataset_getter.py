@@ -52,18 +52,24 @@ class DatasetGetter:
             raise ValueError(f"airjoint.middle_spreader 는 '1m' 또는 '1.6m' 여야 합니다 ({value!r})")
         return value
 
-    TUNNEL_ANCHOR_DEFAULTS = {'offset': 1.0, 'hanger': None, 'hanger_rotation': 'mast'}
+    TUNNEL_ANCHOR_DEFAULTS = {'offset': 1.0, 'along': 0, 'hanger': None, 'hanger_rotation': 'mast'}
     TUNNEL_ANCHOR_ROTATIONS = ('mast', 'anchor')
 
     def get_tunnel_airjoint_anchor(self):
-        """복선 터널 에어조인트 1·5호주 인류(장력장치) — core/airjoint/tunnel_anchor.py
-        {'offset': 선로중심 ~ 장력장치 거리 m (측면 쪽, 기본 1.0), 'hanger': 장력장치를 매다는 터널 하수강 인덱스
+        """터널 에어조인트 1·5호주 인류(장력장치) — core/airjoint/tunnel_anchor.py
+        {'offset': 복선 선로중심 ~ 장력장치 거리 m (측면 쪽, 기본 1.0),
+        'along': 장력장치를 브래킷 전주 측점에서 에어조인트 바깥쪽으로 옮기는 거리 m (정수 — 무효선 경간표, 단선·복선,
+        기본 0 = 전주 측점), 'hanger': 장력장치를 매다는 터널 하수강 인덱스
         (없으면 mast.index.일반개소.터널), 'hanger_rotation': 'mast'(전주 하수강과 같은 방향, 기본) | 'anchor'(장력장치와
         같은 회전 — 전선 방향으로 만든 메시)}. 형식이 틀리면 ValueError"""
         data = (self.dataset.get('airjoint') or {}).get('tunnel_anchor') or {}
         offset = data.get('offset', self.TUNNEL_ANCHOR_DEFAULTS['offset'])
         if isinstance(offset, bool) or not isinstance(offset, (int, float)) or offset <= 0:
             raise ValueError(f'airjoint.tunnel_anchor.offset 는 0보다 큰 수(m)여야 합니다: {offset!r}')
+        along = data.get('along', self.TUNNEL_ANCHOR_DEFAULTS['along'])
+        if isinstance(along, bool) or not isinstance(along, int) or along < 0:
+            raise ValueError(f'airjoint.tunnel_anchor.along 은 0 이상의 정수(m)여야 합니다 (무효선 경간표가 정수 경간): '
+                             f'{along!r}')
         hanger = data.get('hanger')
         if hanger is None:
             hanger = ((self.dataset.get('mast') or {}).get('index') or {}).get('일반개소', {}).get('터널')
@@ -72,7 +78,7 @@ class DatasetGetter:
         rotation = data.get('hanger_rotation', self.TUNNEL_ANCHOR_DEFAULTS['hanger_rotation'])
         if rotation not in self.TUNNEL_ANCHOR_ROTATIONS:
             raise ValueError(f"airjoint.tunnel_anchor.hanger_rotation 은 'mast' 또는 'anchor' 여야 합니다: {rotation!r}")
-        return {'offset': float(offset), 'hanger': hanger, 'hanger_rotation': rotation}
+        return {'offset': float(offset), 'along': along, 'hanger': hanger, 'hanger_rotation': rotation}
 
     def get_bracket_codes(self, bracket_type: str, current_structure: str, base_type: str | None = None):
         """

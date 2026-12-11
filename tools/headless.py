@@ -255,7 +255,9 @@ def write_outputs(runner, out_dir, log_text):
         for wire in wires:
             pole = by_pos[wire.pos]
             for w in wire.wires:
-                rows.append(dict(pos=pole.pos, next_pos=pole.next_pos, span=pole.span, label=w.label,
+                end_station = getattr(w, 'end_station', None)     # 선로방향으로 옮긴 터널 인류에서 끝나는 무효선
+                rows.append(dict(pos=pole.pos, next_pos=pole.next_pos if end_station is None else end_station,
+                                 span=pole.span, label=w.label,
                                  start=list(w.offset), end=list(w.end_point), yaw=w.adjusted_angle,
                                  pitch=w.topdown_angle, radius=pole.radius, station=w.station))
         wires_dump[track] = rows
