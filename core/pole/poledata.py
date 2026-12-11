@@ -67,9 +67,8 @@ class PoleDATA:
     # 장력장치 자리의 선로방향 거리 (m, 전주 측점 기준) — 150·250급 터널 에어조인트 인류는 바깥쪽으로 5m
     # (core/airjoint/tunnel_anchor.py, rebuild 가 정함). 무효선 끝도 이 측점으로
     anchor_dpos: float = 0.0
-    # 복선 터널 가운데 하수강 하나 (core/pole/tunnel_shared_hanger.py, rebuild 가 정함): 브래킷을 옮긴 거리,
-    # 본선 전주 하수강을 옮긴 거리, 상선 전주에서 뺀 하수강 (되돌릴 때 다시 씀)
-    hanger_shift: float = 0.0
+    # 복선 터널 가운데 하수강 하나 (core/pole/tunnel_shared_hanger.py, rebuild 가 정함): 본선 전주 하수강을 옮긴 거리,
+    # 상선 전주에서 뺀 하수강 (원래 자리 — 되돌릴 때 다시 씀)
     mast_shift: float = 0.0
     removed_mast: object = None
 

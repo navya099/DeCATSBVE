@@ -208,7 +208,7 @@ def rebuild(runner):
     # 1-2c) 복선 터널 에어조인트 1·5호주: 장력장치를 터널 측면에 (core/airjoint/tunnel_anchor.py — 위 단계가 anchor_gauge 를 지운 뒤)
     from core.airjoint.tunnel_anchor import attach_tunnel_airjoint_anchors
     attach_tunnel_airjoint_anchors(runner)
-    # 1-2d) 복선 터널 일반개소: 선로 사이 가운데 하수강 하나에 두 브래킷 (편위 한도 이내일 때, core/pole/tunnel_shared_hanger.py)
+    # 1-2d) 복선 터널 일반개소: 선로 사이 가운데 하수강 하나에 두 브래킷 (곡선당김금구 훅이 파이프 안일 때, core/pole/tunnel_shared_hanger.py)
     from core.pole.tunnel_shared_hanger import share_tunnel_hangers
     share_tunnel_hangers(runner)
     # 1-3) 한 지지점(빔 기둥·하수강·전주)에 같은 방향 브래킷이 둘이면 에어조인트처럼 측점을 나누고 평행틀

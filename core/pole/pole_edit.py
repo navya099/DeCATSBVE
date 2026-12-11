@@ -364,7 +364,7 @@ def regenerate(runner, pole, alignment):
     kind = kind_of_pole(runner, pole) if section is not None else None
     pole.brackets, pole.mast, pole.equipments = [], None, []
     pole.twin = None
-    pole.hanger_shift, pole.mast_shift, pole.removed_mast = 0.0, 0.0, None   # 새로 만들었으니 가운데 하수강 기록도 버림
+    pole.mast_shift, pole.removed_mast = 0.0, None   # 새로 만들었으니 가운데 하수강 기록도 버림
     pole.__dict__.pop('xo_saved_brackets', None)     # 건넘선 인류가 바꾼 브래킷 기록 (새로 만들었으니 버림)
     if getattr(pole, 'support', 'mast') == 'wire':     # 전선 지지점만 (건넘선 끝점 등 — 오브젝트 없음)
         return

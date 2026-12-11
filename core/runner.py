@@ -49,7 +49,7 @@ class AutoRunner(BaseRunner):
         # 복선 터널 에어조인트 1·5호주 장력장치는 터널 측면에 (전선 전 — 무효선 끝이 따라감)
         from core.airjoint.tunnel_anchor import attach_tunnel_airjoint_anchors
         attach_tunnel_airjoint_anchors(self)
-        # 복선 터널 일반개소: 가운데 하수강 하나에 두 브래킷 (편위 한도 이내 — core/pole/tunnel_shared_hanger.py)
+        # 복선 터널 일반개소: 가운데 하수강 하나에 두 브래킷 (편위 그대로, 금구 훅이 파이프 안 — core/pole/tunnel_shared_hanger.py)
         from core.pole.tunnel_shared_hanger import share_tunnel_hangers
         share_tunnel_hangers(self)
 

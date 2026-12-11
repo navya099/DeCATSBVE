@@ -374,6 +374,6 @@
   },
   "tunnel_poles": {
     "portal_distance": 5,
-    "shared_hanger": {"max_stagger": 0.3}
+    "shared_hanger": true
   }
 }
