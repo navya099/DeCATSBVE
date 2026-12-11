@@ -3,6 +3,8 @@
 사용자 결정 2026-12: 복선 터널 전주(하수강·브래킷)는 두 선로 사이 가운데에 서지만, 에어조인트 무효선을 인류하는
 장력장치는 측면 쪽(건식게이지 반대편)으로 선로중심에서 airjoint.tunnel_anchor.offset(기본 1m)에 두고,
 공중에 뜨지 않게 그 자리에 터널 하수강(airjoint.tunnel_anchor.hanger, 없으면 터널 전주 하수강)을 달아 매단다.
+150·250급은 KR DR E-03210-22 터널용 하수강 지지금구(H200 + 경사재 + 매달기 봉, 터널인류하수강 1127 —
+tools/make_tunnel_anchor_hanger.py)를 장력장치와 같은 회전으로 (hanger_rotation 'anchor').
 브래킷은 그대로 가운데.
 무효선 끝도 그 자리로 가도록 PoleDATA.anchor_gauge 를 정한다 (core/wire/section_wire_base.anchor_gauge).
 단선 터널은 그대로 (전주가 이미 측면).
@@ -48,12 +50,6 @@ def attach_tunnel_airjoint_anchors(runner):
             pole.equipments = [e for e in pole.equipments
                                if e.type != '장력장치' and getattr(e, 'spec', '') != TUNNEL_ANCHOR_SPEC]
             pole.anchor_gauge = at
-            hanger = settings['hanger']
-            if hanger is not None:      # 장력장치를 매다는 하수강 (전주 하수강과 같은 방향)
-                rotation = pole.mast.rotation if pole.mast is not None else (180 if pole.side == 1 else 0)
-                pole.equipments.append(EquipmentDATA(name=runner.idxlib.get_name(hanger), index=hanger, offset=(at, 0),
-                                                     rotation=rotation, type='인류하수강', role=ComponentRole.HANGER,
-                                                     spec=TUNNEL_ANCHOR_SPEC))
             adder = AirjointBracketAdder(AirJointProcessor.context(pole, runner.dataprocessor, runner.idxlib),
                                          runner.dataprocessor, runner.idxlib)
             end = section_role(pole.section) == SectionType.AJ_END
@@ -64,5 +60,15 @@ def attach_tunnel_airjoint_anchors(runner):
                 # 끝 인류: 4호주 F형 끝에서 내려오는 무효선 방향으로 (측면으로 옮겨 경간 방향과 각도가 달라짐)
                 x = adder.offset('F형_끝')[0] * -(-1 if prev.side == -1 else 1)
                 pole.equipments[-1].rotation = 180 - as_alignment(al).wire_angle(prev.pos, pole.pos, x, at, start=False)
+            hanger = settings['hanger']
+            if hanger is not None:      # 장력장치를 매다는 하수강
+                anchor = pole.equipments[-1]
+                if settings['hanger_rotation'] == 'anchor':     # 장력장치와 같은 회전 (전선 방향 메시 — 터널인류하수강)
+                    rotation = anchor.rotation
+                else:                                           # 전주 하수강과 같은 방향
+                    rotation = pole.mast.rotation if pole.mast is not None else (180 if pole.side == 1 else 0)
+                pole.equipments.insert(len(pole.equipments) - 1, EquipmentDATA(
+                    name=runner.idxlib.get_name(hanger), index=hanger, offset=(at, 0), rotation=rotation,
+                    type='인류하수강', role=ComponentRole.HANGER, spec=TUNNEL_ANCHOR_SPEC))
             count += 1
     return count

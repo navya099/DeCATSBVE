@@ -52,12 +52,14 @@ class DatasetGetter:
             raise ValueError(f"airjoint.middle_spreader 는 '1m' 또는 '1.6m' 여야 합니다 ({value!r})")
         return value
 
-    TUNNEL_ANCHOR_DEFAULTS = {'offset': 1.0, 'hanger': None}
+    TUNNEL_ANCHOR_DEFAULTS = {'offset': 1.0, 'hanger': None, 'hanger_rotation': 'mast'}
+    TUNNEL_ANCHOR_ROTATIONS = ('mast', 'anchor')
 
     def get_tunnel_airjoint_anchor(self):
         """복선 터널 에어조인트 1·5호주 인류(장력장치) — core/airjoint/tunnel_anchor.py
         {'offset': 선로중심 ~ 장력장치 거리 m (측면 쪽, 기본 1.0), 'hanger': 장력장치를 매다는 터널 하수강 인덱스
-        (없으면 mast.index.일반개소.터널)}. 형식이 틀리면 ValueError"""
+        (없으면 mast.index.일반개소.터널), 'hanger_rotation': 'mast'(전주 하수강과 같은 방향, 기본) | 'anchor'(장력장치와
+        같은 회전 — 전선 방향으로 만든 메시)}. 형식이 틀리면 ValueError"""
         data = (self.dataset.get('airjoint') or {}).get('tunnel_anchor') or {}
         offset = data.get('offset', self.TUNNEL_ANCHOR_DEFAULTS['offset'])
         if isinstance(offset, bool) or not isinstance(offset, (int, float)) or offset <= 0:
@@ -67,7 +69,10 @@ class DatasetGetter:
             hanger = ((self.dataset.get('mast') or {}).get('index') or {}).get('일반개소', {}).get('터널')
         if hanger is not None and (isinstance(hanger, bool) or not isinstance(hanger, int)):
             raise ValueError(f'airjoint.tunnel_anchor.hanger 는 정수 인덱스여야 합니다: {hanger!r}')
-        return {'offset': float(offset), 'hanger': hanger}
+        rotation = data.get('hanger_rotation', self.TUNNEL_ANCHOR_DEFAULTS['hanger_rotation'])
+        if rotation not in self.TUNNEL_ANCHOR_ROTATIONS:
+            raise ValueError(f"airjoint.tunnel_anchor.hanger_rotation 은 'mast' 또는 'anchor' 여야 합니다: {rotation!r}")
+        return {'offset': float(offset), 'hanger': hanger, 'hanger_rotation': rotation}
 
     def get_bracket_codes(self, bracket_type: str, current_structure: str, base_type: str | None = None):
         """

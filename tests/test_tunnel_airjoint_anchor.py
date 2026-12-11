@@ -72,7 +72,7 @@ def test_double_track_tunnel_anchor_on_side_wall():
                 assert anchor_gauge(p) == x                                  # 무효선 끝도 그 자리
                 (hanger,) = _hangers(p)                                      # 공중에 뜨지 않게 하수강
                 assert hanger.offset[0] == x and hanger.index == p.mast.index == 798
-                assert hanger.role == ComponentRole.HANGER
+                assert hanger.role == ComponentRole.HANGER and hanger.rotation == p.mast.rotation  # 350급: 전주 방향
             else:
                 assert not _anchors(p) and not _hangers(p) and p.anchor_gauge is None
     assert not runner.pole_errors and not runner.wire_errors
@@ -100,11 +100,37 @@ def test_dataset_offset_and_hanger():
     runner.dataprocessor.dataset['airjoint']['tunnel_anchor'] = {'offset': 1.5, 'hanger': 1400}
     aj = add_airjoint_in_tunnel(runner, MAIN)
     assert _anchors(aj[0])[0].offset[0] == -1.5 and _hangers(aj[0])[0].index == 1400
-    runner.dataprocessor.dataset['airjoint']['tunnel_anchor'] = {'offset': 0}
-    with pytest.raises(ValueError):
-        runner.dataprocessor.get_tunnel_airjoint_anchor()
-    assert DatasetGetter({}).get_tunnel_airjoint_anchor() == {'offset': 1.0, 'hanger': None}
+    for bad in ({'offset': 0}, {'hanger': 1.5}, {'hanger_rotation': 'x'}):
+        runner.dataprocessor.dataset['airjoint']['tunnel_anchor'] = bad
+        with pytest.raises(ValueError):
+            runner.dataprocessor.get_tunnel_airjoint_anchor()
+    assert DatasetGetter({}).get_tunnel_airjoint_anchor() == {'offset': 1.0, 'hanger': None, 'hanger_rotation': 'mast'}
     assert DatasetGetter({'mast': {'index': {'일반개소': {'터널': 5}}}}).get_tunnel_airjoint_anchor()['hanger'] == 5
+
+
+@pytest.mark.parametrize('speed', [150, 250])
+def test_150_250_use_drawing_hanger_turned_with_anchor(speed):
+    """150·250급: KR DR E-03210-22 터널용 하수강 지지금구 메시(1127)를 장력장치와 같은 회전으로"""
+    runner = run(speed, 'double')
+    aj = add_airjoint_in_tunnel(runner, MAIN)
+    for p in (aj[0], aj[-1]):
+        (hanger,), (anchor,) = _hangers(p), _anchors(p)
+        assert hanger.index == 1127 and hanger.rotation == anchor.rotation and hanger.offset == anchor.offset
+    assert abs(_anchors(aj[0])[0].rotation) < 90 and abs(_anchors(aj[-1])[0].rotation - 180) < 90  # 앞으로 / 뒤로
+
+
+def test_anchor_hanger_mesh_matches_tension_device():
+    """메시: 하수강이 장력장치 밸런서 금구(원점) 높이를 덮고, 매달기 봉이 장력장치 행거 고리에 닿음"""
+    from core.parts.mesh import read_vertices
+    base = os.path.join(ROOT, 'assets', 'preview', '전철전력', '공통')
+    hanger = read_vertices(os.path.join(base, '하수강', '터널인류하수강.csv'))
+    device = read_vertices(os.path.join(base, '장력장치', '스프링식자동장력조절장치.csv'))
+    mount = [v for v in device if abs(v[2]) < 0.3]
+    assert min(v[1] for v in hanger) <= min(v[1] for v in mount) and max(v[1] for v in hanger) >= max(v[1] for v in mount)
+    lug = [v for v in device if 1.3 < v[2] < 1.5]
+    rod = [v for v in hanger if 1.3 < v[2] < 1.5]
+    assert min(v[1] for v in rod) == pytest.approx(max(v[1] for v in lug), abs=0.01)
+    assert max(v[2] for v in hanger if v[2] < 0) < 0 and min(v[2] for v in hanger) < -0.8   # 경사재는 전선 반대쪽
 
 
 def test_single_track_tunnel_anchor_unchanged():
