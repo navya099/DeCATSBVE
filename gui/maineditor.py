@@ -10,6 +10,7 @@ from event.events import MODEL_CHANGED, POLE_SELECTED, POLES_SELECTED, WIRE_SELE
 from gui.flow import FlowFrame
 from gui.pole_add_ui import PoleADDUI
 from gui.pole_assembler import PoleEditor
+from gui.respan_dialog import RespanDialog
 from gui.section_editor import SectionEditor
 from gui.wireeditor import WireEditor
 from vms.editable_pole import EditablePole
@@ -76,6 +77,7 @@ class AutoPoleEditor(tk.Frame):
                               ("전선 상세 편집", self.open_wire_editor),
                               ("전주 추가", self.add_pole),
                               ("전주 삭제", self.delete_pole),
+                              ("경간 재배치…", self.open_respan),
                               ("파일에서 전주 추가", self.add_pole_with_file),
                               ("구간 편집 (에어조인트·에어섹션·흐름방지)", self.open_section_editor),
                               ("정거장 편집", self.open_station_editor)):
@@ -423,6 +425,24 @@ class AutoPoleEditor(tk.Frame):
         self.commit_change(f'전주 추가 성공 {new_pole.post_number} at {new_pole.pos}')
         if notices:
             messagebox.showwarning('전주 추가', '\n'.join(notices))
+
+    def open_respan(self):
+        """경간 재배치 창: 두 행 이상 고르면 첫·끝 전주, 한 행이면 그 전주를 둘러싼 고정 전주 사이가 기본 범위"""
+        track = self._current_track()
+        poles = self.runner.poledata.get(track, []) if self.runner else []
+        if len(poles) < 2:
+            messagebox.showinfo('경간 재배치', '전주가 두 개 이상 있어야 합니다.')
+            return
+        units = [self.unit_of_row(track, iid) for iid in self.trees[track].selection()]
+        chosen = [u.pole for u in units if u is not None]
+        if len(chosen) >= 2:
+            ordered = sorted(chosen, key=poles.index)
+            start, end = ordered[0], ordered[-1]
+        else:
+            start, end = pole_edit.respan_range(self.runner, chosen[0] if chosen else poles[0])
+            if start is end:
+                start, end = poles[max(0, poles.index(start) - 1)], start
+        self.respan_dialog = RespanDialog(self, track, start, end)
 
     def delete_pole(self):
         track = self._current_track()

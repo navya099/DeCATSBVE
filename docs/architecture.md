@@ -63,7 +63,7 @@
 | 파일 | 화면 |
 |---|---|
 | `gui/maingui.py` | 메인 창: 설정(설계속도·생성 모드·에어조인트 방식·도면 축척·트랙), 실행, CSV·도면 저장, 데이터 저장/로드, 유틸리티(라이브러리·데이터셋·Object 폴더·물량표) |
-| `gui/maineditor.py` | 전주 테이블(복주는 -F/-B 두 행), 셀 편집·전주 추가/삭제/파일 불러오기, 편집 후 `commit_change` → `rebuild` |
+| `gui/maineditor.py` | 전주 테이블(복주는 -F/-B 두 행), 셀 편집·전주 추가/삭제/파일 불러오기·경간 재배치(`respan_dialog`), 편집 후 `commit_change` → `rebuild` |
 | `gui/pole_plotter.py` | 배치도(클릭 선택), 전주 이동(±1m), 미리보기·DXF |
 | `gui/pole_assembler.py` | 전주 상세 편집기(구성품·역할·게이지·자동 구성) |
 | `gui/section_editor.py` | 구간 편집기(에어조인트·에어섹션·흐름방지) |

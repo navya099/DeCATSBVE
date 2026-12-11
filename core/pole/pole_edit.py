@@ -544,23 +544,7 @@ def move_poles(runner, moves, alignment):
                 anchor_poles.append(q)
     old_anchors = {id(p): _auto_anchors(runner, p, al) for p in anchor_poles}
 
-    # 검증 통과 → 반영 (측점을 모두 바꾼 뒤 구성품 — 재생성이 새 이웃 측점을 보도록)
-    for p in moved:
-        p.pos, p.structure = new_pos[id(p)], new_structure[id(p)]
-    notices, regenerated = [], []
-    curves, pitches = track_lists(runner, moved[0].track)
-    for p in moved:
-        old_structure, old_curve, old_auto = before[id(p)]
-        if p.structure != old_structure:
-            sign = -1 if p.gauge < 0 else 1
-            p.gauge = runner.dataprocessor.get_pole_gauge(p.structure) * sign
-            regenerate(runner, p, al)
-            regenerated.append(p)
-            notices.append(f'{tag(p)}구조물이 {old_structure} → {p.structure} 로 바뀌어 건식게이지({p.gauge})와 '
-                           '구성품을 자동으로 다시 만들었습니다.')
-        place_on_alignment(p, al, curves, pitches)   # 좌표·계획고·곡선·구배 (게이지가 바뀐 뒤)
-        if p.structure == old_structure and (p.radius, p.cant) != old_curve:
-            notices += [tag(p) + n for n in _follow_curve(runner, p, al, old_auto)]
+    notices, regenerated = _relocate(runner, moved, new_pos, new_structure, al, before, tag)
     # 앞뒤 전주와의 연결(next_pos·span 등)을 바로 맞춤 (전체 재계산 전에도 데이터가 일관되도록)
     PoleUpdator.update_all(poles, al)   # 트랙 전체를 다시 이음 (일부만 넘기면 끝 전주 연결이 끊김)
     for p in anchor_poles:
@@ -575,6 +559,31 @@ def move_poles(runner, moves, alignment):
             label = '앞' if single is b else '뒤' if single is a else f'{a.post_number}~{b.post_number}'
             notices += filter(None, [span_limit_notice(runner, a.pos, b.pos, label)])
     return notices
+
+
+def _relocate(runner, moved, new_pos, new_structure, al, before, tag):
+    """검증이 끝난 전주들을 새 측점으로 (측점을 모두 바꾼 뒤 구성품 — 재생성이 새 이웃 측점을 보도록).
+    before: {id(전주): (옮기기 전 구조물, (반경, 캔트), 자동 브래킷)}. 연결(update_all)·장력장치는 호출한 쪽에서.
+    반환: (안내 문구 목록, 다시 만든 전주 목록)"""
+    for p in moved:
+        p.pos, p.structure = new_pos[id(p)], new_structure[id(p)]
+    notices, regenerated = [], []
+    if not moved:
+        return notices, regenerated
+    curves, pitches = track_lists(runner, moved[0].track)
+    for p in moved:
+        old_structure, old_curve, old_auto = before[id(p)]
+        if p.structure != old_structure:
+            sign = -1 if p.gauge < 0 else 1
+            p.gauge = runner.dataprocessor.get_pole_gauge(p.structure) * sign
+            regenerate(runner, p, al)
+            regenerated.append(p)
+            notices.append(f'{tag(p)}구조물이 {old_structure} → {p.structure} 로 바뀌어 건식게이지({p.gauge})와 '
+                           '구성품을 자동으로 다시 만들었습니다.')
+        place_on_alignment(p, al, curves, pitches)   # 좌표·계획고·곡선·구배 (게이지가 바뀐 뒤)
+        if p.structure == old_structure and (p.radius, p.cant) != old_curve:
+            notices += [tag(p) + n for n in _follow_curve(runner, p, al, old_auto)]
+    return notices, regenerated
 
 
 def _half_twin(pole):
@@ -693,7 +702,6 @@ def add_pole(runner, track, pos, post_number, gauge, base_type, alignment):
           에어조인트·에어섹션 구간 안쪽, 앞뒤로 생기는 경간이 경간표에 없음.
     반환: (새 전주, 안내 문구 목록)"""
     from core.alignment.alignment import as_alignment
-    from core.pole.manual_pole_processor import ManualPoleProcessor
     from core.pole.pole_updator import PoleUpdator
     from core.structure.define_structure import isbridge_tunnel
 
@@ -730,12 +738,7 @@ def add_pole(runner, track, pos, post_number, gauge, base_type, alignment):
     if next_pole is not None and linked:
         _check_span(runner, next_pole.pos - pos, new_structure, '뒤')
 
-    side = -1 if gauge < 0 else 1
-    pole = ManualPoleProcessor.create_pole(al, runner.dataprocessor, runner.idxlib, runner.curvelist,
-                                           runner.pitchlist, runner.structure_list, pos, post_number, gauge,
-                                           None, base_type, track, side)
-    place_on_alignment(pole, al, *track_lists(runner, track))   # 트랙 곡선·구배표로 (재계산과 같은 값)
-    regenerate(runner, pole, al)   # 구조물(터널 등)에 맞는 자동 구성
+    pole = _create_pole(runner, track, pos, post_number, gauge, base_type, al)
     poles.insert(idx, pole)
     PoleUpdator.update_all(poles, al)   # 트랙 전체를 다시 이음 (일부만 넘기면 끝 전주 연결이 끊김)
     notices = list(filter(None, [_alternation_notice(poles, pole)]))
@@ -744,6 +747,18 @@ def add_pole(runner, track, pos, post_number, gauge, base_type, alignment):
     if next_pole is not None:
         notices += filter(None, [span_limit_notice(runner, pos, next_pole.pos, '뒤')])
     return pole, notices
+
+
+def _create_pole(runner, track, pos, post_number, gauge, base_type, al):
+    """일반개소 전주 하나를 만든다 (목록에 넣지는 않음) — 좌표·곡선·구배·자동 구성까지"""
+    from core.pole.manual_pole_processor import ManualPoleProcessor
+    side = -1 if gauge < 0 else 1
+    pole = ManualPoleProcessor.create_pole(al, runner.dataprocessor, runner.idxlib, runner.curvelist,
+                                           runner.pitchlist, runner.structure_list, pos, post_number, gauge,
+                                           None, base_type, track, side)
+    place_on_alignment(pole, al, *track_lists(runner, track))   # 트랙 곡선·구배표로 (재계산과 같은 값)
+    regenerate(runner, pole, al)   # 구조물(터널 등)에 맞는 자동 구성
+    return pole
 
 
 def _structure_side(runner, track, structure):
@@ -832,6 +847,195 @@ def set_base_type(runner, pole, base_type, alignment):
     if pole in poles:
         notices += filter(None, [_alternation_notice(poles, pole)])
     return notices
+
+
+# ── 경간 재배치 (고정 전주 두 개 사이 일반 전주를 다시 나눔) ─────────────────────
+RESPAN_MAX = 'max'       # 최대 경간으로 채움 (자동 배치와 같은 규칙: 마지막이 짧으면 두 경간을 고르게)
+RESPAN_COUNT = 'count'   # 사이 전주 수를 정해 고르게 나눔
+
+
+@dataclass
+class RespanPlan:
+    """경간 재배치 미리보기. problems 가 있으면 적용할 수 없다"""
+    track: str
+    start: object                 # 시작 고정 전주 (그대로)
+    end: object                   # 끝 고정 전주 (그대로)
+    old: list                     # 지금 사이 전주들
+    positions: list               # 새 사이 전주 측점
+    problems: list
+    notices: list
+
+    @property
+    def ok(self):
+        return not self.problems
+
+    @property
+    def spans(self):
+        points = [self.start.pos, *self.positions, self.end.pos]
+        return [round(b - a, 6) for a, b in zip(points, points[1:])]
+
+    @property
+    def kept(self):
+        """새 측점으로 옮겨 다시 쓰는 기존 전주 (앞에서부터 — 편집 유지)"""
+        return self.old[:len(self.positions)]
+
+    @property
+    def removed(self):
+        return self.old[len(self.positions):]
+
+    @property
+    def added(self):
+        return max(0, len(self.positions) - len(self.old))
+
+
+def _respan_fixed(pole):
+    """경간 재배치에서 옮기지 않는 전주 (구간·흐름방지·복주·정거장 빔 지지)"""
+    return (pole.section is not None or getattr(pole, 'flowstop', None) is not None or pole.twin is not None
+            or getattr(pole, 'support', 'mast') != 'mast')
+
+
+def respan_range(runner, pole):
+    """그 전주를 둘러싼 재배치 범위 기본값 (시작 전주, 끝 전주) — 앞뒤로 가장 가까운 고정 전주(구간 전주 등)나
+    선로가 끊긴 곳·트랙 끝까지. 고정 전주를 고르면 그 전주부터 다음 고정 전주까지"""
+    poles, i = _track_poles(runner, pole)
+    lo = i
+    if not _respan_fixed(pole):
+        while lo > 0 and not _respan_fixed(poles[lo]) and poles[lo - 1].next_pole is poles[lo]:
+            lo -= 1
+    hi = i
+    while hi + 1 < len(poles) and poles[hi].next_pole is poles[hi + 1]:
+        hi += 1
+        if _respan_fixed(poles[hi]):
+            break
+    return poles[lo], poles[hi]
+
+
+def _respan_positions(runner, track, a, b, mode, count):
+    from utils.comom_util import _fill_between
+    if mode == RESPAN_MAX:
+        curves, _ = track_lists(runner, track)
+        return _fill_between(a, b, runner.designspeed, curves, runner.structure_list)[:-1]
+    if mode == RESPAN_COUNT:
+        count = int(count)
+        if count < 0:
+            raise ValueError('사이 전주 수는 0 이상이어야 합니다.')
+        return [_clean_pos(round(a + (b - a) * (i + 1) / (count + 1), 1)) for i in range(count)]
+    raise ValueError(f'재배치 방식은 {RESPAN_MAX}/{RESPAN_COUNT} 중 하나입니다.')
+
+
+def plan_respan(runner, start, end, mode=RESPAN_MAX, count=None):
+    """start~end(같은 트랙 전주, 어떤 전주든 고정) 사이의 일반 전주를 다시 나눈 미리보기.
+    사이 전주는 모두 일반개소(구간·흐름방지·복주·정거장 빔 아님)이고 start~end 가 끊김 없이 이어져 있어야 한다.
+    mode: RESPAN_MAX(최대 경간으로 채움) / RESPAN_COUNT(count 개로 고르게). 반환: RespanPlan"""
+    if start.track != end.track:
+        raise ValueError('같은 트랙의 전주를 고르세요.')
+    poles, i = _track_poles(runner, start)
+    _, j = _track_poles(runner, end)
+    if i > j:
+        start, end, i, j = end, start, j, i
+    if j - i < 1:
+        raise ValueError('서로 다른 두 전주를 고르세요.')
+    problems, notices = [], []
+    old = poles[i + 1:j]
+    for p in old:
+        if p.section is not None:
+            problems.append(f'{p.post_number}: {p.section} 전주가 사이에 있습니다 (구간 전주는 고정점 — 구간 양쪽으로 나눠 재배치).')
+        elif getattr(p, 'flowstop', None) is not None:
+            problems.append(f'{p.post_number}: 흐름방지 구간 전주가 사이에 있습니다 (구간 편집에서 먼저 삭제).')
+        elif p.twin is not None:
+            problems.append(f'{p.post_number}: 복주 전주가 사이에 있습니다.')
+        elif getattr(p, 'support', 'mast') != 'mast':
+            problems.append(f'{p.post_number}: 정거장 빔 지지 전주가 사이에 있습니다.')
+    for a, b in zip(poles[i:j], poles[i + 1:j + 1]):
+        if a.next_pole is not b:
+            problems.append(f'{a.post_number}~{b.post_number} 사이에서 선로가 끊겨 있습니다 (이어진 범위만 재배치).')
+    try:
+        positions = _respan_positions(runner, start.track, start.pos, end.pos, mode, count)
+    except ValueError as e:
+        problems.append(str(e))
+        positions = []
+    plan = RespanPlan(start.track, start, end, old, positions, problems, notices)
+    if problems:
+        return plan
+    from core.structure.define_structure import isbridge_tunnel
+    points = [start.pos, *positions, end.pos]
+    missing = {}                  # (경간, 구조물) → 몇 번째 경간들 (같은 문구를 경간마다 되풀이하지 않도록)
+    for k, (a, b) in enumerate(zip(points, points[1:])):
+        structure = start.structure if k == 0 else isbridge_tunnel(a, runner.structure_list)
+        span = _clean_pos(round(b - a, 6))
+        try:
+            _check_span(runner, span, structure, '')
+        except ValueError:
+            missing.setdefault((span, structure), []).append(k + 1)
+            continue
+        notices += filter(None, [span_limit_notice(runner, a, b, f'{k + 1}번째')])
+    for (span, structure), nums in missing.items():
+        problems.append(f'경간 {span:g}m 가 {structure} 경간표에 없습니다 ({", ".join(map(str, nums))}번째 경간).')
+    return plan
+
+
+def respan(runner, plan, alignment):
+    """plan_respan 미리보기를 반영. 기존 사이 전주는 앞에서부터 새 측점으로 옮겨 다시 쓰고(편집 유지),
+    남으면 뒤쪽을 삭제, 모자라면 새 전주를 추가한다 (전주번호 = 앞 전주번호-1, -2…).
+    사이 전주 기본 타입은 시작 전주부터 I/O 번갈아 맞춘다 (F 는 그대로). 시작 전주 장력장치 회전각은 새 다음 전주로.
+    반환: 안내 문구 목록"""
+    from core.alignment.alignment import as_alignment
+    from core.pole.pole_updator import PoleUpdator
+    from core.structure.define_structure import isbridge_tunnel
+
+    if not plan.ok:
+        raise ValueError('\n'.join(plan.problems))
+    poles, i = _track_poles(runner, plan.start)
+    _, j = _track_poles(runner, plan.end)
+    if [id(p) for p in poles[i + 1:j]] != [id(p) for p in plan.old]:
+        raise ValueError('미리보기 뒤에 전주가 바뀌었습니다. 다시 미리보기 하세요.')
+    al = as_alignment(alignment)
+    kept, removed = plan.kept, plan.removed
+    tag = (lambda p: f'{p.post_number}: ')
+    before = {id(p): (p.structure, (p.radius, p.cant), _auto_brackets(runner, p, al)) for p in kept}
+    anchor_poles = [p for p in (plan.start, *kept) if _anchors(p)]
+    old_anchors = {id(p): _auto_anchors(runner, p, al) for p in anchor_poles}
+
+    for p in removed:
+        poles.remove(p)
+    new_pos = {id(p): pos for p, pos in zip(kept, plan.positions)}
+    new_structure = {id(p): isbridge_tunnel(new_pos[id(p)], runner.structure_list) for p in kept}
+    notices, regenerated = _relocate(runner, kept, new_pos, new_structure, al, before, tag)
+
+    taken = {p.post_number for p in poles}
+    stem = (kept[-1] if kept else plan.start).post_number
+    idx = poles.index(plan.end)
+    k, added = 1, []
+    for pos in plan.positions[len(kept):]:
+        while f'{stem}-{k}' in taken:
+            k += 1
+        post_number = f'{stem}-{k}'
+        taken.add(post_number)
+        structure = isbridge_tunnel(pos, runner.structure_list)
+        gauge = runner.dataprocessor.get_pole_gauge(structure) * _structure_side(runner, plan.track, structure)
+        pole = _create_pole(runner, plan.track, pos, post_number, gauge, 'I', al)
+        poles.insert(idx, pole)
+        idx += 1
+        added.append(pole)
+    PoleUpdator.update_all(poles, al)
+
+    prev = plan.start
+    for p in (*kept, *added):
+        if p.base_type in ('I', 'O') and prev.base_type in ('I', 'O') and p.base_type == prev.base_type:
+            want = 'O' if prev.base_type == 'I' else 'I'
+            notices += [tag(p) + n for n in set_base_type(runner, p, want, al) if '지그재그' not in n]
+        prev = p
+    for p in anchor_poles:
+        if any(p is r for r in regenerated):
+            continue
+        notices += _follow_anchors(runner, p, al, old_anchors[id(p)])
+    if removed:
+        notices.append(f'삭제한 전주: {", ".join(p.post_number for p in removed)}')
+    if added:
+        notices.append(f'추가한 전주: {", ".join(p.post_number for p in added)}')
+    if plan.end.section is None:
+        notices += filter(None, [_alternation_notice(poles, plan.end)])
+    return notices + plan.notices
 
 
 # ── 브래킷 형식 (I/O/F · 구조물별 오브젝트) ─────────────────────
