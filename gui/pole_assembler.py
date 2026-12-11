@@ -28,7 +28,7 @@ class PoleEditor(tk.Toplevel):
         """selection: 처음 보여줄 전주 (EditablePole 또는 PoleDATA)"""
         super().__init__()
         self.title("전주 상세 편집")
-        self.geometry("990x640")
+        self.geometry("990x690")
         self.runner = runner
         self.event = event
         self.pole = None
@@ -97,6 +97,21 @@ class PoleEditor(tk.Toplevel):
                      width=20).grid(row=2, column=3, columnspan=2, padx=6, pady=3, sticky="w")
         ttk.Label(form, text="※ 이름만 입력하면 인덱스를, 인덱스만 입력하면 이름을 인덱스 라이브러리에서 찾습니다.",
                   foreground="#6b7280").grid(row=3, column=0, columnspan=6, sticky="w", padx=6)
+
+        # 브래킷 형식 바꾸기 (I/O/F · 구조물별 오브젝트) — 곡선당김금구·사양·편위가 같이 바뀜
+        btype = ttk.LabelFrame(self, text="브래킷 형식 (선택한 브래킷)")
+        btype.pack(fill="x", padx=10, pady=(0, 6))
+        self.btype_var, self.bform_var = tk.StringVar(), tk.StringVar()
+        ttk.Label(btype, text="형식").pack(side="left", padx=(6, 2))
+        self.btype_combo = ttk.Combobox(btype, textvariable=self.btype_var, state="readonly", width=5)
+        self.btype_combo.pack(side="left", padx=2)
+        ttk.Label(btype, text="오브젝트 (구조물)").pack(side="left", padx=(10, 2))
+        self.bform_combo = ttk.Combobox(btype, textvariable=self.bform_var, state="readonly", width=10)
+        self.bform_combo.pack(side="left", padx=2)
+        self.btn_btype = ttk.Button(btype, text="형식 적용", command=self.apply_bracket_type)
+        self.btn_btype.pack(side="left", padx=6)
+        ttk.Label(btype, text="※ 곡선당김금구·사양을 같이 바꾸고 다른 편집은 유지 (일반개소는 편위 지그재그도)",
+                  foreground="#6b7280").pack(side="left", padx=6)
 
         buttons = ttk.Frame(self)
         buttons.pack(fill="x", padx=10, pady=(0, 6))
@@ -198,13 +213,29 @@ class PoleEditor(tk.Toplevel):
             self.rot_var.set(r.rotation)
             if r.kind == 'eq':
                 self.eqtype_var.set(r.detail)
+        self._show_bracket_choices(r)
         self._update_buttons(r)
+
+    def _show_bracket_choices(self, row):
+        """브래킷 행이면 형식·오브젝트 선택지 (bracket_choices), 아니면 비움"""
+        self._bracket_choices = None
+        if row is not None and row.kind == 'br':
+            try:
+                self._bracket_choices = pole_edit.bracket_choices(self.runner, self.pole, row.key)
+            except (ValueError, KeyError, AttributeError):
+                self._bracket_choices = None
+        c = self._bracket_choices or {}
+        self.btype_combo.config(values=list(c.get('types', ())))
+        self.bform_combo.config(values=list(c.get('forms', ())))
+        self.btype_var.set(c.get('type') or '')
+        self.bform_var.set(c.get('form') or '')
 
     def _update_buttons(self, row):
         has_pole = self.pole is not None
         editable = row is not None and row.editable
         self.btn_apply.state(['!disabled'] if editable else ['disabled'])
         self.btn_remove.state(['!disabled'] if editable and row.kind != 'mast' else ['disabled'])
+        self.btn_btype.state(['!disabled'] if getattr(self, '_bracket_choices', None) else ['disabled'])
         for b in (self.btn_add, self.btn_gauge, self.btn_regen):
             b.state(['!disabled'] if has_pole else ['disabled'])
 
@@ -308,6 +339,19 @@ class PoleEditor(tk.Toplevel):
             self._commit(f'건식게이지 {gauge} 적용 (게이지 위치 구성품 {moved}개 이동, 편집 내용 유지)')
             if notices:
                 messagebox.showinfo('건식게이지 변경', '\n'.join(notices), parent=self)
+        self._run(action)
+
+    def apply_bracket_type(self):
+        def action():
+            r = self._row(self.selected_key)
+            if r is None or r.kind != 'br':
+                raise ValueError('브래킷을 선택하세요.')
+            notices = pole_edit.set_bracket_type(self.runner, self.pole, r.key, self.btype_var.get() or None,
+                                                 self.bform_var.get() or None,
+                                                 alignment_for(self.runner, self.pole.track))
+            self._commit(f'브래킷 형식 변경: {self.btype_var.get()} {self.bform_var.get()}'.rstrip())
+            if notices:
+                messagebox.showinfo('브래킷 형식 변경', '\n'.join(notices), parent=self)
         self._run(action)
 
     def regenerate(self):

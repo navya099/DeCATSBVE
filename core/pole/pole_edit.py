@@ -696,17 +696,194 @@ def delete_pole(runner, pole):
 
 
 def set_base_type(runner, pole, base_type, alignment):
-    """기본 타입(I/O/F) 변경 — 브래킷이 기본 타입으로 정해지므로 구성품을 자동 재생성"""
+    """기본 타입(I/O/F) 변경 — 일반개소 브래킷(형식·곡선당김금구·편위)만 새 타입으로 바꾸고 기둥·설비 편집은 유지"""
     base_type = str(base_type).strip().upper()
     if base_type not in BASE_TYPES:
         raise ValueError(f'기본 타입은 {", ".join(BASE_TYPES)} 중 하나입니다.')
     if pole.section is not None:
-        raise ValueError(f'{pole.post_number}: {pole.section} 전주의 기본 타입은 바꿀 수 없습니다.')
+        raise ValueError(f'{pole.post_number}: {pole.section} 전주의 기본 타입은 바꿀 수 없습니다. '
+                         '브래킷별 형식은 전주 상세 편집의 "브래킷 형식 바꾸기"를 쓰세요.')
     if base_type == pole.base_type:
         return []
+    keys = [f'br:{i}' for i, b in enumerate(pole.brackets) if _is_normal_bracket(pole, b)]
     pole.base_type = base_type
-    regenerate(runner, pole, alignment)
-    return ['기본 타입이 바뀌어 구성품을 자동으로 다시 만들었습니다 (직접 편집한 구성품은 사라짐).']
+    notices = []
+    for key in keys:
+        notices += _swap_normal_bracket(runner, pole, _get(pole, key), base_type, None, alignment)
+    if not keys:
+        notices.append('일반개소 브래킷이 없는 전주라 기본 타입만 바꿨습니다.')
+    poles = runner.poledata.get(pole.track, [])
+    if pole in poles:
+        notices += filter(None, [_alternation_notice(poles, pole)])
+    return notices
+
+
+# ── 브래킷 형식 (I/O/F · 구조물별 오브젝트) ─────────────────────
+BRACKET_SPECS = ('I', 'O')
+STATION_FORM = '정거장'          # 정거장 하수강 브래킷 (데이터셋 station.bracket — 구조물 구분 없음)
+
+
+def _is_normal_bracket(pole, bracket):
+    """일반개소 가동브래킷 (자동 배치: 전주 기본 타입 = 브래킷 타입, 편위 = 지그재그/곡선)"""
+    return (pole.section is None and getattr(pole, 'support', 'mast') != 'beam'
+            and str(getattr(bracket, 'role', '')) == ComponentRole.BRACKET
+            and bracket.bracket_type in BASE_TYPES)
+
+
+def _bracket_tables(runner):
+    """{(분류, 구조물): {I: 인덱스, O: 인덱스}} — 데이터셋 bracket.index + 정거장 브래킷 (구조물 STATION_FORM)"""
+    dataset = runner.dataprocessor.dataset
+    tables = {}
+    for category, by_structure in ((dataset.get('bracket') or {}).get('index') or {}).items():
+        for structure, row in (by_structure or {}).items():
+            if isinstance(row, dict):
+                tables[(category, structure)] = row
+    station = (dataset.get('station') or {}).get('bracket')
+    if isinstance(station, dict):
+        tables[('정거장', STATION_FORM)] = station
+    return tables
+
+
+CATEGORY_BY_ROLE = {ComponentRole.BRACKET: ('일반개소',), ComponentRole.BRACKET_AJ: ('에어조인트', '에어섹션', '정거장'),
+                    ComponentRole.BRACKET_F: ('F브래킷',)}
+
+
+def _bracket_spec(bracket):
+    spec = str(getattr(bracket, 'spec', '') or '')
+    return spec if spec in BRACKET_SPECS else (bracket.bracket_type if bracket.bracket_type in BRACKET_SPECS else '')
+
+
+def _find_category(runner, pole, bracket):
+    """브래킷 인덱스가 나온 데이터셋 자리 (분류, 구조물). 전주 구조물·역할 분류를 먼저 본다. 없으면 None"""
+    spec = _bracket_spec(bracket)
+    if not spec:
+        return None
+    tables = _bracket_tables(runner)
+    preferred = CATEGORY_BY_ROLE.get(str(getattr(bracket, 'role', '')), ())
+    def rank(item):
+        (category, structure), _ = item
+        return (category not in preferred, preferred.index(category) if category in preferred else 0,
+                structure not in (pole.structure, STATION_FORM))
+    for (category, structure), row in sorted(tables.items(), key=rank):
+        if row.get(spec) == bracket.index:
+            return category, structure
+    return None
+
+
+def bracket_choices(runner, pole, key):
+    """브래킷 형식 바꾸기 선택지: {'types': (…), 'type': 지금, 'forms': (구조물…), 'form': 지금 또는 None}.
+    form 은 같은 분류에서 어느 구조물용 오브젝트를 쓰는지 (토공·교량·터널 — 건식게이지·브래킷 길이가 다름)"""
+    bracket = _get(pole, key)
+    if not isinstance(bracket, BracketDATA):
+        raise ValueError('브래킷을 고르세요.')
+    tables = _bracket_tables(runner)
+    if _is_normal_bracket(pole, bracket):
+        forms = tuple(s for c, s in tables if c == '일반개소')
+        spec = bracket.bracket_type if bracket.bracket_type != 'F' else 'O'
+        form = next((s for s in forms if tables[('일반개소', s)].get(spec) == bracket.index), None)
+        return {'types': BASE_TYPES, 'type': bracket.bracket_type, 'forms': forms, 'form': form}
+    found = _find_category(runner, pole, bracket)
+    forms = tuple(s for c, s in tables if found and c == found[0])
+    return {'types': BRACKET_SPECS, 'type': _bracket_spec(bracket), 'forms': forms,
+            'form': found[1] if found else None}
+
+
+def set_bracket_type(runner, pole, key, bracket_type=None, form=None, alignment=None):
+    """브래킷 하나의 형식(I/O, 일반개소는 F 도)과 오브젝트(구조물별 form)를 바꾼다 — 곡선당김금구·사양을 같이 바꾸고
+    브래킷 위치·회전과 다른 금구·구성품 편집은 유지.
+
+    - 일반개소 브래킷: 새 타입으로 자동 배치하면 나올 브래킷의 인덱스·편위(직선 지그재그)·곡선당김금구를 옮겨 온다.
+      전주의 기본 타입도 같이 바꾼다 (브래킷이 하나뿐일 때)
+    - 구간·정거장 브래킷(AJ·AS·F형): 데이터셋에서 같은 분류의 다른 형식 인덱스로, 곡선당김금구는 같은 L/R 의 새 형식.
+      편위·금구 위치는 구간 배치 그대로
+    반환: 안내 문구 목록"""
+    bracket = _get(pole, key)
+    if not isinstance(bracket, BracketDATA):
+        raise ValueError('브래킷을 고르세요.')
+    if bracket_type is not None:
+        bracket_type = str(bracket_type).strip().upper()
+    if _is_normal_bracket(pole, bracket):
+        bracket_type = bracket_type or bracket.bracket_type
+        if bracket_type not in BASE_TYPES:
+            raise ValueError(f'브래킷 형식은 {", ".join(BASE_TYPES)} 중 하나입니다.')
+        normal = [b for b in pole.brackets if _is_normal_bracket(pole, b)]
+        notices = _swap_normal_bracket(runner, pole, bracket, bracket_type, form, alignment)
+        if len(normal) == 1 and pole.base_type != bracket_type:
+            pole.base_type = bracket_type
+            poles = runner.poledata.get(pole.track, [])
+            if pole in poles:
+                notices += filter(None, [_alternation_notice(poles, pole)])
+        return notices
+    return _swap_section_bracket(runner, pole, bracket, bracket_type, form)
+
+
+def _swap_normal_bracket(runner, pole, bracket, bracket_type, form, alignment):
+    import copy
+    if alignment is None:
+        raise ValueError('선형 정보가 필요합니다.')
+    probe = copy.deepcopy(pole)
+    probe.base_type = bracket_type
+    regenerate(runner, probe, alignment)
+    auto = next((b for b in probe.brackets if _is_normal_bracket(probe, b)), None)
+    if auto is None:
+        raise ValueError(f'{pole.post_number}: {bracket_type} 형식 브래킷을 만들 수 없습니다.')
+    if form is not None and form != pole.structure:
+        spec = bracket_type if bracket_type != 'F' else 'O'      # 자동 배치와 같이 F 는 O 오브젝트
+        auto.index = runner.dataprocessor.get_bracket_codes('일반개소', form, spec)
+        auto.bracket_name = runner.idxlib.get_name(auto.index)
+    bracket.index, bracket.bracket_name = auto.index, auto.bracket_name
+    bracket.bracket_type, bracket.spec, bracket.stagger = auto.bracket_type, auto.spec, auto.stagger
+    _replace_steady_arms(bracket, [f for f in auto.fittings if str(f.role) == ComponentRole.FIT_STEADY])
+    return []
+
+
+def _replace_steady_arms(bracket, new_arms):
+    """곡선당김금구를 새 것으로 (있던 자리에 — 키 순서 유지). 없던 브래킷에는 붙인다"""
+    old = [i for i, f in enumerate(bracket.fittings) if str(getattr(f, 'role', '')) == ComponentRole.FIT_STEADY]
+    for i, arm in zip(old, new_arms):
+        bracket.fittings[i] = arm
+    if len(old) > len(new_arms):
+        for i in reversed(old[len(new_arms):]):
+            del bracket.fittings[i]
+    bracket.fittings.extend(new_arms[len(old):])
+
+
+def _swap_section_bracket(runner, pole, bracket, bracket_type, form):
+    found = _find_category(runner, pole, bracket)
+    if found is None:
+        raise ValueError('자동 배치 인덱스가 아닌 브래킷이라 형식을 알 수 없습니다. '
+                         '오브젝트 이름·인덱스를 직접 바꾸세요.')
+    category, structure = found
+    old_spec = _bracket_spec(bracket)
+    spec = bracket_type or old_spec
+    if spec not in BRACKET_SPECS:
+        raise ValueError(f'구간 브래킷 형식은 {", ".join(BRACKET_SPECS)} 중 하나입니다.')
+    form = form or structure
+    tables = _bracket_tables(runner)
+    if (category, form) not in tables:
+        raise ValueError(f'데이터셋에 {category} {form} 브래킷이 없습니다.')
+    index = tables[(category, form)].get(spec)
+    if index is None:
+        raise ValueError(f'데이터셋에 {category} {form} {spec} 브래킷 인덱스가 없습니다.')
+    bracket.index, bracket.bracket_name = index, runner.idxlib.get_name(index)
+    if str(getattr(bracket, 'spec', '') or '') in BRACKET_SPECS or not bracket.spec:
+        bracket.spec = spec
+    if bracket.bracket_type in BRACKET_SPECS:
+        bracket.bracket_type = spec
+    notices = []
+    if str(getattr(bracket, 'role', '')) != ComponentRole.BRACKET_F and spec != old_spec:
+        table = runner.dataprocessor.get_steady_arm_fittings().get(spec) or {}
+        for f in bracket.fittings:
+            if str(getattr(f, 'role', '')) != ComponentRole.FIT_STEADY or f.spec not in ('L', 'R'):
+                continue
+            arm = table.get(f.spec)
+            if arm is None:
+                notices.append(f'데이터셋에 곡선당김금구 {spec}-{f.spec} 가 없어 그대로 두었습니다.')
+                continue
+            f.index, f.label = arm, runner.idxlib.get_name(arm)
+    if spec != old_spec:
+        notices.append('구간 브래킷의 편위·금구 위치는 구간 배치 그대로입니다 (형식·곡선당김금구만 바뀜).')
+    return notices
 
 
 def load_pole_table(runner, sheets):
