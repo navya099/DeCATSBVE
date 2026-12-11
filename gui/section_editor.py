@@ -57,6 +57,8 @@ class SectionEditor(tk.Toplevel):
         self.btn_goto.pack(side="left", padx=(0, 4))
         self.btn_remove = ttk.Button(side, text="구간 삭제", command=self.remove_selected)
         self.btn_remove.pack(side="left")
+        self.btn_move = ttk.Button(side, text="구간 이동…", command=self.move_selected)
+        self.btn_move.pack(side="left", padx=4)
         self.list_tree.bind("<<TreeviewSelect>>", lambda e: self._update_list_buttons())
 
         add = ttk.LabelFrame(self, text="구간 추가 (편집기에서 선택한 전주 = 구간 시작 전주)")
@@ -161,9 +163,12 @@ class SectionEditor(tk.Toplevel):
         return self._instances.get(sel[0]) if sel else None
 
     def _update_list_buttons(self):
-        state = ['!disabled'] if self._selected_instance() is not None else ['disabled']
+        inst = self._selected_instance()
+        state = ['!disabled'] if inst is not None else ['disabled']
         self.btn_goto.state(state)
         self.btn_remove.state(state)
+        movable = inst is not None and inst.kind is not None and inst.kind.category in section_edit.MOVABLE_CATEGORIES
+        self.btn_move.state(['!disabled'] if movable else ['disabled'])
 
     def _plans(self):
         if self.start is None or not self.track_var.get():
@@ -221,7 +226,159 @@ class SectionEditor(tk.Toplevel):
         section_edit.remove(self.runner, inst, alignment_for)
         self._commit(f'{inst.label} 삭제: {track_label(inst.track)} {inst.start_pos}~{inst.end_pos}m')
 
+    def move_selected(self):
+        inst = self._selected_instance()
+        if inst is None:
+            return
+        base = None
+        if self.start is not None and self.start[0] == inst.track:
+            base = next((i for i, p in enumerate(inst.poles) if p.pos == self.start[1]), None)
+        self.move_dialog = SectionMoveDialog(self, inst, base=base)
+
     def goto_selected(self):
         inst = self._selected_instance()
         if inst is not None and self.focus_callback:
             self.focus_callback(inst.track, inst.start_pos)
+
+
+class SectionMoveDialog(tk.Toplevel):
+    """구간 이동 — 통째로(한 전주 기준, 경간 유지) 또는 전주별 측점 지정(경간 변경).
+    옮긴 뒤 배치로 검증해 문제를 바로 보여 주고, 적용은 section_edit.move_section → 구간 편집기 _commit"""
+    KEEP, EACH = 'keep', 'each'
+
+    def __init__(self, editor, instance, base=None):
+        super().__init__(editor)
+        self.editor, self.instance = editor, instance
+        self.title(f'구간 이동 — {instance.label}')
+        self.geometry("640x420")
+        self.transient(editor)
+        poles = instance.poles
+        ttk.Label(self, text=f'{track_label(instance.track)} {instance.label}  '
+                             f'{poles[0].post_number} ~ {poles[-1].post_number}',
+                  font=("맑은 고딕", 10, "bold")).pack(fill="x", padx=10, pady=(10, 4))
+
+        mode = ttk.Frame(self)
+        mode.pack(fill="x", padx=10)
+        self.mode_var = tk.StringVar(value=self.KEEP)
+        ttk.Radiobutton(mode, text="통째로 이동 (경간 유지)", value=self.KEEP, variable=self.mode_var,
+                        command=self._mode_changed).pack(side="left")
+        ttk.Radiobutton(mode, text="전주별 측점 지정 (경간 변경)", value=self.EACH, variable=self.mode_var,
+                        command=self._mode_changed).pack(side="left", padx=12)
+
+        keep = ttk.Frame(self)
+        keep.pack(fill="x", padx=10, pady=6)
+        ttk.Label(keep, text="기준 전주").pack(side="left")
+        self._labels = [f'{p.post_number} ({section_edit.section_tag_label(p.section)})' for p in poles]
+        self.base_var = tk.StringVar(value=self._labels[base if base is not None else 0])
+        self.base_combo = ttk.Combobox(keep, textvariable=self.base_var, values=self._labels, state="readonly",
+                                       width=34)
+        self.base_combo.pack(side="left", padx=4)
+        self.base_combo.bind("<<ComboboxSelected>>", lambda e: self._base_changed())
+        ttk.Label(keep, text="새 측점").pack(side="left", padx=(8, 0))
+        self.base_pos_var = tk.StringVar()
+        self.base_entry = ttk.Entry(keep, textvariable=self.base_pos_var, width=12)
+        self.base_entry.pack(side="left", padx=4)
+
+        table = ttk.Frame(self)
+        table.pack(fill="both", expand=True, padx=10)
+        for col, text in enumerate(("전주번호", "구간", "현재 측점", "새 측점", "앞 경간")):
+            ttk.Label(table, text=text, foreground="#374151").grid(row=0, column=col, padx=6, sticky="w")
+        self.pos_vars, self.pos_entries, self.span_vars = [], [], []
+        for row, p in enumerate(poles, start=1):
+            var, span = tk.StringVar(value=f'{p.pos:g}'), tk.StringVar()
+            ttk.Label(table, text=p.post_number).grid(row=row, column=0, padx=6, sticky="w")
+            ttk.Label(table, text=section_edit.section_tag_label(p.section)).grid(row=row, column=1, padx=6, sticky="w")
+            ttk.Label(table, text=f'{p.pos:g}').grid(row=row, column=2, padx=6, sticky="e")
+            entry = ttk.Entry(table, textvariable=var, width=12)
+            entry.grid(row=row, column=3, padx=6, sticky="w")
+            ttk.Label(table, textvariable=span).grid(row=row, column=4, padx=6, sticky="e")
+            self.pos_vars.append(var)
+            self.pos_entries.append(entry)
+            self.span_vars.append(span)
+            var.trace_add('write', lambda *_: self._validate())
+
+        self.problem_var = tk.StringVar()
+        ttk.Label(self, textvariable=self.problem_var, foreground="#b91c1c", wraplength=600,
+                  justify="left").pack(fill="x", padx=10, pady=4)
+        buttons = ttk.Frame(self)
+        buttons.pack(fill="x", padx=10, pady=(0, 10))
+        ttk.Button(buttons, text="취소", command=self.destroy).pack(side="right")
+        self.btn_apply = ttk.Button(buttons, text="적용", command=self.apply)
+        self.btn_apply.pack(side="right", padx=4)
+        self.base_pos_var.trace_add('write', lambda *_: self._keep_changed())
+        self._base_changed()
+        self._mode_changed()
+
+    # ── 입력 ─────────────────────────────────────────
+    def _base_index(self):
+        return self._labels.index(self.base_var.get())
+
+    def _base_changed(self):
+        self.base_pos_var.set(f'{self.instance.poles[self._base_index()].pos:g}')
+
+    def _keep_changed(self):
+        if self.mode_var.get() != self.KEEP:
+            return
+        try:
+            positions = section_edit.shifted_positions(self.instance, self.instance.poles[self._base_index()],
+                                                       float(self.base_pos_var.get()))
+        except ValueError:
+            self.problem_var.set('새 측점은 숫자로 입력하세요.')
+            self.btn_apply.state(['disabled'])
+            return
+        for var, pos in zip(self.pos_vars, positions):
+            var.set(f'{pos:g}')
+
+    def _mode_changed(self):
+        keep = self.mode_var.get() == self.KEEP
+        for entry in self.pos_entries:
+            entry.state(['readonly'] if keep else ['!readonly'])
+        self.base_combo.state(['!disabled'] if keep else ['disabled'])
+        self.base_entry.state(['!disabled'] if keep else ['disabled'])
+        if keep:
+            self._keep_changed()
+        self._validate()
+
+    def positions(self):
+        return [float(v.get()) for v in self.pos_vars]
+
+    def _validate(self):
+        try:
+            positions = self.positions()
+        except ValueError:
+            self.problem_var.set('측점은 숫자로 입력하세요.')
+            self.btn_apply.state(['disabled'])
+            return
+        poles = self.instance.poles
+        prev = self._outer(-1)
+        for i, span in enumerate(self.span_vars):
+            before = positions[i - 1] if i else (prev.pos if prev is not None else None)
+            span.set('' if before is None else f'{positions[i] - before:g}m')
+        problems = [] if positions != [p.pos for p in poles] else ['측점을 바꾸세요.']
+        if not problems:
+            problems = section_edit.check_move(self.editor.runner, self.instance, positions, alignment_for)
+        nxt = self._outer(1)
+        tail = '' if nxt is None else f'  (마지막 전주 → {nxt.post_number}: {nxt.pos - positions[-1]:g}m)'
+        self.problem_var.set('\n'.join(problems) or f'이동 가능{tail}')
+        self.btn_apply.state(['disabled'] if problems else ['!disabled'])
+
+    def _outer(self, side):
+        """구간 바깥 앞(−1)·뒤(+1) 전주"""
+        poles = self.editor.runner.poledata[self.instance.track]
+        i = next(k for k, p in enumerate(poles) if p is self.instance.poles[0 if side < 0 else -1]) + side
+        return poles[i] if 0 <= i < len(poles) else None
+
+    # ── 적용 ─────────────────────────────────────────
+    def apply(self):
+        inst = self.instance
+        try:
+            notices = section_edit.move_section(self.editor.runner, inst, self.positions(), alignment_for)
+        except ValueError as e:
+            messagebox.showerror('구간 이동', str(e), parent=self)
+            return
+        mode = '통째로' if self.mode_var.get() == self.KEEP else '전주별'
+        self.editor._commit(f'{inst.label} 이동({mode}): {track_label(inst.track)} '
+                            f'{inst.poles[0].pos}~{inst.poles[-1].pos}m')
+        if notices:
+            messagebox.showinfo('구간 이동', '\n'.join(notices), parent=self.editor)
+        self.destroy()

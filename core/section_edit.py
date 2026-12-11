@@ -221,6 +221,64 @@ def remove(runner, instance, alignment_for):
         pole_edit.regenerate(runner, pole, alignment)
 
 
+# ── 구간 이동 ────────────────────────────────────────
+MOVABLE_CATEGORIES = ('airjoint', 'airsection')
+
+
+def section_of(runner, pole):
+    """전주가 속한 에어조인트·에어섹션 구간 (SectionInstance). 없으면 None"""
+    for inst in find_sections(runner, pole.track):
+        if inst.kind is not None and inst.kind.category != 'flowstop' and any(p is pole for p in inst.poles):
+            return inst
+    return None
+
+
+def shifted_positions(instance, pole, new_pos):
+    """경간 유지: 구간 전주 하나(pole)를 new_pos 로 옮길 때 구간 전주 모두의 새 측점 (같은 거리만큼)"""
+    from core.pole.pole_edit import _clean_pos
+    if not any(p is pole for p in instance.poles):
+        raise ValueError(f'{pole.post_number}: 이 구간의 전주가 아닙니다.')
+    delta = float(new_pos) - float(pole.pos)
+    return [_clean_pos(p.pos + delta) for p in instance.poles]
+
+
+def _section_moves(instance, positions):
+    if instance.kind is None or instance.kind.category not in MOVABLE_CATEGORIES:
+        raise ValueError('에어조인트·에어섹션 구간만 통째로 옮길 수 있습니다 '
+                         '(흐름방지는 삭제 후 다시 추가, 불완전 구간은 삭제 후 다시 추가).')
+    if len(positions) != len(instance.poles):
+        raise ValueError(f'측점 {len(instance.poles)}개가 필요합니다 (받은 값 {len(positions)}개).')
+    from core.pole.pole_edit import _clean_pos
+    try:
+        positions = [_clean_pos(v) for v in positions]
+    except (TypeError, ValueError):
+        raise ValueError('측점은 숫자로 입력하세요.') from None
+    moves = [(p, v) for p, v in zip(instance.poles, positions) if v != p.pos]
+    if not moves:
+        raise ValueError('바뀐 측점이 없습니다.')
+    return moves
+
+
+def check_move(runner, instance, positions, alignment_for):
+    """구간 이동 검증 (반영 안 함): 문제 문구 목록 — 비어 있으면 이동 가능"""
+    from core.pole.pole_edit import check_moves
+    try:
+        check_moves(runner, _section_moves(instance, positions), alignment_for(runner, instance.track))
+    except ValueError as e:
+        return [str(e)]
+    return []
+
+
+def move_section(runner, instance, positions, alignment_for):
+    """구간 전주를 한꺼번에 옮긴다. positions: 구간 전주마다 새 측점 (시작 전주부터).
+    - 경간 유지(통째 이동): shifted_positions 로 만든 값 — 구간 안 경간 그대로, 바깥 앞뒤 경간만 바뀜
+    - 경간 변경: 전주마다 지정한 값
+    옮긴 뒤 배치로 한꺼번에 검증 (전주 순서·복주 겹침·경간표 — 중간 단계는 보지 않으므로 순서 걱정 없음).
+    구간 소속·구간 브래킷은 그대로, 장력장치 회전각은 새 자리로. 호출 측에서 rebuild. 반환: 안내 문구 목록"""
+    from core.pole.pole_edit import move_poles
+    return move_poles(runner, _section_moves(instance, positions), alignment_for(runner, instance.track))
+
+
 def kind_of_pole(runner, pole):
     """전주가 속한 구간 종류 (에어조인트·에어섹션). 없으면 None"""
     for inst in find_sections(runner, pole.track):
@@ -235,4 +293,5 @@ def section_tag_label(tag):
 
 __all__ = ['SECTION_KINDS', 'SectionKind', 'register_kind', 'SectionInstance', 'find_sections', 'AddPlan',
            'plan_add', 'plan_add_tracks', 'apply_add', 'remove', 'kind_of_pole', 'CATEGORY_TEXT',
+           'section_of', 'shifted_positions', 'check_move', 'move_section',
            'SectionType']

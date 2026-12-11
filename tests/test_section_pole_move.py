@@ -128,3 +128,80 @@ def test_double_pole_overlap_refused():
     with pytest.raises(ValueError, match='복주'):
         pe.move_pole(runner, a, b.pos - reach + 0.5, alignment_for(runner, MAIN))
     assert b.pos - a.pos == gap
+
+
+# ── 구간 전체 이동 (section_edit.move_section) ────────────────
+def _spans(poles):
+    return [round(b.pos - a.pos, 6) for a, b in zip(poles, poles[1:])]
+
+
+@pytest.mark.parametrize('kind_id,n', [('airjoint_2span', 5), ('airsection_single', 5),
+                                       ('airjoint_2span_double_pole', 5)])
+def test_shift_whole_section_keeps_inner_spans(kind_id, n):
+    from core import section_edit
+    runner = run_case()
+    group = _add_section(runner, kind_id, n)
+    poles = runner.poledata[MAIN]
+    inst = section_edit.section_of(runner, group[2])
+    assert inst is not None and [p for p in inst.poles] == group
+    before, after = poles[poles.index(group[0]) - 1], poles[poles.index(group[-1]) + 1]
+    inner = _spans(group)
+    outer = (group[0].pos - before.pos, after.pos - group[-1].pos)
+    positions = section_edit.shifted_positions(inst, group[2], group[2].pos + 2)   # 3호주를 +2m → 구간 전체 +2m
+    assert section_edit.check_move(runner, inst, positions, alignment_for) == []
+    section_edit.move_section(runner, inst, positions, alignment_for)
+    quiet_rebuild(runner)
+    assert _spans(group) == inner                                                 # 구간 안 경간 그대로
+    assert (group[0].pos - before.pos, after.pos - group[-1].pos) == (outer[0] + 2, outer[1] - 2)
+    assert section_edit.section_of(runner, group[0]).kind.id == kind_id
+    for p in group:
+        if pe._anchors(p):
+            assert _rotations(p) == pytest.approx(_fresh_anchor_rotations(runner, p))
+    assert not runner.pole_errors and not runner.wire_errors
+
+
+def test_section_positions_each_pole_changes_spans():
+    from core import section_edit
+    runner = run_case()
+    group = _add_section(runner, 'airjoint_2span', 5)
+    inst = section_edit.section_of(runner, group[0])
+    positions = [p.pos for p in group]
+    positions[1] += 1.5                                                           # 2호주만 +1.5, 4호주 −1
+    positions[3] -= 1
+    notices = section_edit.move_section(runner, inst, positions, alignment_for)
+    quiet_rebuild(runner)
+    assert [p.pos for p in group] == positions
+    assert isinstance(notices, list) and not runner.pole_errors and not runner.wire_errors
+
+
+def test_move_poles_checked_on_final_layout():
+    """여러 전주는 옮긴 뒤 배치로 검증 — 순서가 바뀌는 이동은 하나씩이든 같이든 거부"""
+    runner = run_case()
+    group = _add_section(runner, 'airjoint_2span', 5)
+    p2, p3, p4 = group[1], group[2], group[3]
+    al = alignment_for(runner, MAIN)
+    with pytest.raises(ValueError):
+        pe.move_pole(runner, p2, p3.pos + 1, al)
+    with pytest.raises(ValueError, match='순서'):                # 같이 옮겨도 3호주가 4호주와 겹치면 거부
+        pe.move_poles(runner, [(p2, p3.pos + 1), (p3, p4.pos)], al)
+    assert [p.pos for p in group] == sorted(p.pos for p in group)
+
+
+def test_section_move_refusals():
+    from core import section_edit
+    runner = run_case()
+    group = _add_section(runner, 'airjoint_2span', 5)
+    inst = section_edit.section_of(runner, group[0])
+    poles = runner.poledata[MAIN]
+    after = poles[poles.index(group[-1]) + 1]
+    same = [p.pos for p in group]
+    assert section_edit.check_move(runner, inst, same, alignment_for)              # 바뀐 측점 없음
+    assert section_edit.check_move(runner, inst, same[:-1], alignment_for)         # 개수 틀림
+    too_far = section_edit.shifted_positions(inst, group[-1], after.pos + 1)       # 다음 전주를 넘음
+    problems = section_edit.check_move(runner, inst, too_far, alignment_for)
+    assert problems and '순서' in problems[0]
+    with pytest.raises(ValueError):
+        section_edit.move_section(runner, inst, too_far, alignment_for)
+    assert [p.pos for p in group] == same                                         # 실패 시 그대로
+    flow = section_edit.SectionInstance(section_edit.SECTION_KINDS['flowstop'], MAIN, poles[1:4])
+    assert '흐름방지' in section_edit.check_move(runner, flow, [p.pos + 1 for p in flow.poles], alignment_for)[0]
