@@ -58,11 +58,11 @@ def bill_of_quantities(runner, include_wires=True):
             groups.append((track_label(track), track, runner.poledata.get(track) or [],
                            (runner.wire_data or {}).get(track) or []))
     station_groups = []
-    for name, _, portals, tracks in bundles:
-        station_groups.append((name, portals))
+    for name, rng, portals, tracks in bundles:
+        station_groups.append((_station_label(name, rng), portals))
         for track in sorted(tracks, key=_rail_key):
             poles, wires = tracks[track]
-            groups.append((f'{_station_label(name)} / {track_label(track)}', track, poles, wires))
+            groups.append((f'{_station_label(name, rng)} / {track_label(track)}', track, poles, wires))
     rows = []
     for track_name, track, poles, wires in groups:
         counts = defaultdict(int)
@@ -86,10 +86,10 @@ def bill_of_quantities(runner, include_wires=True):
     track_order = {}
     for track_name, *_ in groups[:len(groups) - sum(len(t) for *_, t in bundles)]:
         track_order.setdefault(track_name, len(track_order))
-    for name, _, _, tracks in bundles:
-        track_order.setdefault(_station_label(name), len(track_order))
+    for name, rng, _, tracks in bundles:
+        track_order.setdefault(_station_label(name, rng), len(track_order))
         for track in sorted(tracks, key=_rail_key):
-            track_order.setdefault(f'{_station_label(name)} / {track_label(track)}', len(track_order))
+            track_order.setdefault(f'{_station_label(name, rng)} / {track_label(track)}', len(track_order))
     order = {'정거장': 0, '전주': 0, '브래킷': 1, '금구': 2, '설비': 3, '전선': 4}
     rows.sort(key=lambda r: (track_order.get(r.track, len(track_order)), r.track, order.get(r.category, 9),
                              ROLE_ORDER.get(ComponentRole.parse(r.role), 99), str(r.role), str(r.spec), str(r.name),
@@ -97,8 +97,9 @@ def bill_of_quantities(runner, include_wires=True):
     return rows
 
 
-def _station_label(name):
-    return f'정거장 {name}' if name else '정거장'
+def _station_label(name, rng=None):
+    from bve.station_csv import bundle_label
+    return bundle_label(name, rng)
 
 
 def _rail_key(track):
@@ -132,7 +133,7 @@ def _index_key(index):
 
 def _station_rows(runner, station_groups):
     """정거장 단면의 기둥·빔 (정거장마다): 형식·이름·인덱스별 개수, 총 길이(기둥 길이·빔 길이 합).
-    station_groups: [(정거장 이름, 단면 목록)]. 홈겸용주(승강장 위, 기초 없음)는 형식에 표시해 따로 센다"""
+    station_groups: [(표의 트랙 이름 '정거장 <이름>'·'터널 갱구 빔', 단면 목록)]. 홈겸용주(승강장 위, 기초 없음)는 형식에 표시해 따로 센다"""
     if not station_groups:
         return []
     from bve.station_csv import StationCSV
@@ -156,7 +157,7 @@ def _station_rows(runner, station_groups):
                 groups[key][0] += 1
                 groups[key][1] += float(beam.length)
         for (role, spec, obj, index), (n, length) in groups.items():
-            rows.append(QuantityRow(_station_label(name), '정거장', role, spec, obj, index, n, round(length, 3)))
+            rows.append(QuantityRow(name, '정거장', role, spec, obj, index, n, round(length, 3)))
     return rows
 
 
