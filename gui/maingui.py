@@ -860,6 +860,10 @@ class AutoPoleApp(tk.Tk):
                 from bve.station_csv import write_station_bundles
                 from xref_module.path_resolver import PathResolver
                 errors = []
+                # 소수 경간 파라메트릭 전선: 전선 CSV 보다 먼저 (원본 메시가 없으면 반올림 길이 전선으로 바꿈)
+                from bve.wire_parametric_files import prepare_wire_objects, write_wire_parametric_files
+                wire_objects, wire_object_errors = prepare_wire_objects(self.runner)
+                errors += wire_object_errors
                 mesh_dir = None
                 if PathResolver.object_root() and os.path.isdir(PathResolver.object_root()):
                     folder = self.runner.dataprocessor.get_station_settings()['custom_object_dir']
@@ -893,6 +897,11 @@ class AutoPoleApp(tk.Tk):
                     written = write(self.runner, main_path, list_name, mesh_dir)
                     if written:
                         self.runner.log(f"350급 {what} 오브젝트 {written['objects']}개 → {written['mesh_dir']}")
+                wire_dir = (PathResolver.object_path(dp.get_wire_parametric()['object_dir'])
+                            if has_object_root else None)
+                written = write_wire_parametric_files(self.runner, main_path, wire_objects, '전선오브젝트.txt', wire_dir)
+                if written:
+                    self.runner.log(f"소수 경간 전선 오브젝트 {written['objects']}개 → {written['mesh_dir']}")
                 self.runner.log("txt 저장 성공!")
                 if self.is_create_dxf.get():
                     self.save_drawings(main_path)

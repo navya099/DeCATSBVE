@@ -255,6 +255,9 @@ def rebuild(runner):
     anticreeping.process()
     for note in getattr(anticreeping, 'notes', []):
         runner.log(f'⚠️ {note}')
+    # 3-1) 소수 경간 파라메트릭 전선 종류 수 상한 (core/wire/parametric_wire.py)
+    from core.wire.parametric_wire import limit_parametric_wires
+    limit_parametric_wires(runner)
     # 4) 교량 지선 끝 기초 (core/parts/guy_foundation.py)
     from core.parts.guy_foundation import attach_guy_foundations
     attach_guy_foundations(runner)

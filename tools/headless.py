@@ -240,6 +240,9 @@ def write_outputs(runner, out_dir, log_text):
     os.makedirs(out_dir, exist_ok=True)
     summary = {'tracks': {}, 'errors': [l for l in log_text.splitlines() if ERROR_PATTERN.search(l)]}
     wires_dump = {}
+    from bve.wire_parametric_files import prepare_wire_objects, write_wire_parametric_files
+    wire_objects, wire_object_errors = prepare_wire_objects(runner)   # 전선 CSV 전에 (원본이 없으면 반올림 전선으로)
+    summary['errors'] += wire_object_errors
     for track in track_keys(runner):
         poles, wires = runner.poledata[track], runner.wire_data[track]
         csv = BVECSV(poles, wires, track_index=rail_index(runner, track))
@@ -273,6 +276,9 @@ def write_outputs(runner, out_dir, log_text):
     masts = write_mast350_files(runner, out_dir)            # 350급 파라메트릭 H형강주 목록·메시
     if masts:
         summary['mast350'] = {'objects': masts['objects']}
+    wires = write_wire_parametric_files(runner, out_dir, wire_objects)   # 소수 경간 파라메트릭 전선 목록·메시
+    if wires:
+        summary['wire_parametric'] = {'objects': wires['objects']}
     with open(os.path.join(out_dir, 'summary.json'), 'w', encoding='utf-8') as f:
         json.dump(summary, f, ensure_ascii=False, indent=2)
     return summary

@@ -313,6 +313,20 @@ def _load_template(data):
     return template, template_spans, template_speed
 
 
+def _check_parametric_blocks(g):
+    """소수 경간 전선 생성 인덱스 범위(wire.parametric)에 다른 생성 인덱스 시작 번호(정거장 자작·350급 전주·브래킷)가
+    들어가면 ValueError — 같은 인덱스에 다른 오브젝트가 겹쳐 놓인다"""
+    from core.wire.parametric_wire import block
+    start, end = block(g)
+    others = {'station.custom_index_start': g.get_station_settings()['custom_index_start'],
+              'mast.parametric.index_start': g.get_mast_parametric()['index_start'],
+              'bracket.parametric.index_start': g.get_bracket_parametric()['index_start']}
+    inside = [f'{k}={v}' for k, v in others.items() if start <= v < end]
+    if inside:
+        raise ValueError(f'전선 생성 인덱스 {start}~{end - 1} 안에 다른 시작 번호가 있습니다: {", ".join(inside)}')
+    return start, end
+
+
 def _probe(ds):
     """실제 처리 코드가 쓰는 조회를 구조물별로 실행해 실패를 찾는다"""
     g = DatasetGetter(ds)
@@ -343,6 +357,8 @@ def _probe(ds):
     call('bracket.cantilever', g.get_cantilever_settings)      # 350급 가동브래킷 계산 상수 (없으면 기본값)
     call('mast.parametric', g.get_mast_parametric)                 # 350급 파라메트릭 H형강주 메시 (없으면 기본값)
     call('bracket.parametric', g.get_bracket_parametric)       # 350급 파라메트릭 브래킷 메시 (없으면 기본값)
+    call('wire.parametric', g.get_wire_parametric)             # 소수 경간 파라메트릭 전선 (없으면 기본값)
+    call('wire.parametric.index_start', _check_parametric_blocks, g)   # 생성 인덱스 범위가 다른 시작 번호와 겹치지 않게
     for s in STRUCTURES:
         call(f'bracket.cantilever.구조물.{s}', g.get_cantilever_settings, s)
         call(f'mast.length.{s}', g.get_mast_lengths, s)               # 350급 전주 길이표 (터널은 없음)
