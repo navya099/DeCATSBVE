@@ -42,11 +42,13 @@ class SectionBracketBuilder:
         else:
             NormalSectionProcessor.process(pole, self.prosc, self.idxlib)
 
-    def add_anchor(self, pole, polyline_with_sta, equipment='장력장치', end=False, flip_side=1, gauge=None, spec=''):
+    def add_anchor(self, pole, polyline_with_sta, equipment='장력장치', end=False, flip_side=1, gauge=None, spec='',
+                   dpos=0.0):
         """장력장치(또는 인류장치) + 지선(터널 제외). gauge: 장치 자리 (없으면 전주 게이지 — 정거장 빔 지지는 기둥),
         spec: 구성품 spec (정거장 에어조인트 인류는 rebuild 마다 다시 붙이려고 표시).
         시작(end=False): F형 시점 쪽 무효선 방향 — 전주 게이지 → 다음 전주 F형 시점 x(좌측이면 반전), 회전 = 각도
-        끝(end=True):    F형 끝 x(방향이 flip_side 면 반전) → 다음 전주 게이지, 회전 = 180 + 각도, 지선 180"""
+        끝(end=True):    F형 끝 x(방향이 flip_side 면 반전) → 다음 전주 게이지, 회전 = 180 + 각도, 지선 180
+        dpos: 장치를 전주 측점에서 선로방향으로 옮긴 거리 (터널 에어조인트 인류 — EquipmentDATA.dpos)"""
         al = as_alignment(polyline_with_sta)
         at = pole.gauge if gauge is None else gauge
         index = self.prosc.get_equipment_index(equipment)
@@ -54,7 +56,7 @@ class SectionBracketBuilder:
             x = self.offset('F형_시점')[0]
             if pole.side == -1:
                 x *= -1
-            rotation = al.wire_angle(pole.pos, pole.next_pos, at, x)
+            rotation = al.wire_angle(pole.pos + dpos, pole.next_pos, at, x)
             guy_rotation = 0
         else:
             x = self.offset('F형_끝')[0]
@@ -64,7 +66,7 @@ class SectionBracketBuilder:
             guy_rotation = 180
         pole.equipments.append(EquipmentDATA(name=self.idxlib.get_name(index), index=index, offset=(at, 0),
                                              rotation=rotation, type=equipment, role=EQUIPMENT_TYPE_ROLE[equipment],
-                                             spec=spec))
+                                             spec=spec, dpos=dpos))
         if pole.structure != '터널':
             guy = self.prosc.get_equipment_index('지선')
             pole.equipments.append(EquipmentDATA(name=self.idxlib.get_name(guy), index=guy, offset=(at, 0),

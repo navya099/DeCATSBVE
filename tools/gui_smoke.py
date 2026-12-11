@@ -106,7 +106,7 @@ def check(step):
         if line is None or t not in runner.wire_data:
             continue
         by_pos = {p.pos: p for p in runner.poledata[t]}
-        rows_ = [dict(pos=w.pos, next_pos=by_pos[w.pos].next_pos, start=list(s.offset), end=list(s.end_point),
+        rows_ = [dict(pos=w.pos, next_pos=s.end_station or by_pos[w.pos].next_pos, start=list(s.offset), end=list(s.end_point),
                       yaw=s.adjusted_angle, station=s.station, label=s.label, radius=by_pos[w.pos].radius)
                  for w in runner.wire_data[t] for s in w.wires]
         errs = wire_errors(rows_, line)

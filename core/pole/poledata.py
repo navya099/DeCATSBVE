@@ -64,6 +64,9 @@ class PoleDATA:
     # 장력장치(무효선 인류) 자리의 건식게이지 — 없으면 gauge. 정거장 빔 지지 에어조인트 1·5호주는 하수강 대신 그 빔의
     # 가까운 기둥에 장력장치를 단다 (core/station/station_airjoint.py, rebuild 가 정함)
     anchor_gauge: float | None = None
+    # 장력장치 자리의 선로방향 거리 (m, 전주 측점 기준) — 150·250급 터널 에어조인트 인류는 바깥쪽으로 5m
+    # (core/airjoint/tunnel_anchor.py, rebuild 가 정함). 무효선 끝도 이 측점으로
+    anchor_dpos: float = 0.0
 
     @property
     def station_offsets(self):

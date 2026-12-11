@@ -53,7 +53,7 @@ def geometry_max_error_cm(runner, track='main'):
     """BVE 배치 기준 전선 끝점 ↔ 다음 지지점 오차 (각도가 지지점에 맞게 재계산됐는지)"""
     line = load_main_line(os.path.join(CASES, 'synthetic_route', 'bve_coordinates.txt'))
     by_pos = {p.pos: p for p in runner.poledata[track]}
-    rows = [dict(pos=wd.pos, next_pos=by_pos[wd.pos].next_pos, start=list(w.offset), end=list(w.end_point),
+    rows = [dict(pos=wd.pos, next_pos=w.end_station or by_pos[wd.pos].next_pos, start=list(w.offset), end=list(w.end_point),
                  yaw=w.adjusted_angle, station=w.station, label=w.label, radius=by_pos[wd.pos].radius)
             for wd in runner.wire_data[track] for w in wd.wires]
     return wire_errors(rows, line)[0][0] * 100

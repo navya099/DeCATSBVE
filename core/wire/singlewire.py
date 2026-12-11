@@ -11,3 +11,4 @@ class SingleWire:
     label: str = ""                       # 전선 이름 (급전선, FPW, 특고압 등)
     station: float = None
     end_point: tuple[float, float] = (0, 0)  # 끝점 (x, y) 좌표
+    end_station: float = None             # 끝 측점 (다음 전주 측점이 아닐 때 — 선로방향으로 옮긴 터널 인류)
