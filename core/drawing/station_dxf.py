@@ -145,8 +145,9 @@ def _dimension_row(msp, xs, ox, y):
         _text(msp, f'{b - a:.3f}', (ox + (a + b) / 2, y + 0.05), layer='dim', height=0.12, attachment=8)
 
 
-def draw_station(runner, name, portals, settings=None):
-    """정거장 하나의 단면도 (ezdxf 문서). portals: 그 정거장의 StationPortal 목록"""
+def draw_station(runner, name, portals, settings=None, title=None):
+    """정거장 하나의 단면도 (ezdxf 문서). portals: 그 정거장의 StationPortal 목록.
+    title: 제목 앞부분 (기본 '정거장 단면도 — <이름>', 터널 갱구 빔은 '터널 갱구 빔 단면도')"""
     from bve.station_csv import StationCSV
     from core.parts.cantilever350_poles import pole_cantilevers
     settings = settings or runner.dataprocessor.get_station_settings()
@@ -159,7 +160,8 @@ def draw_station(runner, name, portals, settings=None):
         if layer not in doc.layers:
             doc.layers.add(layer, color=color)
     msp = doc.modelspace()
-    _text(msp, f'정거장 단면도 — {name} (단면 {len(portals)}개, 본선 레일 0 기준, 단위 m)', (0, 2.0), height=0.4)
+    title = title or f'정거장 단면도 — {name}'
+    _text(msp, f'{title} (단면 {len(portals)}개, 본선 레일 0 기준, 단위 m)', (0, 2.0), height=0.4)
     lefts = [min([c.x for c in p.columns] + list(p.rails.values()) + [0.0]) for p in portals]
     rights = [max([c.x for c in p.columns] + list(p.rails.values()) + [0.0]) for p in portals]
     width = (max((r - l for l, r in zip(lefts, rights)), default=0.0)) + 2 * MARGIN

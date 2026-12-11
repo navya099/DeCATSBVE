@@ -157,18 +157,27 @@ def _nearest_range(pos, bounds):
 def station_bundles(runner):
     """정거장마다 한 파일로 묶을 내용: [(파일 이름, 범위, 단면 목록, {트랙: (전주, 전선)})].
     다선 선로(railN)의 전주·전선은 측점이 들어가는(없으면 가장 가까운) 정거장으로 나눈다 — 같은 레일 번호를 여러
-    정거장이 쓸 수 있다. 본선·상선은 노선 전체 파일 그대로. 정거장 범위가 없으면 []"""
+    정거장이 쓸 수 있다. 본선·상선은 노선 전체 파일 그대로.
+    터널 갱구 빔(core/station/tunnel_portal.py) 단면은 정거장과 따로 마지막에 '터널갱구' 묶음 하나 (범위 = TunnelGroup).
+    정거장 범위도 터널 갱구 빔도 없으면 []"""
     from core.station.station_edit import station_ranges
     from core.station.station_names import load_station_names, names_path_for, station_file_names
+    from core.station.tunnel_portal import TUNNEL_BUNDLE, TunnelGroup, tunnel_beam_positions
     from core.tracks import parse_rail_track, track_keys
     ranges = sorted(station_ranges(runner), key=lambda r: r.bounds[0])
+    tunnel = tunnel_beam_positions(runner)
+    all_portals = getattr(runner, 'station_portals', None) or []
+    tunnel_portals = [p for p in all_portals if p.pos in tunnel]
+    extra = [(TUNNEL_BUNDLE, TunnelGroup(sorted(p.pos for p in tunnel_portals)), tunnel_portals, {})] \
+        if tunnel_portals else []
     if not ranges:
-        return []
+        return extra
     bounds = [r.bounds for r in ranges]
     names = station_file_names(ranges, load_station_names(names_path_for(getattr(runner, 'rail_info_file_path', None))))
     portals = [[] for _ in ranges]
-    for portal in getattr(runner, 'station_portals', None) or []:
-        portals[_nearest_range(portal.pos, bounds)].append(portal)
+    for portal in all_portals:
+        if portal.pos not in tunnel:
+            portals[_nearest_range(portal.pos, bounds)].append(portal)
     tracks = [{} for _ in ranges]
     for track in track_keys(runner):
         if parse_rail_track(track) is None:
@@ -180,7 +189,14 @@ def station_bundles(runner):
             if mine:
                 wires = [w for w in runner.wire_data.get(track) or [] if owner.get(w.pos, _nearest_range(w.pos, bounds)) == i]
                 tracks[i][track] = (mine, wires)
-    return [(names[i], ranges[i], portals[i], tracks[i]) for i in range(len(ranges))]
+    return [(names[i], ranges[i], portals[i], tracks[i]) for i in range(len(ranges))] + extra
+
+
+def bundle_label(name, rng=None):
+    """묶음 표시 이름 (물량표 트랙 칸·도면 제목): '정거장 <이름>' / 터널 갱구 빔은 '터널 갱구 빔'"""
+    if getattr(rng, 'kind', '') == 'tunnel':
+        return '터널 갱구 빔'
+    return f'정거장 {name}' if name else '정거장'
 
 
 def write_station_bundles(runner, out_dir, object_list_name='정거장오브젝트.txt', mesh_dir=None):
@@ -200,7 +216,7 @@ def write_station_bundles(runner, out_dir, object_list_name='정거장오브젝�
     files, handled, problems = [], set(), []
     for name, rng, portals, tracks in bundles:
         start, end = rng.bounds
-        lines = [f',;정거장 {name} ({start:g}~{end:g}m) — DeCATSBVE\n']
+        lines = [f',;{bundle_label(name, rng)} ({start:g}~{end:g}m) — DeCATSBVE\n']
         if portals:
             lines.append(',;===== 정거장 단면 (기둥·빔) =====\n')
             for portal in portals:

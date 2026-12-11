@@ -8,6 +8,7 @@ from core.station.bracket_rules import FEEDER_MODES, PAIRING_RULES, SINGLE_RULES
 from core.station.mast_zone import BEAM_MODES
 from core.station.station_edit import (apply_station, detect_stations, plan_station, remove_station,
                                        set_station_rules, station_ranges)
+from core.station.tunnel_portal import apply_tunnel_beams, remove_tunnel_beams, tunnel_beams
 from event.events import MODEL_CHANGED
 
 
@@ -104,6 +105,13 @@ class StationEditor(tk.Toplevel):
             self.tree.column(col, width=width, anchor='center')
         self.tree.pack(fill='both', expand=True)
         ttk.Button(box, text='선택한 정거장 삭제', command=self.remove).pack(anchor='w', pady=4)
+
+        tunnel = ttk.LabelFrame(self, text='터널 갱구 빔 (진입·진출구 바로 앞 전주 1개 — 정거장 빔과 같은 형식)')
+        tunnel.pack(fill='x', padx=8, pady=(0, 6))
+        ttk.Button(tunnel, text='갱구 빔 설치', command=self.add_tunnel_beams).pack(side='left', padx=4, pady=4)
+        ttk.Button(tunnel, text='갱구 빔 모두 해제', command=self.remove_tunnel_beams).pack(side='left', padx=4)
+        self.tunnel_var = tk.StringVar()
+        ttk.Label(tunnel, textvariable=self.tunnel_var).pack(side='left', padx=8)
         self.message_var = tk.StringVar()
         ttk.Label(self, textvariable=self.message_var, foreground='blue').pack(anchor='w', padx=8, pady=(0, 6))
         self.refresh()
@@ -116,6 +124,9 @@ class StationEditor(tk.Toplevel):
             last = rng.positions[-1] if rng.positions else ''
             self.tree.insert('', 'end', iid=rng.uid, values=(rng.label, len(rng.positions), first, last,
                                                              rng.rules_label))
+        positions = sorted(p for rng in tunnel_beams(self.runner) for p in rng.positions)
+        self.tunnel_var.set(f"설치 {len(positions)}개" + (f": {', '.join(f'{p:g}m' for p in positions[:12])}"
+                                                         + (' …' if len(positions) > 12 else '') if positions else ''))
 
     def on_model_changed(self):
         if self.winfo_exists():
@@ -268,6 +279,22 @@ class StationEditor(tk.Toplevel):
             return
         rng = remove_station(self.runner, selected[0], alignment_for)
         self._commit(f'{rng.label} 삭제')
+
+    def add_tunnel_beams(self):
+        try:
+            added, notes = apply_tunnel_beams(self.runner, alignment_for)
+        except ValueError as e:
+            messagebox.showerror('터널 갱구 빔', str(e), parent=self)
+            return
+        for note in notes:
+            self.runner.log(f'⚠️ {note}')
+        self._commit(f'터널 갱구 빔 {len(added)}개 설치' + (f' (알림 {len(notes)}개 — 로그)' if notes else ''))
+        if notes:
+            messagebox.showinfo('터널 갱구 빔', '\n'.join(notes[:15]), parent=self)
+
+    def remove_tunnel_beams(self):
+        removed = remove_tunnel_beams(self.runner, alignment_for)
+        self._commit(f'터널 갱구 빔 {removed}개 해제')
 
     def _commit(self, message):
         rebuild(self.runner)

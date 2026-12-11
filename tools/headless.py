@@ -33,6 +33,8 @@
                                        mast350_objects.txt + DeCATSBVE/전주/*.csv (파라메트릭 H형강주)
                                        자동 판정: "auto" 또는 {"auto": {"min_positions": 3, "merge_gap": 1, "pairing": …}}
                                        → 노선 전체에서 찾은 후보 중 적용 가능한 것만 적용 (나머지는 plan_problems)
+    tunnel_portal_beam               : true 면 정거장 적용 뒤 터널 진입·진출구 바로 앞 전주에 갱구 빔
+                                       (core/station/tunnel_portal.py) → stations/터널갱구.txt, 알림은 tunnel_notes
 """
 import argparse
 import contextlib
@@ -68,6 +70,7 @@ DEFAULTS = {
     'double_pole_spacing': None,  # 복주 쌍 전주 간격(m), None = 데이터셋 값
     'double_pole_feeder': None,   # 복주 급전선설비 'both' | 'front', None = 데이터셋 값
     'stations': None,             # 정거장 범위 [[시작, 끝], ...]
+    'tunnel_portal_beam': False,  # 터널 갱구 앞 전주 빔 (정거장 빔과 같은 형식)
 }
 PATH_KEYS = ('alignment', 'coord', 'curve', 'pitch', 'structure', 'rail_info', 'idxlib', 'custom_json',
              'custom_spandata')
@@ -223,6 +226,15 @@ def apply_stations(runner, ranges):
     return problems
 
 
+def apply_tunnel_portal_beams(runner):
+    """터널 갱구 빔 적용 (GUI 정거장 편집기와 같은 코어 함수) → rebuild. 반환: 알림 목록"""
+    from core.model_rebuilder import alignment_for, rebuild
+    from core.station.tunnel_portal import apply_tunnel_beams
+    added, notes = apply_tunnel_beams(runner, alignment_for)
+    rebuild(runner)
+    return [f'갱구 빔 {len(added)}개'] + notes
+
+
 def write_outputs(runner, out_dir, log_text):
     """BVE CSV, wires.json, summary.json 저장"""
     os.makedirs(out_dir, exist_ok=True)
@@ -273,10 +285,14 @@ def run(cfg, out_dir, quiet=True, drawings=None, bom=False):
     with contextlib.redirect_stdout(buf) if quiet else contextlib.nullcontext():
         runner.run()
         station_problems = apply_stations(runner, cfg.get('stations')) if cfg.get('stations') else []
+        tunnel_notes = apply_tunnel_portal_beams(runner) if cfg.get('tunnel_portal_beam') else []
     summary = write_outputs(runner, out_dir, buf.getvalue())
-    if cfg.get('stations'):
+    has_beams = cfg.get('stations') or cfg.get('tunnel_portal_beam')
+    if has_beams:
         summary['stations'] = write_station_files(runner, out_dir) or {}
         summary['stations']['plan_problems'] = station_problems
+        if cfg.get('tunnel_portal_beam'):
+            summary['stations']['tunnel_notes'] = tunnel_notes
         # GUI 'CSV 저장' 과 같은 정거장명.txt (단면 + 그 정거장 다선 선로 전주·전선) — stations/ 아래
         bundle_dir = os.path.join(out_dir, 'stations')
         os.makedirs(bundle_dir, exist_ok=True)
@@ -291,7 +307,7 @@ def run(cfg, out_dir, quiet=True, drawings=None, bom=False):
         from core.quantities import bill_of_quantities, write_bom_csv
         summary['bom'] = write_bom_csv(bill_of_quantities(runner), os.path.join(out_dir, '물량표.csv'))
     summary['elapsed_sec'] = round(time.time() - t, 2)
-    if cfg.get('stations') or drawings is not None or bom:   # 정거장·도면·물량표 결과도 summary.json 에
+    if has_beams or drawings is not None or bom:   # 정거장·도면·물량표 결과도 summary.json 에
         with open(os.path.join(out_dir, 'summary.json'), 'w', encoding='utf-8') as f:
             json.dump({k: v for k, v in summary.items() if k != 'elapsed_sec'}, f, ensure_ascii=False, indent=2,
                       default=str)

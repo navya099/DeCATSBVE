@@ -868,7 +868,7 @@ class AutoPoleApp(tk.Tk):
                 in_stations = station['tracks'] if station else set()
                 if station:
                     errors += station['problems'] + station['mesh_problems']
-                    self.runner.log(f"정거장 {len(station['files'])}곳 → {', '.join(station['files'])}")
+                    self.runner.log(f"정거장·터널 갱구 빔 {len(station['files'])}개 파일 → {', '.join(station['files'])}")
                     if station['meshes']:
                         self.runner.log(f"정거장 오브젝트 {station['meshes']}개 → {station['mesh_dir']}")
                 # 나머지 트랙(본선 전주.txt·전차선.txt, 상선 상선전주.txt…)은 트랙마다 전주·전선 CSV

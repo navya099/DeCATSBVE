@@ -361,8 +361,14 @@ def apply_station(runner, plan, alignment_for):
     """계획대로 적용: 본선·상선 전주를 빔 지지로 바꾸고 다른 선로 트랙·지지점을 만든다. 반환: StationRange.
     중간에 실패하면(구간 이동 자리 없음, 건넘선 빔 전주를 세울 수 없음 등) 적용 전 상태로 되돌리고 ValueError"""
     import copy
-    snapshot = copy.deepcopy(runner.poledata), dict(runner.alignment_by_track or {})
+    from core.station.tunnel_portal import remove_tunnel_beams, tunnel_beams
+    snapshot = copy.deepcopy(runner.poledata), dict(runner.alignment_by_track or {}), list(tunnel_beams(runner))
     try:
+        # 정거장 범위 안 터널 갱구 빔은 해제하고 정거장 빔으로 (core/station/tunnel_portal.py)
+        start, end = plan.start, plan.end
+        if plan.beam_positions:
+            start, end = min(start, plan.beam_positions[0]), max(end, plan.beam_positions[-1])
+        remove_tunnel_beams(runner, alignment_for, start, end)
         return _apply_station(runner, plan, alignment_for)
     except Exception:
         # 다른 곳(전선 처리·흐름방지 등)이 같은 dict 를 참조하므로 내용만 되돌림
@@ -371,6 +377,7 @@ def apply_station(runner, plan, alignment_for):
         if runner.alignment_by_track is not None:
             runner.alignment_by_track.clear()
             runner.alignment_by_track.update(snapshot[1])
+        runner.tunnel_beams = snapshot[2]
         raise
 
 
@@ -825,10 +832,12 @@ def remove_station(runner, uid, alignment_for):
 
 
 def build_portals(runner):
-    """빔 지지 전주 위치마다 정거장 단면(기둥·빔). rebuild 가 부른다 → runner.station_portals"""
+    """빔 지지 전주 위치마다 정거장 단면(기둥·빔). rebuild 가 부른다 → runner.station_portals
+    (터널 갱구 빔 core/station/tunnel_portal.py 도 같은 단면 — 출력에서 station_bundles 가 따로 묶는다)"""
     from core.model_rebuilder import alignment_for
+    from core.station.tunnel_portal import tunnel_beams
     portals = []
-    ranges = station_ranges(runner)
+    ranges = station_ranges(runner) + tunnel_beams(runner)
     if not ranges:
         runner.station_portals = portals
         return portals
