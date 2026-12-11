@@ -334,6 +334,7 @@ def _probe(ds):
     call('wire.fpw_mount', g.get_fpw_mount)                     # 보호선 지지 방식 A/B (없으면 A)
     call('mast.band.index.보호선용', g.get_fpw_band_index, 'P12')  # 보호선 타입 B 밴드 (없으면 기본값)
     call('station', g.get_station_settings)                    # 정거장구간 빔 (없으면 기본값)
+    call('guy', g.get_guy_foundation)                          # 교량 지선 끝 기초 (없으면 기본값)
     for length in ('1m', '1.6m'):
         call(f'spreader_parts.{length}', g.get_spreader_parts, length)      # 350급 상·하부 평행틀 (없으면 한 몸)
     call('airjoint.middle_spreader', g.get_airjoint_middle_spreader)

@@ -365,5 +365,10 @@
         "tier_spacing": 1.07
       }
     ]
+  },
+  "guy": {
+    "structures": ["교량"],
+    "foundation": {"교량": 626},
+    "foundation_distance": 6.9
   }
 }

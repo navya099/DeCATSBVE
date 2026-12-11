@@ -249,3 +249,6 @@ def rebuild(runner):
     anticreeping.process()
     for note in getattr(anticreeping, 'notes', []):
         runner.log(f'⚠️ {note}')
+    # 4) 교량 지선 끝 기초 (core/parts/guy_foundation.py)
+    from core.parts.guy_foundation import attach_guy_foundations
+    attach_guy_foundations(runner)
