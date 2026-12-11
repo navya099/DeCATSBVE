@@ -1,12 +1,15 @@
-"""교량 지선 끝 기초 자동 생성 (코어, GUI 없이 동작)
+"""지선 끝 기초 자동 생성 (코어, GUI 없이 동작)
 
-지선 오브젝트(데이터셋 equipment.지선·봉강지선)는 기둥에서 선로 방향으로 내려가 지면 아래 토공용 콘크리트 앵커
-블록에서 끝난다. 교량에서는 그 끝이 교면(RL)에 닿으므로, 지선이 닿는 자리에 교량기초를 세운다 (사용자 결정 2026-12):
+지선 오브젝트(데이터셋 equipment.지선·봉강지선)는 기둥에서 선로 방향으로 내려가 지면(교면)에서 끝난다. 그 끝에
+구조물에 맞는 기초를 따로 세운다 (사용자 결정 2026-12):
 
-    - 대상: 지선설비(장력·인류 지선)·봉강지선(흐름방지) 끝이 데이터셋 guy.structures(기본 교량) 구조물에 닿는 것
-      (전주가 아니라 지선 끝 측점의 구조물 — 교량 끝 전주의 지선이 토공에 닿으면 지선 오브젝트의 토공 앵커 그대로)
-    - 위치: 지선 설비와 같은 x, 선로 방향으로 guy.foundation_distance(6.9m — 지선 봉강이 RL 에 닿는 곳),
-      방향은 지선 회전을 따른다 (회전 0 → 측점 뒤쪽, 180 → 앞쪽). 같은 자리의 지선 둘(장력 지선 + 봉강지선)은 기초 하나
+    - 표준 데이터셋: 지선 = 1125 봉강지선_본체 (674 봉강지선에서 콘크리트 앵커 블록을 뺀 것), 토공은 1126 지선기초_토공
+      (떼어낸 블록 + 앵커 고리, 원점 = 봉강 끝 7.274m), 교량은 626 교량기초 (봉강이 RL 에 닿는 6.9m)
+    - 구버전 데이터셋(지선 674 — 토공 앵커 블록이 한 몸)은 기본값이 교량만이라 토공에 블록이 겹치지 않는다
+    - 대상: 지선설비(장력·인류 지선)·봉강지선(흐름방지) 끝이 데이터셋 guy.structures 구조물에 닿는 것
+      (전주가 아니라 지선 끝 측점의 구조물 — 교량 끝 전주의 지선이 토공에 닿으면 토공 기초)
+    - 위치: 지선 설비와 같은 x, 선로 방향으로 guy.foundation_distance.<구조물>, 방향·회전은 지선을 따른다
+      (회전 0 → 측점 뒤쪽, 180 → 앞쪽). 같은 자리의 지선 둘(장력 지선 + 봉강지선)은 기초 하나
     - 높이: 기초 상단을 그 구조물 기초 상단 높이(mast.foundation_level)에 (카탈로그 'top' 포트 — 전주 기초와 같음)
     - 기초 오브젝트: guy.foundation.<구조물> (없으면 mast.foundation 의 그 구조물 기초). 인덱스가 없으면 만들지 않음
     - 설비(EquipmentDATA, role 기초, spec '지선기초', dpos = 선로 방향 거리)로 달고, run·rebuild 마다 다시 계산한다
@@ -48,9 +51,11 @@ def _attach(equipments, pos, structure_at, settings, dataprocessor, idxlib):
     for guy in _guys(equipments):
         # 지선 오브젝트는 회전 0 에서 −z(측점 뒤)로 내려간다
         direction = -1 if round(float(guy.rotation)) % 360 != 180 else 1
-        dpos = round(direction * settings['distance'], 6)
-        structure = structure_at(pos + dpos)
-        index = settings['foundation'].get(structure) if structure in settings['structures'] else None
+        # 지선 끝이 닿는 구조물 (구조물마다 기초 거리가 다르므로 그 거리의 측점이 그 구조물인 것)
+        structure = next((s for s in settings['structures']
+                          if structure_at(pos + direction * settings['distance'][s]) == s), None)
+        index = settings['foundation'].get(structure) if structure else None
+        dpos = round(direction * settings['distance'][structure], 6) if structure else 0.0
         key = (round(float(guy.offset[0]), 3), dpos)
         if not index or key in placed:
             continue

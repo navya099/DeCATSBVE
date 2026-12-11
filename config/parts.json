@@ -1,5 +1,22 @@
 {
   "_comment": "부품 카탈로그 (docs/port_assembly.md). 키 = 오브젝트 이름(확장자 없이), '*' 패턴 가능. 포트 좌표는 오브젝트 파일 좌표 (x 선로 직각, y 높이, z 선로 방향, m). source: 원도 코드 또는 manual",
+  "지선기초_토공": {
+    "kind": "foundation",
+    "source": "manual",
+    "origin": "local",
+    "ports": {
+      "top": [
+        0.0,
+        -0.381,
+        0.0
+      ]
+    },
+    "dims": {
+      "depth": 2.6
+    },
+    "_note": "봉강지선.csv 에서 떼어낸 토공 지선 앵커 블록 (원점 = 봉강 끝, 블록 상단 y −0.381 = 토공 기초 상단) — core/parts/guy_foundation.py. 앵커 고리가 블록 위로 나와 메시 최고점(0.225)과 다름",
+    "checked": false
+  },
   "원형기초": {
     "kind": "foundation",
     "source": "manual",

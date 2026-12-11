@@ -197,25 +197,28 @@ class DatasetGetter:
     EQUIPMENT_DEFAULTS = {'장력장치': 1247, '지선': 674, '인류장치': 682, '장간애자': 678,
                           '흐름방지장치': 679, '봉강지선': 674}
 
-    # 교량 지선 끝 기초 (core/parts/guy_foundation.py): 구조물별 기초 인덱스 (없으면 mast.foundation 의 그 구조물 기초),
-    # 전주 ~ 기초 중심 선로 방향 거리 (지선 오브젝트의 봉강이 교면(RL)에 닿는 곳)
+    # 지선 끝 기초 (core/parts/guy_foundation.py): 구조물별 기초 인덱스 (없으면 mast.foundation 의 그 구조물 기초),
+    # 전주 ~ 기초 원점 선로 방향 거리 (숫자 하나 또는 구조물별 — 교량기초는 봉강이 RL 에 닿는 6.9, 지선기초_토공은 봉강 끝 7.274).
+    # 기본값은 교량만 — 구버전 데이터셋의 지선(674 봉강지선)은 토공 앵커 블록을 품고 있다
     GUY_DEFAULTS = {'structures': ['교량'], 'foundation_distance': 6.9}
 
     def get_guy_foundation(self):
-        """{'structures': [구조물], 'foundation': {구조물: 인덱스|None}, 'distance': m}. 형식이 틀리면 ValueError"""
+        """{'structures': [구조물], 'foundation': {구조물: 인덱스|None}, 'distance': {구조물: m}}. 형식이 틀리면 ValueError"""
         data = self.dataset.get('guy') or {}
         structures = list(data.get('structures', self.GUY_DEFAULTS['structures']))
         bases = (self.dataset.get('mast') or {}).get('foundation') or {}
         table = data.get('foundation') or {}
-        foundation = {}
+        raw = data.get('foundation_distance', self.GUY_DEFAULTS['foundation_distance'])
+        foundation, distance = {}, {}
         for s in structures:
             index = table.get(s, bases.get(s))
             if index is not None and not isinstance(index, int):
                 raise ValueError(f'guy.foundation.{s} 는 정수 인덱스여야 합니다: {index!r}')
             foundation[s] = index
-        distance = float(data.get('foundation_distance', self.GUY_DEFAULTS['foundation_distance']))
-        if distance <= 0:
-            raise ValueError(f'guy.foundation_distance 는 0보다 커야 합니다: {distance}')
+            value = raw.get(s, self.GUY_DEFAULTS['foundation_distance']) if isinstance(raw, dict) else raw
+            distance[s] = float(value)
+            if distance[s] <= 0:
+                raise ValueError(f'guy.foundation_distance.{s} 는 0보다 커야 합니다: {value}')
         return {'structures': structures, 'foundation': foundation, 'distance': distance}
 
     def get_equipment_index(self, name):
