@@ -172,3 +172,23 @@ def test_move_and_add_accept_decimal_but_not_out_of_table():
     assert not runner.wire_errors and not runner.pole_errors
     with pytest.raises(ValueError, match='경간표'):         # 지우면 100m 넘는 경간 → 경간표 밖
         pole_edit.delete_pole(runner, b)
+
+
+def test_tunnel_airjoint_inactive_wires_follow_decimal_span():
+    """에어조인트 무효선(경간 − 절단 − 인류 이동 5m)도 소수 경간이면 파라메트릭 (반올림하지 않음)"""
+    from tests.test_tunnel_airjoint_anchor import add_airjoint_in_tunnel, run as run_tunnel
+    runner = run_tunnel(150, 'single')
+    poles = runner.poledata[MAIN]
+    start = next(p for p in poles if p.pos > 1900 and p.section is None)
+    second = poles[poles.index(start) + 1]
+    pole_edit.move_pole(runner, second, second.pos + 0.3, alignment_for(runner, MAIN))   # 1호주 경간 소수
+    first = add_airjoint_in_tunnel(runner, MAIN)[0]
+    assert first.pos == start.pos and first.anchor_dpos == -5
+    wires = next(w for w in runner.wire_data[MAIN] if w.pos == first.pos).wires
+    inactive = [w for w in wires if str(w.label).startswith('무효')]
+    assert inactive
+    for w in inactive:
+        info = decode(runner.dataprocessor, w.index)
+        assert info is not None                                  # 정수로 반올림하지 않고 늘린 전선
+        assert round(info[1] % 1, 1) == round((first.span + first.anchor_dpos) % 1, 1)
+    assert not runner.wire_errors

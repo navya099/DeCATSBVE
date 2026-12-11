@@ -82,9 +82,7 @@ class SectionWireProcessor:
         cut: 경간에서 뺀 무효선 길이. 장력장치가 선로방향으로 떨어져 있으면(anchor_dpos) 그만큼 길어진다"""
         scw, ecw, ssys, esys = h['heights']
         dpos = anchor_dpos(pole)
-        length = pole.span - cut - dpos
-        if dpos:
-            length = round(length)      # 경간표는 정수 경간
+        length = pole.span - cut - dpos     # 소수면 파라메트릭 전선 (core/wire/parametric_wire.py)
         imw_index = self.datap.get_inactive_mw_span(length)
         icw_index = self.datap.get_inactive_cw_span(length)
         _, _, th1, th2, parallel_d, sta2 = initialrize_tenstion_device(
@@ -100,7 +98,7 @@ class SectionWireProcessor:
         scw, _, ssys, _ = h['heights']
         tension = tension_geometry(pole.next_pole) or tension
         dpos = anchor_dpos(pole.next_pole) if pole.next_pole is not None else 0.0
-        length = round(pole.span - cut + dpos) if dpos else pole.span - cut
+        length = pole.span - cut + dpos     # 소수면 파라메트릭 전선 (core/wire/parametric_wire.py)
         imw_index = self.datap.get_inactive_mw_span(length)
         icw_index = self.datap.get_inactive_cw_span(length)
         end_station = pole.next_pos + dpos if dpos else None
