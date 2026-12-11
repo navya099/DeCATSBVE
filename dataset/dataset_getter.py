@@ -249,13 +249,16 @@ class DatasetGetter:
                 raise ValueError(f'guy.foundation_distance.{s} 는 0보다 커야 합니다: {value}')
         return {'structures': structures, 'foundation': foundation, 'distance': distance}
 
-    TUNNEL_POLES_DEFAULTS = {'portal_distance': 5.0, 'stagger': {}}
+    TUNNEL_POLES_DEFAULTS = {'portal_distance': 5.0, 'stagger': {}, 'shared_hanger': False}
 
     def get_tunnel_poles(self):
         """터널 전주 배치: {'portal_distance': 갱구에서 안쪽 고정 전주 거리(m), 'stagger': {트랙: 오프셋 m}}
 
         stagger: 복선 터널 안(두 고정 전주 사이) 전주를 트랙별로 옮기는 거리 — 350급 본선 -5·상선 +5 (하선·상선 브래킷
-        엇갈림). 없으면 엇갈림 없음. 형식이 틀리면 ValueError"""
+        엇갈림). 없으면 엇갈림 없음.
+        shared_hanger: 복선 터널 일반개소를 선로 사이 가운데 하수강 하나에 (150·250급 true — 편위는 그대로, 곡선당김금구
+        훅이 브래킷 파이프 범위 안일 때만, core/pole/tunnel_shared_hanger.py). 없으면 false = 선로마다 하수강.
+        형식이 틀리면 ValueError"""
         data = self.dataset.get('tunnel_poles') or {}
         distance = data.get('portal_distance', self.TUNNEL_POLES_DEFAULTS['portal_distance'])
         if not isinstance(distance, (int, float)) or distance < 0:
@@ -269,7 +272,10 @@ class DatasetGetter:
             if abs(value) > distance:
                 raise ValueError(f'tunnel_poles.stagger.{track} 는 portal_distance({distance}) 이하여야 합니다 '
                                  f'(고정 전주가 터널 밖으로 나감): {value}')
-        return {'portal_distance': float(distance), 'stagger': dict(stagger)}
+        shared = data.get('shared_hanger', False)
+        if not isinstance(shared, bool):
+            raise ValueError(f'tunnel_poles.shared_hanger 는 true/false 여야 합니다: {shared!r}')
+        return {'portal_distance': float(distance), 'stagger': dict(stagger), 'shared_hanger': shared}
 
     def get_equipment_index(self, name):
         """설비 오브젝트 인덱스: 장력장치·지선·인류장치·장간애자·흐름방지장치·봉강지선"""
