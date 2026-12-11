@@ -1,16 +1,16 @@
 {
   "tracks": {
     "main": {
-      "poles": 67,
-      "spans": 66,
+      "poles": 68,
+      "spans": 67,
       "first_pole": 0,
-      "last_pole": 2925
+      "last_pole": 2935
     },
     "sub": {
-      "poles": 67,
-      "spans": 66,
+      "poles": 68,
+      "spans": 67,
       "first_pole": 0,
-      "last_pole": 2925
+      "last_pole": 2935
     }
   },
   "error_count": 0
