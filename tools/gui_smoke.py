@@ -465,6 +465,22 @@ if p.gauge != new_gauge or p.coord == old_coord or abs(p.mast.offset[0] - new_ga
     failures.append('건식게이지 변경(좌표·기둥 위치) 반영 안 됨')
 if (tuple(p.brackets[0].offset), p.brackets[0].rotation) != ((0.12, 0.34), 1.5):
     failures.append('건식게이지 변경 후 직접 편집한 브래킷이 사라짐')
+# 브래킷 형식 바꾸기: 형식·곡선당김금구가 바뀌고 직접 정한 위치는 유지
+pe.tree.selection_set('br:0'); pe._on_row_selected(); app.update()
+old_type = p.brackets[0].bracket_type
+if 'disabled' in pe.btn_btype.state() or pe.btype_var.get() != old_type:
+    failures.append('전주 편집: 브래킷 형식 선택지가 표시되지 않음')
+new_type = 'O' if old_type == 'I' else 'I'
+pe.btype_var.set(new_type)
+pe.apply_bracket_type()
+check(f'전주 편집: 브래킷 형식 {old_type} → {new_type}')
+if (p.brackets[0].bracket_type, p.base_type) != (new_type, new_type):
+    failures.append('브래킷 형식 변경 반영 안 됨')
+if (tuple(p.brackets[0].offset), p.brackets[0].rotation) != ((0.12, 0.34), 1.5):
+    failures.append('브래킷 형식 변경 후 직접 정한 위치가 사라짐')
+pe.tree.selection_set('br:0'); pe._on_row_selected(); app.update()
+pe.btype_var.set(old_type)
+pe.apply_bracket_type()
 # 표 셀 편집: 전주를 다시 만들지 않고 직접 편집한 구성품 유지
 old_number, old_pos = p.post_number, p.pos
 ed.apply_cell_edit(p, 0, f'{old_number}A')
