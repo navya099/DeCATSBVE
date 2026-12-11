@@ -339,6 +339,7 @@ def _probe(ds):
     for length in ('1m', '1.6m'):
         call(f'spreader_parts.{length}', g.get_spreader_parts, length)      # 350급 상·하부 평행틀 (없으면 한 몸)
     call('airjoint.middle_spreader', g.get_airjoint_middle_spreader)
+    call('airjoint.tunnel_anchor', g.get_tunnel_airjoint_anchor)   # 복선 터널 에어조인트 인류 위치·하수강 (없으면 1m)
     call('bracket.cantilever', g.get_cantilever_settings)      # 350급 가동브래킷 계산 상수 (없으면 기본값)
     call('mast.parametric', g.get_mast_parametric)                 # 350급 파라메트릭 H형강주 메시 (없으면 기본값)
     call('bracket.parametric', g.get_bracket_parametric)       # 350급 파라메트릭 브래킷 메시 (없으면 기본값)

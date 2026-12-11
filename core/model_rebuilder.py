@@ -205,6 +205,9 @@ def rebuild(runner):
     # 1-2b) 정거장 빔 지지 에어조인트 1·5호주: 장력장치·지선을 그 빔의 기둥에 (core/station/station_airjoint.py)
     from core.station.station_airjoint import attach_station_airjoint_anchors
     attach_station_airjoint_anchors(runner)
+    # 1-2c) 복선 터널 에어조인트 1·5호주: 장력장치를 터널 측면에 (core/airjoint/tunnel_anchor.py — 위 단계가 anchor_gauge 를 지운 뒤)
+    from core.airjoint.tunnel_anchor import attach_tunnel_airjoint_anchors
+    attach_tunnel_airjoint_anchors(runner)
     # 1-3) 한 지지점(빔 기둥·하수강·전주)에 같은 방향 브래킷이 둘이면 에어조인트처럼 측점을 나누고 평행틀
     from core.station.bracket_frames import frame_shared_supports
     frame_shared_supports(runner)

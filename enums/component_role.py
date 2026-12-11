@@ -43,6 +43,7 @@ EQUIPMENT_TYPE_ROLE = {
     '급전선설비': ComponentRole.FEEDER, '평행틀': ComponentRole.SPREADER, '장력장치': ComponentRole.TENSION,
     '지선설비': ComponentRole.GUY, '인류장치': ComponentRole.DEAD_END, '흐름방지장치': ComponentRole.ANTICREEP,
     '봉강지선': ComponentRole.ANTICREEP_GUY, '지선기초': ComponentRole.FOUNDATION,
+    '인류하수강': ComponentRole.HANGER,
 }
 
 

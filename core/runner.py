@@ -46,6 +46,9 @@ class AutoRunner(BaseRunner):
         # 전주 잇기 → 포트 조립(밴드·브래킷·평행틀 — core/parts): 편집 후(rebuild)와 같이, 전선 전에.
         # 밴드 높이·급전선·보호선·장력장치 끝을 데이터셋 표 대신 포트에서 (포트 조립 4단계)
         self.link_and_assemble()
+        # 복선 터널 에어조인트 1·5호주 장력장치는 터널 측면에 (전선 전 — 무효선 끝이 따라감)
+        from core.airjoint.tunnel_anchor import attach_tunnel_airjoint_anchors
+        attach_tunnel_airjoint_anchors(self)
 
         self.wire_processor = WireProcessor(self.dataprocessor, self.alignment_by_track, self.poledata, self.curvelist)
         self.wire_data = self.wire_processor.process_to_wire()

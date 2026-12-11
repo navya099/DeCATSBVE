@@ -122,6 +122,7 @@ def test_bill_of_quantities(tmp_path):
         units = sum(1 + (p.twin is not None and p.twin.mast is not None) for p in poles if p.mast is not None)
         hangers = sum(1 for p in poles for b in p.brackets for f in b.fittings
                       if f.role == ComponentRole.HANGER and f.index is not None)
+        hangers += sum(1 for p in poles for e in p.equipments if e.role == ComponentRole.HANGER)   # 터널 인류 하수강
         assert masts == units + hangers                   # 복주 뒤 전주·터널 하수강 포함
         wires = [r for r in rows if r.track == track and r.category == '전선']
         assert sum(r.count for r in wires) == sum(len([w for w in wd.wires if w.index is not None])
