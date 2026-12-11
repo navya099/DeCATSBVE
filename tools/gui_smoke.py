@@ -602,7 +602,8 @@ with _tf.TemporaryDirectory() as tmp_bom:
     with open(path, encoding='utf-8-sig') as f:
         bom = list(_csv.DictReader(f))
     n_masts = sum(int(r['수량']) for r in bom if r['역할'] in ('기둥', '하수강') and r['분류'] == '전주')
-    if not bom or n_masts < sum(len(ps) for ps in runner.poledata.values()) - 5:
+    # 기둥 없는 전주(복선 터널 가운데 하수강을 같이 쓰는 상선 전주 등)는 빼고 비교
+    if not bom or n_masts < sum(1 for ps in runner.poledata.values() for p in ps if p.mast is not None) - 5:
         failures.append(f'물량표 이상: {len(bom)}행, 기둥 {n_masts}')
     else:
         print(f'[OK] 물량표: {len(bom)}행, 기둥·하수강 {n_masts}')

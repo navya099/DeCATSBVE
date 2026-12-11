@@ -70,7 +70,8 @@ def test_airjoint_follows_shifted_poles():
 def test_dataset_tunnel_poles_defaults_and_validation():
     for speed in (150, 250):
         with open(os.path.join(ROOT, 'config', f'railway_{speed}.JSON'), encoding='utf-8') as f:
-            assert DatasetGetter(json.load(f)).get_tunnel_poles() == {'portal_distance': 5.0, 'stagger': {}}
+            assert DatasetGetter(json.load(f)).get_tunnel_poles() == {'portal_distance': 5.0, 'stagger': {},
+                                                                'shared_hanger_max_stagger': 0.3}
     with open(os.path.join(ROOT, 'config', 'railway_350.JSON'), encoding='utf-8') as f:
         assert DatasetGetter(json.load(f)).get_tunnel_poles()['stagger'] == {'main': -5, 'sub': 5}
     for bad in ({'stagger': {'sub': 2.5}}, {'stagger': {'sub': 6}}, {'portal_distance': -1}, {'stagger': [5]}):
