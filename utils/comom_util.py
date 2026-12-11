@@ -180,7 +180,7 @@ def _fill_segment(a, b, lead, trail, design_speed, curvelist, structure_list):
 
 
 def distribute_pole_spacing_flexible(start_m, end_m, curvelist=None, structure_list=None, design_speed=0,
-                                     fixed_ranges=None, stagger_lead=0, stagger_trail=0):
+                                     fixed_ranges=None, stagger_lead=0, stagger_trail=0, fixed_sections=None):
     """
     시작점부터 측점별 최대 경간(get_span_from)으로 전주를 배치.
     마지막 전주는 종점보다 약간 앞에 위치할 수도 있음.
@@ -189,6 +189,8 @@ def distribute_pole_spacing_flexible(start_m, end_m, curvelist=None, structure_l
     구간별로 배치하고 터널 안(두 고정 전주 사이)도 그 안에서 최대 경간으로 배치한다.
     stagger_lead/stagger_trail: 고정 범위 안 전주를 트랙별로 -lead/+trail 만큼 옮길 때(엇갈림) 터널 앞뒤 경간도
     옮긴 트랙에서 최대 경간을 넘지 않게 하는 여유 (터널 직전 경간 +trail, 직후 경간 +lead)
+    fixed_sections: 지정 위치 구간의 전주 측점 [[측점, …], …] (core.section_layout.plan) — 그대로 놓고 그 사이는 채우지
+    않는다 (구간 앞뒤는 고정점까지 정확히 끝나게 채움). 터널 고정 범위와 겹치는 것은 호출 측에서 뺀다
 
     :param design_speed: 설계속도
     :param structure_list:
@@ -200,13 +202,24 @@ def distribute_pole_spacing_flexible(start_m, end_m, curvelist=None, structure_l
     start_m = int(start_m)
     end_m = int(end_m)
     args = (design_speed, curvelist, structure_list)
-    positions = [start_m]
-    cur, lead = start_m, 0
+    # 고정점: (측점, 종류, 묶음). 'a' 터널 시점 고정, 'b' 터널 종점 고정, 'ab' 하나뿐인 터널 고정, 's' 구간 전주
+    nodes = []
     for a, b in fixed_ranges or ():
-        positions += _fill_segment(cur, a, lead, stagger_trail, *args)
-        if b > a:
-            positions += _fill_segment(a, b, 0, 0, *args)
-        cur, lead = b, stagger_lead
+        nodes += [(a, 'ab', None)] if b <= a else [(a, 'a', None), (b, 'b', None)]
+    for n, group in enumerate(fixed_sections or ()):
+        nodes += [(p, 's', n) for p in group]
+    nodes.sort(key=lambda node: node[0])
+    positions = [start_m]
+    cur, lead, last = start_m, 0, None
+    for pos, kind, group in nodes:
+        if kind == 's' and last is not None and last[1] == 's' and last[2] == group:
+            positions.append(pos)               # 같은 구간 전주 사이는 채우지 않음
+        else:
+            inside = last is not None and last[1] == 'a'      # 터널 고정 범위 안 (엇갈림 여유 없음)
+            positions += _fill_segment(cur, pos, 0 if inside else lead,
+                                       stagger_trail if kind in ('a', 'ab') else 0, *args)
+        cur, last = pos, (pos, kind, group)
+        lead = stagger_lead if kind in ('b', 'ab') else 0     # 엇갈림 여유는 터널 종점 직후 경간에만
     positions += _fill_open(cur, end_m, lead, *args)
     return positions
 

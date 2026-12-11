@@ -656,6 +656,26 @@ with _tf.TemporaryDirectory() as tmp_bom:
     else:
         print(f'[OK] 물량표: {len(bom)}행, 기둥·하수강 {n_masts}')
 
+# 구간 위치 지정 창 (자동 배치 입력): 추가 → 확인 → 다시 열어 수정·삭제 → 확인
+app.open_section_layout(); dlg = app.section_layout_dialog; app.update()
+dlg.pos_var.set('700'); dlg.span_var.set('45'); dlg.add()
+dlg.kind_var.set(next(k for k in dlg._kind_by_label if '에어섹션 단일' in k)); dlg.pos_var.set('1300'); dlg.span_var.set('')
+dlg.add(); dlg.ok(); app.update()
+if [(e['kind'], e['pos'], e['span']) for e in app.fixed_sections] != [('airjoint_2span', 700, 45),
+                                                                       ('airsection_single', 1300, None)]:
+    failures.append(f'구간 위치 지정 반영 안 됨: {app.fixed_sections}')
+elif '2곳' not in app.fixed_sections_text.get():
+    failures.append('구간 위치 지정 개수 표시 안 됨')
+else:
+    print('[OK] 구간 위치 지정: 2곳')
+app.open_section_layout(); dlg = app.section_layout_dialog; app.update()
+dlg.tree.selection_set('0'); dlg._load_selected(); dlg.positions_var.set('600, 650, 700, 750, 800'); dlg.update_selected()
+dlg.tree.selection_set('1'); dlg._load_selected(); dlg.remove_selected(); dlg.ok(); app.update()
+if [e['positions'] for e in app.fixed_sections] != [[600, 650, 700, 750, 800]]:
+    failures.append(f'구간 위치 지정 수정·삭제 반영 안 됨: {app.fixed_sections}')
+app.open_section_layout(); dlg = app.section_layout_dialog; dlg.clear(); dlg.ok(); app.update()
+if app.fixed_sections or '1600' not in app.fixed_sections_text.get():
+    failures.append('구간 위치 지정 해제 안 됨')
 app.destroy()
 print('RESULT', 'PASS' if not failures else f'FAIL {failures}')
 sys.exit(1 if failures else 0)
