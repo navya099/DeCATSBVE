@@ -252,9 +252,6 @@ def test_move_validation(setup):
             pe.move_pole(runner, pole, bad, al)
     with pytest.raises(ValueError):                                   # 경간표에 없는 경간 (앞 경간 1m)
         pe.move_pole(runner, pole, poles[i - 1].pos + 0.5, al)
-    aj = next(p for p in poles if p.section is not None)
-    with pytest.raises(ValueError):
-        pe.move_pole(runner, aj, aj.pos + 1, al)                      # 구간 전주
     assert pole.pos == poles[i].pos                                    # 실패 시 그대로
 
 

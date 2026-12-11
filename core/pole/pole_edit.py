@@ -457,24 +457,28 @@ def _check_span(runner, span, structure, label):
 
 
 def move_pole(runner, pole, new_pos, alignment):
-    """전주 측점 이동. 앞뒤 전주 사이, 앞뒤 경간이 경간표에 있어야 함, 일반개소만.
+    """전주 측점 이동. 앞뒤 전주 사이, 앞뒤 경간이 경간표에 있어야 함.
     좌표·고도·곡선·구배·구조물을 새 위치로 갱신하고 구성품 편집은 유지한다.
     구조물(토공/교량/터널)이 바뀌면 그 구조물의 건식게이지로 구성품을 자동 재생성한다.
+    에어조인트·에어섹션 전주도 옮길 수 있다 — 구간 소속은 전주 순서라 그대로이고, 구간 전선은 rebuild 가 다시 만든다.
+    장력장치·인류장치 회전각(그 전주 → 다음 전주 무효선 방향)은 이 전주와 앞 전주 것을 새 자리로 맞춘다 (직접 고친 각은 유지).
     반환: 안내 문구 목록"""
     from core.alignment.alignment import as_alignment
     from core.structure.define_structure import isbridge_tunnel
 
     new_pos = float(new_pos)
     new_pos = int(new_pos) if new_pos.is_integer() else new_pos
-    if pole.section is not None:
-        raise ValueError(f'{pole.post_number}: {pole.section} 전주는 이동할 수 없습니다 (일반개소만 이동 가능).')
+    if pole.section is not None and getattr(pole, 'support', 'mast') != 'mast':
+        raise ValueError(f'{pole.post_number}: 정거장 빔 지지 구간 전주는 정거장 편집에서 옮기세요.')
     poles, idx = _track_poles(runner, pole)
     prev_pole = poles[idx - 1] if idx > 0 else None
     next_pole = poles[idx + 1] if idx + 1 < len(poles) else None
-    if prev_pole is not None and new_pos <= prev_pole.pos:
-        raise ValueError(f'앞 전주({prev_pole.post_number}, {prev_pole.pos}m)보다 뒤여야 합니다.')
-    if next_pole is not None and new_pos >= next_pole.pos:
-        raise ValueError(f'뒤 전주({next_pole.post_number}, {next_pole.pos}m)보다 앞이어야 합니다.')
+    if prev_pole is not None and new_pos + _half_twin(pole)[0] <= prev_pole.pos + _half_twin(prev_pole)[1]:
+        raise ValueError(f'앞 전주({prev_pole.post_number}, {prev_pole.pos}m)보다 뒤여야 합니다'
+                         + (' (복주 전주끼리 겹침)' if _half_twin(pole)[1] or _half_twin(prev_pole)[1] else '') + '.')
+    if next_pole is not None and new_pos + _half_twin(pole)[1] >= next_pole.pos + _half_twin(next_pole)[0]:
+        raise ValueError(f'뒤 전주({next_pole.post_number}, {next_pole.pos}m)보다 앞이어야 합니다'
+                         + (' (복주 전주끼리 겹침)' if _half_twin(pole)[1] or _half_twin(next_pole)[1] else '') + '.')
     al = as_alignment(alignment)
     if not (al.start <= new_pos <= al.end):
         raise ValueError(f'선형 범위({al.start:g}~{al.end:g}m) 밖입니다.')
@@ -489,6 +493,9 @@ def move_pole(runner, pole, new_pos, alignment):
     old_structure = pole.structure
     old_curve = (pole.radius, pole.cant)
     old_auto = _auto_brackets(runner, pole, al)         # 옮기기 전 자리의 자동 브래킷 (직접 편집했는지 판정용)
+    # 무효선 방향 장력장치: 이 전주(자기 측점)와 앞 전주(다음 전주 = 이 전주) 것이 바뀜
+    anchor_poles = [p for p in (prev_pole, pole) if p is not None and _anchors(p)]
+    old_anchors = {id(p): _auto_anchors(runner, p, al) for p in anchor_poles}
     pole.pos = new_pos
     pole.structure = new_structure
     curves, pitches = track_lists(runner, pole.track)
@@ -504,11 +511,65 @@ def move_pole(runner, pole, new_pos, alignment):
     # 앞뒤 전주와의 연결(next_pos·span 등)을 바로 맞춤 (전체 재계산 전에도 데이터가 일관되도록)
     from core.pole.pole_updator import PoleUpdator
     PoleUpdator.update_all(poles, al)   # 트랙 전체를 다시 이음 (일부만 넘기면 끝 전주 연결이 끊김)
+    for p in anchor_poles:
+        if p is pole and new_structure != old_structure:
+            continue                    # 위에서 새 자리로 다시 만듦
+        notices += _follow_anchors(runner, p, al, old_anchors[id(p)])
     if prev_pole is not None and prev_pole.next_pos == pole.pos:
         notices += filter(None, [span_limit_notice(runner, prev_pole.pos, pole.pos, '앞')])
     if next_pole is not None and pole.next_pos == next_pole.pos:
         notices += filter(None, [span_limit_notice(runner, pole.pos, next_pole.pos, '뒤')])
     return notices
+
+
+def _half_twin(pole):
+    """복주면 (앞 전주, 뒤 전주) 측점 보정 (−간격/2, +간격/2), 아니면 (0, 0)"""
+    front, rear = pole.station_offsets
+    return (front, rear) if rear is not None else (0.0, 0.0)
+
+
+ANCHOR_TYPES = ('장력장치', '인류장치')
+
+
+def _anchors(pole):
+    """전주·다음 전주 측점으로 회전각을 계산한 장력장치·인류장치 (spec 이 있는 것은 rebuild 가 다시 붙이므로 뺌)"""
+    return [e for e in pole.equipments if e.type in ANCHOR_TYPES and not getattr(e, 'spec', '')]
+
+
+def _auto_anchors(runner, pole, alignment):
+    """지금 자리·이웃으로 자동 배치하면 나올 장력장치·인류장치. 만들 수 없으면 None"""
+    import copy
+    probe = copy.deepcopy(pole)          # 복사본은 다음 전주 연결이 빠짐 → 실제 다음 전주에 이어 회전각 계산
+    probe.link_next(pole.next_pole)
+    try:
+        regenerate(runner, probe, alignment)
+    except Exception:  # noqa: BLE001 - 판정용이라 실패하면 "모름"
+        return None
+    return _anchors(probe)
+
+
+def _same_equipment(a, b):
+    return (a.index == b.index and tuple(round(float(v), 6) for v in _xy(a.offset))
+            == tuple(round(float(v), 6) for v in _xy(b.offset)) and abs(float(a.rotation) - float(b.rotation)) < 1e-6)
+
+
+def _follow_anchors(runner, pole, alignment, old_auto):
+    """옮기기 전 자동 값 그대로인 장력장치·인류장치만 새 자리 회전각으로. 반환: 안내 문구 목록"""
+    new_auto = _auto_anchors(runner, pole, alignment)
+    current = _anchors(pole)
+    if old_auto is None or new_auto is None or len(old_auto) != len(current) or len(new_auto) != len(current):
+        return [f'{pole.post_number}: 장력장치 회전각을 새 자리에 맞추지 못했습니다. '
+                '"자동 구성으로 되돌리기"로 다시 만들거나 회전을 직접 고치세요.']
+    kept = 0
+    for e, old, new in zip(current, old_auto, new_auto):
+        if _same_equipment(e, old):
+            e.rotation = new.rotation
+        elif not _same_equipment(e, new):
+            kept += 1
+    if kept:
+        return [f'{pole.post_number}: 직접 고친 장력장치 {kept}개는 회전각을 그대로 두었습니다 '
+                '(무효선 방향이 바뀌었으면 직접 고치세요).']
+    return []
 
 
 def _bracket_signature(brackets):
