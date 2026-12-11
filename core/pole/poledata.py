@@ -68,9 +68,11 @@ class PoleDATA:
     # (core/airjoint/tunnel_anchor.py, rebuild 가 정함). 무효선 끝도 이 측점으로
     anchor_dpos: float = 0.0
     # 복선 터널 가운데 하수강 하나 (core/pole/tunnel_shared_hanger.py, rebuild 가 정함): 본선 전주 하수강을 옮긴 거리,
-    # 상선 전주에서 뺀 하수강 (원래 자리 — 되돌릴 때 다시 씀)
+    # 상선 전주에서 뺀 하수강 [(브래킷, 하수강, 'mast'|'fitting')] (원래 자리 — 되돌릴 때 다시 씀).
+    # removed_mast 는 이전 기록 (일반개소 기둥 자리만 뺐던 때 — 읽어서 되돌리기만)
     mast_shift: float = 0.0
     removed_mast: object = None
+    removed_hangers: list | None = None
 
     @property
     def station_offsets(self):
