@@ -223,6 +223,18 @@ else:
         rd.apply(); app.update()
         check('경간 재배치 최대 경간으로 되돌림')
 
+# 전주번호 정리: 번호를 흐트러뜨린 뒤(직접 바꾼 번호) 측점 순서대로 다시 매김
+_pe.rename(runner, cand, 'SMOKE'); ed.commit_change()
+ed.open_renumber(); nd = ed.renumber_dialog; app.update()
+n_rows = len(nd.tree.get_children())
+print(f'     전주번호 정리 미리보기 {n_rows}행')
+if n_rows < 1:
+    failures.append('전주번호 정리 미리보기에 바꾼 번호가 없음')
+nd.apply(); app.update()
+check(f'전주번호 정리 {n_rows}개')
+if any(_pe.plan_renumber(runner, list(runner.poledata)).values()):
+    failures.append('전주번호 정리 뒤에도 바꿀 번호가 남음')
+
 # 3~5) 구간 편집기: 에어조인트 추가(→ 흐름방지 재계산)·삭제, 에어섹션 단일/이중, 흐름방지 수동 추가·삭제
 from core import section_edit  # noqa: E402
 from event.events import MODEL_CHANGED, POLE_SELECTED  # noqa: E402

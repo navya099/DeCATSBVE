@@ -15,6 +15,7 @@
 건식게이지 변경은 게이지 위치(x = ±게이지)에 있던 구성품만 새 게이지로 옮기고 나머지 편집은 유지한다.
 '자동 구성으로 되돌리기'는 그 전주의 구성품을 자동 배치 규칙으로 다시 만든다.
 """
+import re
 from dataclasses import dataclass
 
 from core.airjoint.airjoint_processor import AirJointProcessor
@@ -1052,6 +1053,60 @@ def apply_layout(runner, lo, hi, old, layout, alignment):
     if hi.section is None:
         notices += filter(None, [_alternation_notice(poles, hi)])
     return notices
+
+
+# ── 전주번호 정리 ─────────────────────
+_AUTO_NUMBER = re.compile(r'^\d+-\d+([DU])$')
+
+
+def numbering_rule(poles):
+    """자동 배치와 같은 전주번호: {km}-{그 km 안 순번}{D/U} — 측점 순.
+    D/U 는 지금 번호가 자동 배치 형식(예: 3-12D)이면 그 글자 그대로 (정거장 빔 전주처럼 나중에 건식게이지 방향이
+    바뀐 전주도 처음 번호 유지), 아니면(추가한 '-1' 전주 등) 건식게이지 방향 (음수 D 좌측 / 양수 U 우측)"""
+    numbers, prev_km, count = [], None, 0
+    for p in poles:
+        km = int(float(p.pos) // 1000)
+        count = count + 1 if km == prev_km else 1
+        prev_km = km
+        m = _AUTO_NUMBER.match(str(getattr(p, 'post_number', '') or ''))
+        side = m.group(1) if m else ('D' if p.gauge < 0 else 'U')
+        numbers.append(f'{km}-{count}{side}')
+    return numbers
+
+
+def _track_numbers(runner, track):
+    """트랙 전주의 새 번호 목록. 본선·상선은 numbering_rule, 다선 선로(railN)는 정거장 편집과 같이
+    같은 측점 본선 전주의 (새) 번호-N, 본선 전주가 없으면 '측점-N'"""
+    from core.tracks import parse_rail_track
+    poles = runner.poledata.get(track, []) or []
+    key = parse_rail_track(track)
+    if key is None:
+        return numbering_rule(poles)
+    main = runner.poledata.get('main', []) or []
+    by_pos = {float(p.pos): n for p, n in zip(main, numbering_rule(main))}
+    return [f'{by_pos[float(p.pos)]}-{key}' if float(p.pos) in by_pos else f'{p.pos:g}-{key}' for p in poles]
+
+
+def plan_renumber(runner, tracks):
+    """전주번호를 측점 순서대로 다시 매길 때 바뀌는 것 {트랙: [(전주, 지금 번호, 새 번호)]} (바뀌지 않는 전주는 빠짐).
+    경간 재배치·구간 멀리 옮기기·전주 추가 뒤 섞이거나 '-1' 이 붙은 번호를 자동 배치 규칙으로 정리한다.
+    다선 선로 번호는 본선 번호를 따르므로 본선을 정리하면 다선 선로도 같이 정리하는 것이 좋다"""
+    plan = {}
+    for track in tracks:
+        poles = runner.poledata.get(track, []) or []
+        plan[track] = [(p, p.post_number, n) for p, n in zip(poles, _track_numbers(runner, track))
+                       if p.post_number != n]
+    return plan
+
+
+def renumber(runner, tracks):
+    """plan_renumber 대로 전주번호를 바꾼다 (번호는 표시·출력 주석용 — 구간·전선·흐름방지는 전주 자체로 이어져 있어 그대로).
+    호출 측에서 rebuild. 반환: 바꾼 전주 수"""
+    plan = plan_renumber(runner, tracks)
+    for changes in plan.values():
+        for pole, _, new in changes:
+            pole.post_number = new
+    return sum(len(c) for c in plan.values())
 
 
 # ── 브래킷 형식 (I/O/F · 구조물별 오브젝트) ─────────────────────
