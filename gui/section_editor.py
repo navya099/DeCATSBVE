@@ -250,7 +250,7 @@ class SectionMoveDialog(tk.Toplevel):
         super().__init__(editor)
         self.editor, self.instance = editor, instance
         self.title(f'구간 이동 — {instance.label}')
-        self.geometry("640x420")
+        self.geometry("680x470")
         self.transient(editor)
         poles = instance.poles
         ttk.Label(self, text=f'{track_label(instance.track)} {instance.label}  '
@@ -297,9 +297,14 @@ class SectionMoveDialog(tk.Toplevel):
             self.span_vars.append(span)
             var.trace_add('write', lambda *_: self._validate())
 
+        self.far_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(self, text="멀리 옮기기 — 앞뒤 일반 전주를 최대 경간으로 다시 나눔 (옛 자리는 채우고, 새 자리에 걸리는 전주는 삭제)",
+                        variable=self.far_var, command=self._validate).pack(fill="x", padx=10, pady=(4, 0))
+        self.far_plan = None
         self.problem_var = tk.StringVar()
-        ttk.Label(self, textvariable=self.problem_var, foreground="#b91c1c", wraplength=600,
-                  justify="left").pack(fill="x", padx=10, pady=4)
+        self.problem_label = ttk.Label(self, textvariable=self.problem_var, foreground="#b91c1c", wraplength=600,
+                                       justify="left")
+        self.problem_label.pack(fill="x", padx=10, pady=4)
         buttons = ttk.Frame(self)
         buttons.pack(fill="x", padx=10, pady=(0, 10))
         ttk.Button(buttons, text="취소", command=self.destroy).pack(side="right")
@@ -355,12 +360,35 @@ class SectionMoveDialog(tk.Toplevel):
             before = positions[i - 1] if i else (prev.pos if prev is not None else None)
             span.set('' if before is None else f'{positions[i] - before:g}m')
         problems = [] if positions != [p.pos for p in poles] else ['측점을 바꾸세요.']
-        if not problems:
+        self.far_plan = None
+        if problems:
+            text = problems[0]
+        elif self.far_var.get():
+            problems, text = self._validate_far(positions)
+        else:
             problems = section_edit.check_move(self.editor.runner, self.instance, positions, alignment_for)
-        nxt = self._outer(1)
-        tail = '' if nxt is None else f'  (마지막 전주 → {nxt.post_number}: {nxt.pos - positions[-1]:g}m)'
-        self.problem_var.set('\n'.join(problems) or f'이동 가능{tail}')
+            nxt = self._outer(1)
+            tail = '' if nxt is None else f'  (마지막 전주 → {nxt.post_number}: {nxt.pos - positions[-1]:g}m)'
+            text = '\n'.join(problems) or f'이동 가능{tail}'
+            if problems and ('앞이어야' in text or '뒤여야' in text):
+                text += '\n앞뒤 일반 전주를 넘어 옮기려면 "멀리 옮기기"를 켜세요.'
+        self.problem_var.set(text)
+        self.problem_label.configure(foreground="#b91c1c" if problems else "#374151")
         self.btn_apply.state(['disabled'] if problems else ['!disabled'])
+
+    def _validate_far(self, positions):
+        """멀리 옮기기 미리보기 → (문제 목록, 표시 문구)"""
+        try:
+            plan = section_edit.plan_far_move(self.editor.runner, self.instance, positions, alignment_for)
+        except ValueError as e:
+            return [str(e)], str(e)
+        if not plan.ok:
+            return plan.problems, '\n'.join(plan.problems)
+        self.far_plan = plan
+        lines = [f'다시 나누는 범위: {plan.lo.post_number}({plan.lo.pos:g}m) ~ {plan.hi.post_number}({plan.hi.pos:g}m), '
+                 f'앞 일반 전주 {len(plan.left)}개 · 뒤 {len(plan.right)}개 '
+                 f'(기존 {len(plan.normals)}개 다시 씀, 추가 {plan.added}, 삭제 {len(plan.removed)})']
+        return [], '\n'.join(lines + plan.notices[:4] + ([f'… 외 {len(plan.notices) - 4}건'] if len(plan.notices) > 4 else []))
 
     def _outer(self, side):
         """구간 바깥 앞(−1)·뒤(+1) 전주"""
@@ -371,12 +399,18 @@ class SectionMoveDialog(tk.Toplevel):
     # ── 적용 ─────────────────────────────────────────
     def apply(self):
         inst = self.instance
+        far = self.far_var.get()
         try:
-            notices = section_edit.move_section(self.editor.runner, inst, self.positions(), alignment_for)
+            if far:
+                if self.far_plan is None:
+                    return
+                notices = section_edit.far_move_section(self.editor.runner, self.far_plan, alignment_for)
+            else:
+                notices = section_edit.move_section(self.editor.runner, inst, self.positions(), alignment_for)
         except ValueError as e:
             messagebox.showerror('구간 이동', str(e), parent=self)
             return
-        mode = '통째로' if self.mode_var.get() == self.KEEP else '전주별'
+        mode = ('통째로' if self.mode_var.get() == self.KEEP else '전주별') + (', 멀리 — 앞뒤 재배치' if far else '')
         self.editor._commit(f'{inst.label} 이동({mode}): {track_label(inst.track)} '
                             f'{inst.poles[0].pos}~{inst.poles[-1].pos}m')
         if notices:

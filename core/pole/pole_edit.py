@@ -957,11 +957,17 @@ def plan_respan(runner, start, end, mode=RESPAN_MAX, count=None):
     plan = RespanPlan(start.track, start, end, old, positions, problems, notices)
     if problems:
         return plan
+    problems += _chain_span_problems(runner, [start.pos, *positions, end.pos], start.structure, notices)
+    return plan
+
+
+def _chain_span_problems(runner, points, first_structure, notices):
+    """이어지는 측점들의 경간마다 경간표 검사 (첫 경간은 first_structure, 나머지는 시작 측점 구조물).
+    없는 경간은 (경간, 구조물) 별로 묶은 문제 문구 목록으로, 설계 최대 경간 초과는 notices 에 추가"""
     from core.structure.define_structure import isbridge_tunnel
-    points = [start.pos, *positions, end.pos]
     missing = {}                  # (경간, 구조물) → 몇 번째 경간들 (같은 문구를 경간마다 되풀이하지 않도록)
     for k, (a, b) in enumerate(zip(points, points[1:])):
-        structure = start.structure if k == 0 else isbridge_tunnel(a, runner.structure_list)
+        structure = first_structure if k == 0 else isbridge_tunnel(a, runner.structure_list)
         span = _clean_pos(round(b - a, 6))
         try:
             _check_span(runner, span, structure, '')
@@ -969,9 +975,8 @@ def plan_respan(runner, start, end, mode=RESPAN_MAX, count=None):
             missing.setdefault((span, structure), []).append(k + 1)
             continue
         notices += filter(None, [span_limit_notice(runner, a, b, f'{k + 1}번째')])
-    for (span, structure), nums in missing.items():
-        problems.append(f'경간 {span:g}m 가 {structure} 경간표에 없습니다 ({", ".join(map(str, nums))}번째 경간).')
-    return plan
+    return [f'경간 {span:g}m 가 {structure} 경간표에 없습니다 ({", ".join(map(str, nums))}번째 경간).'
+            for (span, structure), nums in missing.items()]
 
 
 def respan(runner, plan, alignment):
@@ -979,49 +984,60 @@ def respan(runner, plan, alignment):
     남으면 뒤쪽을 삭제, 모자라면 새 전주를 추가한다 (전주번호 = 앞 전주번호-1, -2…).
     사이 전주 기본 타입은 시작 전주부터 I/O 번갈아 맞춘다 (F 는 그대로). 시작 전주 장력장치 회전각은 새 다음 전주로.
     반환: 안내 문구 목록"""
+    if not plan.ok:
+        raise ValueError('\n'.join(plan.problems))
+    layout = [(p, pos) for p, pos in zip(plan.kept, plan.positions)]
+    layout += [(None, pos) for pos in plan.positions[len(plan.kept):]]
+    return apply_layout(runner, plan.start, plan.end, plan.old, layout, alignment) + plan.notices
+
+
+def apply_layout(runner, lo, hi, old, layout, alignment):
+    """lo~hi(그대로 두는 전주) 사이를 새 배치로 바꾼다 — 경간 재배치·구간 멀리 옮기기 공통.
+    old: 지금 사이 전주들 (미리보기 뒤에 바뀌었으면 거부), layout: 새 사이 배치 [(기존 전주 또는 None(새 전주), 측점)] (측점 순).
+    old 중 layout 에 없는 전주는 삭제. 기존 전주는 move_poles 와 같은 규칙으로 옮기고(편집 유지), 새 전주는 앞 전주번호-k.
+    일반 전주 기본 타입은 앞 전주와 I/O 번갈아 (F 그대로), 장력장치 회전각은 새 자리·다음 전주로. 반환: 안내 문구 목록"""
     from core.alignment.alignment import as_alignment
     from core.pole.pole_updator import PoleUpdator
     from core.structure.define_structure import isbridge_tunnel
 
-    if not plan.ok:
-        raise ValueError('\n'.join(plan.problems))
-    poles, i = _track_poles(runner, plan.start)
-    _, j = _track_poles(runner, plan.end)
-    if [id(p) for p in poles[i + 1:j]] != [id(p) for p in plan.old]:
+    poles, i = _track_poles(runner, lo)
+    _, j = _track_poles(runner, hi)
+    if [id(p) for p in poles[i + 1:j]] != [id(p) for p in old]:
         raise ValueError('미리보기 뒤에 전주가 바뀌었습니다. 다시 미리보기 하세요.')
     al = as_alignment(alignment)
-    kept, removed = plan.kept, plan.removed
+    track = lo.track
+    kept = [p for p, _ in layout if p is not None]
+    removed = [p for p in old if all(p is not q for q in kept)]
     tag = (lambda p: f'{p.post_number}: ')
     before = {id(p): (p.structure, (p.radius, p.cant), _auto_brackets(runner, p, al)) for p in kept}
-    anchor_poles = [p for p in (plan.start, *kept) if _anchors(p)]
+    anchor_poles = [p for p in (lo, *kept) if _anchors(p)]
     old_anchors = {id(p): _auto_anchors(runner, p, al) for p in anchor_poles}
 
-    for p in removed:
-        poles.remove(p)
-    new_pos = {id(p): pos for p, pos in zip(kept, plan.positions)}
+    new_pos = {id(p): _clean_pos(pos) for p, pos in layout if p is not None}
     new_structure = {id(p): isbridge_tunnel(new_pos[id(p)], runner.structure_list) for p in kept}
     notices, regenerated = _relocate(runner, kept, new_pos, new_structure, al, before, tag)
 
-    taken = {p.post_number for p in poles}
-    stem = (kept[-1] if kept else plan.start).post_number
-    idx = poles.index(plan.end)
-    k, added = 1, []
-    for pos in plan.positions[len(kept):]:
-        while f'{stem}-{k}' in taken:
-            k += 1
-        post_number = f'{stem}-{k}'
-        taken.add(post_number)
-        structure = isbridge_tunnel(pos, runner.structure_list)
-        gauge = runner.dataprocessor.get_pole_gauge(structure) * _structure_side(runner, plan.track, structure)
-        pole = _create_pole(runner, plan.track, pos, post_number, gauge, 'I', al)
-        poles.insert(idx, pole)
-        idx += 1
-        added.append(pole)
+    taken = {p.post_number for p in poles if all(p is not q for q in removed)}
+    chain, added, stem, k = [], [], lo.post_number, 1
+    for p, pos in layout:
+        if p is None:
+            while f'{stem}-{k}' in taken:
+                k += 1
+            taken.add(f'{stem}-{k}')
+            structure = isbridge_tunnel(pos, runner.structure_list)
+            gauge = runner.dataprocessor.get_pole_gauge(structure) * _structure_side(runner, track, structure)
+            p = _create_pole(runner, track, _clean_pos(pos), f'{stem}-{k}', gauge, 'I', al)
+            added.append(p)
+        else:
+            stem, k = p.post_number, 1
+        chain.append(p)
+    poles[i + 1:j] = chain
     PoleUpdator.update_all(poles, al)
 
-    prev = plan.start
-    for p in (*kept, *added):
-        if p.base_type in ('I', 'O') and prev.base_type in ('I', 'O') and p.base_type == prev.base_type:
+    prev = lo
+    for p in chain:
+        if (p.section is None and p.base_type in ('I', 'O') and prev.base_type in ('I', 'O')
+                and p.base_type == prev.base_type):
             want = 'O' if prev.base_type == 'I' else 'I'
             notices += [tag(p) + n for n in set_base_type(runner, p, want, al) if '지그재그' not in n]
         prev = p
@@ -1033,9 +1049,9 @@ def respan(runner, plan, alignment):
         notices.append(f'삭제한 전주: {", ".join(p.post_number for p in removed)}')
     if added:
         notices.append(f'추가한 전주: {", ".join(p.post_number for p in added)}')
-    if plan.end.section is None:
-        notices += filter(None, [_alternation_notice(poles, plan.end)])
-    return notices + plan.notices
+    if hi.section is None:
+        notices += filter(None, [_alternation_notice(poles, hi)])
+    return notices
 
 
 # ── 브래킷 형식 (I/O/F · 구조물별 오브젝트) ─────────────────────
