@@ -10,6 +10,7 @@ from event.events import MODEL_CHANGED, POLE_SELECTED, POLES_SELECTED, WIRE_SELE
 from gui.flow import FlowFrame
 from gui.pole_add_ui import PoleADDUI
 from gui.pole_assembler import PoleEditor
+from gui.renumber_dialog import RenumberDialog
 from gui.respan_dialog import RespanDialog
 from gui.section_editor import SectionEditor
 from gui.wireeditor import WireEditor
@@ -78,6 +79,7 @@ class AutoPoleEditor(tk.Frame):
                               ("전주 추가", self.add_pole),
                               ("전주 삭제", self.delete_pole),
                               ("경간 재배치…", self.open_respan),
+                              ("전주번호 정리…", self.open_renumber),
                               ("파일에서 전주 추가", self.add_pole_with_file),
                               ("구간 편집 (에어조인트·에어섹션·흐름방지)", self.open_section_editor),
                               ("정거장 편집", self.open_station_editor)):
@@ -443,6 +445,12 @@ class AutoPoleEditor(tk.Frame):
             if start is end:
                 start, end = poles[max(0, poles.index(start) - 1)], start
         self.respan_dialog = RespanDialog(self, track, start, end)
+
+    def open_renumber(self):
+        """전주번호 정리 창 (기본: 데이터가 있는 모든 트랙)"""
+        if not self.runner or not any(self.runner.poledata.values()):
+            return
+        self.renumber_dialog = RenumberDialog(self)
 
     def delete_pole(self):
         track = self._current_track()
