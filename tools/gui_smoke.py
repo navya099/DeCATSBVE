@@ -308,6 +308,29 @@ if len(aj) == 1:
     check('구간 편집: 에어조인트 전주별 측점 지정 (원래 자리)')
     if [q.pos for q in aj[0].poles] != origin:
         failures.append('구간 전주별 측점 지정 반영 안 됨')
+    # 멀리 옮기기: 통째로 다음 일반 전주 너머(+경간 2개)로 → 경간 재배치, 다시 원래 자리로
+    far_shift = next((d for d in (120, 90, 150, -120) if section_edit.plan_far_move(
+        runner, aj[0], [v + d for v in origin], alignment_for).ok), None)
+    if far_shift is None:
+        print('     (멀리 옮기기 가능한 거리 없음 — 건너뜀)')
+    else:
+        for label, target in ((f'{far_shift:+}m', [v + far_shift for v in origin]), ('원래 자리', origin)):
+            iid = next(i for i, inst in sx._instances.items() if inst.track == 'main' and inst.kind
+                       and inst.kind.id == 'airjoint_2span' and any(q is aj[0].poles[0] for q in inst.poles))
+            sx.list_tree.selection_set(iid); sx._update_list_buttons()
+            sx.move_selected(); md = sx.move_dialog; app.update()
+            md.mode_var.set(md.EACH); md._mode_changed()
+            for var, v in zip(md.pos_vars, target):
+                var.set(f'{v:g}')
+            md.far_var.set(True); md._validate(); app.update()
+            if 'disabled' in md.btn_apply.state():
+                failures.append(f'구간 멀리 옮기기 {label} 막힘: {md.problem_var.get()}')
+                md.destroy()
+                break
+            md.apply(); app.update()
+            check(f'구간 편집: 에어조인트 멀리 옮기기 {label}')
+            if [q.pos for q in aj[0].poles] != target:
+                failures.append(f'구간 멀리 옮기기 {label} 반영 안 됨')
 # 겹치는 위치에서는 추가 버튼 비활성 + 문제 표시
 select('main', aj[0].poles[2].pos); app.update()
 if 'disabled' not in sx.btn_add.state() or not sx.problem_var.get():

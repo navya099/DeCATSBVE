@@ -279,6 +279,125 @@ def move_section(runner, instance, positions, alignment_for):
     return move_poles(runner, _section_moves(instance, positions), alignment_for(runner, instance.track))
 
 
+@dataclass
+class FarMovePlan:
+    """구간 멀리 옮기기 미리보기: 구간 전주를 새 측점으로 옮기고, 앞뒤 고정 전주(lo, hi) 사이의 일반 전주를
+    최대 경간으로 다시 나눈다 (옛 자리는 채우고, 새 자리에 걸리는 일반 전주는 빠짐). problems 가 있으면 적용 불가"""
+    instance: object
+    positions: list               # 구간 전주 새 측점
+    lo: object                    # 앞쪽 그대로 두는 전주 (다른 구간·흐름방지 등 고정 전주, 선로 끊김·트랙 처음)
+    hi: object                    # 뒤쪽 그대로 두는 전주
+    old: list                     # 지금 lo~hi 사이 전주 (구간 전주 포함)
+    left: list                    # lo ~ 구간 첫 전주 사이 새 일반 전주 측점
+    right: list                   # 구간 끝 전주 ~ hi 사이 새 일반 전주 측점
+    problems: list
+    notices: list
+
+    @property
+    def ok(self):
+        return not self.problems
+
+    @property
+    def normals(self):
+        return [p for p in self.old if all(p is not q for q in self.instance.poles)]
+
+    @property
+    def layout(self):
+        """새 사이 배치 [(전주 또는 None, 측점)] — 기존 일반 전주를 앞에서부터 다시 씀"""
+        normals = iter(self.normals)
+        def take(pos):
+            return next(normals, None), pos
+        head = [take(pos) for pos in self.left]
+        body = list(zip(self.instance.poles, self.positions))
+        return head + body + [take(pos) for pos in self.right]
+
+    @property
+    def removed(self):
+        used = [p for p, _ in self.layout if p is not None]
+        return [p for p in self.normals if all(p is not q for q in used)]
+
+    @property
+    def added(self):
+        return sum(1 for p, _ in self.layout if p is None)
+
+
+def _far_end(poles, index, step):
+    """index 전주에서 step 방향으로 이어진 일반 전주를 지나 처음 만나는 고정 전주(또는 선로 끊김·트랙 끝 전주)"""
+    from core.pole.pole_edit import _respan_fixed
+    k = index
+    while 0 <= k + step < len(poles):
+        a, b = (poles[k + step], poles[k]) if step < 0 else (poles[k], poles[k + step])
+        if a.next_pole is not b:
+            break
+        k += step
+        if _respan_fixed(poles[k]):
+            break
+    return k
+
+
+def plan_far_move(runner, instance, positions, alignment_for):
+    """구간 멀리 옮기기 미리보기 (반영 안 함). positions: 구간 전주마다 새 측점 (shifted_positions 또는 직접 지정).
+    앞뒤로 가장 가까운 고정 전주(다른 구간·흐름방지·복주·정거장 빔, 선로 끊김·트랙 끝) 사이에서만 옮길 수 있다.
+    반환: FarMovePlan"""
+    from core.alignment.alignment import as_alignment
+    from core.pole import pole_edit as pe
+    _section_moves(instance, positions)                  # 종류·개수·숫자·바뀐 값 검사
+    positions = [pe._clean_pos(v) for v in positions]
+    group = instance.poles
+    poles = runner.poledata[instance.track]
+    a = next(i for i, p in enumerate(poles) if p is group[0])
+    b = next(i for i, p in enumerate(poles) if p is group[-1])
+    problems, notices = [], []
+    if any(getattr(p, 'support', 'mast') != 'mast' for p in group):
+        problems.append('정거장 빔 지지 구간 전주는 정거장 편집에서 옮기세요.')
+    lo_i, hi_i = _far_end(poles, a, -1), _far_end(poles, b, 1)
+    lo, hi = poles[lo_i], poles[hi_i]
+    plan = FarMovePlan(instance, positions, lo, hi, poles[lo_i + 1:hi_i], [], [], problems, notices)
+    if lo is group[0] or hi is group[-1]:
+        problems.append(f'구간 {"앞" if lo is group[0] else "뒤"}쪽에 이어진 전주가 없어 주변을 다시 나눌 수 없습니다.')
+        return plan
+    al = as_alignment(alignment_for(runner, instance.track))
+    if not (al.start <= positions[0] and positions[-1] <= al.end):
+        problems.append(f'선형 범위({al.start:g}~{al.end:g}m) 밖입니다.')
+    edges = [(pos + pe._half_twin(p)[0], pos + pe._half_twin(p)[1]) for p, pos in zip(group, positions)]
+    if any(x[1] >= y[0] for x, y in zip(edges, edges[1:])):
+        problems.append('구간 전주 측점은 순서대로 커져야 합니다 (복주는 전주끼리 겹치지 않게).')
+    if lo.pos + pe._half_twin(lo)[1] >= edges[0][0]:
+        problems.append(f'앞쪽 고정 전주 {lo.post_number}({lo.pos:g}m{_why_fixed(lo)})를 넘어갈 수 없습니다 '
+                        f'— {lo.pos:g}m 보다 뒤로.')
+    if hi.pos + pe._half_twin(hi)[0] <= edges[-1][1]:
+        problems.append(f'뒤쪽 고정 전주 {hi.post_number}({hi.pos:g}m{_why_fixed(hi)})를 넘어갈 수 없습니다 '
+                        f'— {hi.pos:g}m 보다 앞으로.')
+    if problems:
+        return plan
+    plan.left = pe._respan_positions(runner, instance.track, lo.pos, positions[0], pe.RESPAN_MAX, None)
+    plan.right = pe._respan_positions(runner, instance.track, positions[-1], hi.pos, pe.RESPAN_MAX, None)
+    points = [lo.pos, *plan.left, *positions, *plan.right, hi.pos]
+    problems += pe._chain_span_problems(runner, points, lo.structure, notices)
+    return plan
+
+
+def _why_fixed(pole):
+    if pole.section is not None:
+        return f', {pole.section}'
+    if getattr(pole, 'flowstop', None) is not None:
+        return f', {pole.flowstop}'
+    if pole.twin is not None:
+        return ', 복주'
+    if getattr(pole, 'support', 'mast') != 'mast':
+        return ', 정거장 빔'
+    return ', 선로 끝'
+
+
+def far_move_section(runner, plan, alignment_for):
+    """plan_far_move 미리보기를 반영 (구간 전주 이동 + 앞뒤 일반 전주 다시 나눔). 호출 측에서 rebuild. 반환: 안내 문구"""
+    from core.pole.pole_edit import apply_layout
+    if not plan.ok:
+        raise ValueError('\n'.join(plan.problems))
+    return apply_layout(runner, plan.lo, plan.hi, plan.old, plan.layout,
+                        alignment_for(runner, plan.instance.track)) + plan.notices
+
+
 def kind_of_pole(runner, pole):
     """전주가 속한 구간 종류 (에어조인트·에어섹션). 없으면 None"""
     for inst in find_sections(runner, pole.track):
@@ -293,5 +412,6 @@ def section_tag_label(tag):
 
 __all__ = ['SECTION_KINDS', 'SectionKind', 'register_kind', 'SectionInstance', 'find_sections', 'AddPlan',
            'plan_add', 'plan_add_tracks', 'apply_add', 'remove', 'kind_of_pole', 'CATEGORY_TEXT',
-           'section_of', 'shifted_positions', 'check_move', 'move_section',
+           'section_of', 'shifted_positions', 'check_move', 'move_section', 'FarMovePlan', 'plan_far_move',
+           'far_move_section',
            'SectionType']
