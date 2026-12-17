@@ -14,6 +14,7 @@ import pandas as pd
 #  아래 import들은 원본 프로젝트 구조에 맞게 유지
 # ──────────────────────────────────────────────
 from bve.bvecsv import BVECSV
+from core.history import EditHistory, take_label
 from core.manual_pole_runner import ManualRunner
 from core.runner import AutoRunner
 from core.tracks import csv_file_names, rail_index, track_keys, track_label
@@ -263,9 +264,17 @@ class AutoPoleApp(tk.Tk):
 
         # 원본 객체들 (실제 사용 시 주석 해제)
         self.events = EventController()
+        # 편집 되돌리기: 편집마다(MODEL_CHANGED) runner 상태 기록 (core/history.py)
+        self.history = EditHistory()
+        self._restoring = False
 
         self._apply_ttk_style()
         self._build_ui()
+        self.events.bind(MODEL_CHANGED, self._record_history)
+        self.editor.undo_handler, self.editor.redo_handler = self.undo, self.redo
+        for seq, handler in (("<Control-z>", self.undo), ("<Control-Z>", self.undo),
+                             ("<Control-y>", self.redo), ("<Control-Y>", self.redo)):
+            self.bind_all(seq, lambda e, h=handler: self._history_key(e, h))
 
     # ────────────────────────────────────────
     #  ttk 스타일
@@ -861,13 +870,68 @@ class AutoPoleApp(tk.Tk):
             self.log_append(f"❌ {e}", "ERROR")
 
     def _show_new_runner(self):
-        """새 runner(실행/로드 결과)를 편집기·배치도에 연결하고 MODEL_CHANGED 로 갱신"""
+        """새 runner(실행/로드 결과)를 편집기·배치도에 연결하고 MODEL_CHANGED 로 갱신. 되돌리기 기록은 여기서 새로 시작"""
         self.editor.runner = self.runner
         self.plotter.runner = self.runner
         self.editor.selected_pole = None
         self.plotter.selected_epole = None
         self.plotter.selected_pole = None
-        self.events.emit(MODEL_CHANGED)
+        self.history.reset(self.runner)
+        self._emit_restored()
+
+    # ── 되돌리기·다시 실행 ─────────────────────────
+    def _record_history(self):
+        if self._restoring or self.runner is None:
+            return
+        self.history.record(self.runner, take_label(self.runner))
+        self._update_history_buttons()
+
+    def _emit_restored(self):
+        """상태를 바꾼 뒤(되돌리기·새 runner) 화면 갱신 — 이 갱신은 기록하지 않음"""
+        self._restoring = True
+        try:
+            self.events.emit(MODEL_CHANGED)
+        finally:
+            self._restoring = False
+        self._update_history_buttons()
+
+    def _history_key(self, event, handler):
+        """Ctrl+Z / Ctrl+Y — 글자 입력 칸에 커서가 있을 때는 그 칸의 입력으로 두고 모델은 건드리지 않음"""
+        if event.widget.winfo_class() in ('Entry', 'TEntry', 'Text', 'TCombobox', 'Spinbox', 'TSpinbox'):
+            return None
+        handler()
+        return "break"
+
+    def undo(self):
+        self._step(self.history.undo, '되돌림')
+
+    def redo(self):
+        self._step(self.history.redo, '다시 실행')
+
+    def _step(self, action, verb):
+        if self.runner is None:
+            return
+        try:
+            label = action(self.runner)
+        except ValueError as e:
+            self._set_status(str(e), "warning")
+            return
+        self.plotter.selected_epole = None      # 전주 객체가 새로 만들어짐 → 편집기가 uid 로 선택을 다시 찾음
+        self.plotter.selected_pole = None
+        self._emit_restored()
+        self.runner.log(f'{"↶" if verb == "되돌림" else "↷"} {verb}: {label}')
+        take_label(self.runner)
+        self._set_status(f'{verb}: {label}', "success")
+
+    def _update_history_buttons(self):
+        editor = getattr(self, 'editor', None)
+        if editor is None or not hasattr(editor, 'btn_undo'):
+            return
+        undo, redo = self.history.undo_label, self.history.redo_label
+        editor.btn_undo.configure(state="normal" if undo else "disabled",
+                                  text=f"↶ 되돌리기 ({self.history.undo_count})" if undo else "↶ 되돌리기")
+        editor.btn_redo.configure(state="normal" if redo else "disabled",
+                                  text=f"↷ 다시 실행 ({self.history.redo_count})" if redo else "↷ 다시 실행")
 
     def save(self):
         if not self.runner or not self.runner.poledata:

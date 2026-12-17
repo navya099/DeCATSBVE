@@ -74,6 +74,14 @@ class AutoPoleEditor(tk.Frame):
         # 버튼
         buttons = FlowFrame(bottom)
         buttons.pack(fill="x")
+        # 되돌리기·다시 실행 (메인 창이 undo_handler/redo_handler 를 연결, 버튼 글자·상태도 메인 창이 갱신)
+        self.undo_handler = self.redo_handler = None
+        self.btn_undo = tk.Button(buttons, text="↶ 되돌리기", state="disabled",
+                                  command=lambda: self.undo_handler and self.undo_handler())
+        self.btn_redo = tk.Button(buttons, text="↷ 다시 실행", state="disabled",
+                                  command=lambda: self.redo_handler and self.redo_handler())
+        buttons.add(self.btn_undo)
+        buttons.add(self.btn_redo)
         for text, command in (("전주 상세 편집", self.open_equipment_editor),
                               ("전선 상세 편집", self.open_wire_editor),
                               ("전주 추가", self.add_pole),
@@ -219,7 +227,8 @@ class AutoPoleEditor(tk.Frame):
                 self.events.emit(WIRE_SELECTED, self.selected_wire)  # 전선 편집기도 새 값으로
         if selected is not None:
             for epoles in self.editable_poles.values():
-                found = next((e for e in epoles if e.pole is selected), None)
+                found = next((e for e in epoles if e.pole is selected), None) or next(
+                    (e for e in epoles if e.pole.uid == getattr(selected, 'uid', None)), None)   # 되돌리기: 새 객체
                 if found:
                     found.which = selected_which if getattr(selected, 'twin', None) is not None else None
                     self.selected_pole = found

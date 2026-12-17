@@ -96,6 +96,9 @@ class BaseRunner:
         raise NotImplementedError("자식 클래스에서 구현하세요")
 
     def log(self, msg):
+        recent = self.__dict__.setdefault('recent_logs', [])   # 되돌리기 설명용 (core/history.take_label)
+        recent.append(str(msg))
+        del recent[:-50]
         if self.log_widget:
             self.log_widget.insert("end", msg + "\n")
             self.log_widget.see("end")
