@@ -150,7 +150,9 @@ class PoleEditor(tk.Toplevel):
         if not self.winfo_exists():
             return
         if self.pole is not None and not self._pole_exists(self.pole):
-            self.pole = None  # 삭제됐거나 다른 전주로 교체됨
+            uid = getattr(self.pole, 'uid', None)   # 되돌리기·다시 실행은 같은 uid 의 새 객체로 바뀜
+            self.pole = next((p for poles in (self.runner.poledata or {}).values() for p in poles
+                              if p.uid == uid), None)  # 없으면 삭제됐거나 다른 전주로 교체됨
         self.refresh()
 
     def _pole_exists(self, pole):

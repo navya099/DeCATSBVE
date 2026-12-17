@@ -153,6 +153,22 @@ pl.move_right()
 check(f'전주 이동 {old}→{p.pos}')
 assert pl.selected_epole.pole is p, '이동 후 선택 래퍼가 새 래퍼로 갱신되지 않음'
 
+# 되돌리기·다시 실행: 같은 runner 객체에 이전 상태를 채움 → 전주는 새 객체, 선택은 uid 로 다시 찾음
+if p.pos != old:   # 이동이 경간표로 막힌 노선은 아래 전주번호 정리에서 확인
+    if str(ed.btn_undo['state']) != 'normal':
+        failures.append('편집 뒤 되돌리기 버튼이 비활성')
+    moved_uid = p.uid
+    app.undo(); app.update()
+    check('되돌리기: 전주 이동')
+    q = next(x for x in runner.poledata['main'] if x.uid == moved_uid)
+    if q.pos != old or ed.selected_pole is None or ed.selected_pole.pole is not q:
+        failures.append(f'되돌리기 뒤 측점·선택 이상 ({q.pos}, {old})')
+    app.redo(); app.update()
+    check('다시 실행: 전주 이동')
+    q = next(x for x in runner.poledata['main'] if x.uid == moved_uid)
+    if q.pos != old + 1 or str(ed.btn_redo['state']) != 'disabled':
+        failures.append('다시 실행 뒤 측점·버튼 이상')
+
 # 2) 전주 삭제: 경간이 경간표를 벗어나면 거부되어야 함
 p = normal_pole('main', 6)
 n_before = len(runner.poledata['main'])
@@ -232,6 +248,14 @@ if n_rows < 1:
     failures.append('전주번호 정리 미리보기에 바꾼 번호가 없음')
 nd.apply(); app.update()
 check(f'전주번호 정리 {n_rows}개')
+n_now = [x.post_number for x in runner.poledata['main']]
+app.undo(); app.update()
+check('되돌리기: 전주번호 정리')
+if 'SMOKE' not in [x.post_number for x in runner.poledata['main']]:
+    failures.append('되돌리기로 전주번호가 돌아오지 않음')
+app.redo(); app.update()
+if [x.post_number for x in runner.poledata['main']] != n_now:
+    failures.append('다시 실행으로 전주번호 정리가 다시 적용되지 않음')
 if any(_pe.plan_renumber(runner, list(runner.poledata)).values()):
     failures.append('전주번호 정리 뒤에도 바꿀 번호가 남음')
 
