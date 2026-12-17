@@ -209,6 +209,7 @@ check('전주 추가 창 취소')
 
 # 경간 재배치: 일반 전주 하나를 고르면 둘러싼 고정 전주 사이 → 사이 전주 +1 개로 고르게, 다시 최대 경간으로
 from core.pole import pole_edit as _pe  # noqa: E402
+from core.pole.bulk_edit import OPS as bulk_ops  # noqa: E402
 
 
 def _inner_count(q):
@@ -238,6 +239,25 @@ else:
     else:
         rd.apply(); app.update()
         check('경간 재배치 최대 경간으로 되돌림')
+
+# 일괄 편집: 여러 행 선택 → 건식게이지 크기, 기본 타입 번갈아, 방향 뒤집기 두 번(원래대로)
+_tree = ed.trees['main']; ed.notebook.select(0)
+_rows = list(_tree.get_children())[3:9]
+_tree.selection_set(_rows); app.update()
+_picked = [ed.unit_of_row('main', r).pole for r in _rows]
+for _op, _value in (('gauge', '3.2'), ('alternate', ''), ('flip', ''), ('flip', '')):
+    ed.open_bulk_edit(); bd = ed.bulk_dialog; app.update()
+    bd.set_op(_op, _value); app.update()
+    if 'disabled' in bd.btn_apply.state():
+        failures.append(f'일괄 편집 {_op} 막힘: {bd.message.get("1.0", "end").strip()}')
+        bd.destroy()
+        continue
+    bd.apply(); app.update()
+    check(f'일괄 편집 {bulk_ops[_op]}')
+    _tree.selection_set([r for r in _tree.get_children() if ed.unit_of_row('main', r).pole in _picked])
+_normal = [q for q in _picked if q.section is None and getattr(q, 'support', 'mast') == 'mast']
+if any(abs(q.gauge) != 3.2 for q in _normal):
+    failures.append('일괄 편집 건식게이지가 반영되지 않음')
 
 # 전주번호 정리: 번호를 흐트러뜨린 뒤(직접 바꾼 번호) 측점 순서대로 다시 매김
 _pe.rename(runner, cand, 'SMOKE'); ed.commit_change()

@@ -7,6 +7,7 @@ from core.pole import pole_edit
 from core.pole import pole_units
 from core.tracks import sort_tracks, track_keys, track_label, track_sort_key
 from event.events import MODEL_CHANGED, POLE_SELECTED, POLES_SELECTED, WIRE_SELECTED
+from gui.bulk_edit_dialog import BulkEditDialog
 from gui.flow import FlowFrame
 from gui.pole_add_ui import PoleADDUI
 from gui.pole_assembler import PoleEditor
@@ -86,6 +87,7 @@ class AutoPoleEditor(tk.Frame):
                               ("전선 상세 편집", self.open_wire_editor),
                               ("전주 추가", self.add_pole),
                               ("전주 삭제", self.delete_pole),
+                              ("일괄 편집…", self.open_bulk_edit),
                               ("경간 재배치…", self.open_respan),
                               ("전주번호 정리…", self.open_renumber),
                               ("파일에서 전주 추가", self.add_pole_with_file),
@@ -454,6 +456,18 @@ class AutoPoleEditor(tk.Frame):
             if start is end:
                 start, end = poles[max(0, poles.index(start) - 1)], start
         self.respan_dialog = RespanDialog(self, track, start, end)
+
+    def open_bulk_edit(self):
+        """여러 전주 일괄 편집: 지금 탭에서 고른 행들 (Shift·Ctrl 클릭으로 여러 개)"""
+        if not self.runner:
+            return
+        track = self._current_track()
+        units = [self.unit_of_row(track, iid) for iid in self.trees[track].selection()]
+        poles = [u.pole for u in units if u is not None]
+        if not poles:
+            messagebox.showinfo('일괄 편집', '편집할 전주를 테이블에서 고르세요 (Shift·Ctrl 클릭으로 여러 개).')
+            return
+        self.bulk_dialog = BulkEditDialog(self, poles)
 
     def open_renumber(self):
         """전주번호 정리 창 (기본: 데이터가 있는 모든 트랙)"""

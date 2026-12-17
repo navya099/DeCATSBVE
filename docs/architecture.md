@@ -39,7 +39,7 @@
 | `main.py` | GUI 진입점 |
 | `core/runner.py`, `core/base_runner.py`, `core/manual_pole_runner.py` | 실행 상태(runner): 입력·설정·결과(poledata·wire_data)·오류 |
 | `core/alignment/` | `Alignment`(측점 → 좌표·계획고·방위, 곡선·구배 조회), 상선 레일 좌표(`rail_alignment`) |
-| `core/pole/` | 전주 데이터(`poledata`), 생성(`pole_processor`, 일반·곡선·터널 처리기), 편집(`pole_edit`), 선형 값(`pole_geometry`), 연결(`pole_updator`), 화면용 전주 단위(`pole_units`) |
+| `core/pole/` | 전주 데이터(`poledata`), 생성(`pole_processor`, 일반·곡선·터널 처리기), 편집(`pole_edit`, 일괄 `bulk_edit`), 선형 값(`pole_geometry`), 연결(`pole_updator`), 화면용 전주 단위(`pole_units`) |
 | `core/airjoint/`, `core/airsection/`, `core/bracket/` | 에어조인트(단주·복주)·에어섹션 브래킷·설비 (공통 `section_bracket_builder`) |
 | `core/mast/` | 기둥·기초·밴드 |
 | `core/wire/` | 전선 생성(`wire_processor`, 구간별 `section_handler` → 에어조인트·에어섹션 공통 `section_wire_base`), 전선 상세 편집(`wire_overrides`) |
@@ -63,7 +63,7 @@
 | 파일 | 화면 |
 |---|---|
 | `gui/maingui.py` | 메인 창: 설정(설계속도·생성 모드·에어조인트 방식·도면 축척·트랙), 실행, CSV·도면 저장, 데이터 저장/로드, 유틸리티(라이브러리·데이터셋·Object 폴더·물량표) |
-| `gui/maineditor.py` | 전주 테이블(복주는 -F/-B 두 행), 셀 편집·전주 추가/삭제/파일 불러오기·경간 재배치(`respan_dialog`)·전주번호 정리(`renumber_dialog`), 편집 후 `commit_change` → `rebuild` |
+| `gui/maineditor.py` | 전주 테이블(복주는 -F/-B 두 행), 셀 편집·전주 추가/삭제/파일 불러오기·경간 재배치(`respan_dialog`)·전주번호 정리(`renumber_dialog`)·일괄 편집(`bulk_edit_dialog`), 편집 후 `commit_change` → `rebuild` |
 | `gui/pole_plotter.py` | 배치도(클릭 선택), 전주 이동(±1m), 미리보기·DXF |
 | `gui/pole_assembler.py` | 전주 상세 편집기(구성품·역할·게이지·자동 구성) |
 | `gui/section_editor.py` | 구간 편집기(에어조인트·에어섹션·흐름방지) |
