@@ -18,7 +18,7 @@
 
 - `ezdxf`: 도면·DXF 변환 테스트 (없으면 skip)
 - `pyqtgraph`(+PyQt5): 미리보기 창 — 자동 테스트는 오브젝트 구성·경로까지, 창은 수동 확인
-- 새 화면(Qt): `tests/test_qt_ui.py`·`tests/test_qt_edit.py`(편집·끌기·저장) (offscreen, pyqtgraph 가 없으면 skip), 좌표는 `tests/test_scene.py` 가 DXF 와, 단면·3D 메시는 `tests/test_mesh_scene.py` 가 미리보기와 비교. 3D 그림 자체는 수동 확인
+- 새 화면(Qt): `tests/test_qt_ui.py`·`tests/test_qt_edit.py`(편집·끌기·저장)·`tests/test_qt_windows.py`(전선·구간·정거장·일괄 편집) (offscreen, pyqtgraph 가 없으면 skip), 좌표는 `tests/test_scene.py` 가 DXF 와, 단면·3D 메시는 `tests/test_mesh_scene.py` 가 미리보기와 비교. 3D 그림 자체는 수동 확인
 - Linux GUI: `xvfb-run -a`, `MPLBACKEND=TkAgg`, 미리보기 `QT_QPA_PLATFORM=offscreen`
 
 ## 출력이 바뀌는 변경

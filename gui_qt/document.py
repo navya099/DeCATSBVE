@@ -90,9 +90,10 @@ class Document(QtCore.QObject):
         return self.runner is not None and self.history.current is not self._saved
 
     # ── 편집 ─────────────────────────────────────────
-    def edit(self, label, action):
+    def edit(self, label, action, partial=False):
         """편집 하나: action(runner) → 재계산 → 기록 → 화면 갱신. action 은 코어 편집 함수를 부르고 안내 문구 목록을 돌려준다.
-        코어가 거부하면(ValueError) 아무것도 바꾸지 않고 failed 로 알린다. 반환: 편집했으면 True"""
+        코어가 거부하면(ValueError) 아무것도 바꾸지 않고 failed 로 알린다. 반환: 편집했으면 True
+        partial: 코어가 도중에 거부할 수 있는 편집(정거장 등) — 거부돼도 마지막 기록 상태로 되돌린다"""
         runner = self.runner
         if runner is None:
             return False
@@ -100,6 +101,9 @@ class Document(QtCore.QObject):
         try:
             notices = list(action(runner) or [])
         except ValueError as e:
+            if partial:
+                self.history.rollback(runner)
+                self._refresh()
             self.failed.emit(label, str(e))
             return False
         except Exception as e:  # noqa: BLE001 - 반쯤 바뀐 상태를 남기지 않는다
