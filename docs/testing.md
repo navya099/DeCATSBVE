@@ -18,6 +18,7 @@
 
 - `ezdxf`: 도면·DXF 변환 테스트 (없으면 skip)
 - `pyqtgraph`(+PyQt5): 미리보기 창 — 자동 테스트는 오브젝트 구성·경로까지, 창은 수동 확인
+- 새 화면(Qt): `tests/test_qt_ui.py` (offscreen, pyqtgraph 가 없으면 skip), 좌표는 `tests/test_scene.py` 가 DXF 와 비교
 - Linux GUI: `xvfb-run -a`, `MPLBACKEND=TkAgg`, 미리보기 `QT_QPA_PLATFORM=offscreen`
 
 ## 출력이 바뀌는 변경

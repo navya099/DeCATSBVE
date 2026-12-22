@@ -46,12 +46,13 @@
 | `core/equipment/anticreepingdevice/` | 흐름방지장치·흐름방지선 |
 | `core/section_edit.py` | 구간(에어조인트·에어섹션·흐름방지) 종류 등록표·조회·추가·삭제 |
 | `core/dataset_edit.py`, `dataset/` | 데이터셋 읽기(`DatasetGetter`), 편집·검사 |
-| `core/drawing/`, `core/quantities.py` | 평면도·종단면도(DXF), 350급 가동브래킷 단면도, 물량표 |
+| `core/drawing/`, `core/quantities.py` | 평면도·종단면도(DXF), 뷰포트 좌표(`scene.py`), 350급 가동브래킷 단면도, 물량표 |
 | `bve/bvecsv.py` | BVE CSV 출력 (`errors` 에 누락 기록) |
 | `enums/` | `SectionType`(구간), `FlowStop`, `ComponentRole`(구성품 역할) |
 | `xref_module/` | 미리보기(BVE CSV 오브젝트 파서·배치·Qt 뷰어), DXF, 인덱스 라이브러리, 오브젝트 경로 |
 | `file_io/` | 파일 읽기·저장, 사용자 설정(`user_settings`) |
 | `gui/` | Tk 화면 (아래) |
+| `gui_qt/` | 새 Qt 화면 (보기 전용, `main_qt.py`) — [`qt_ui_plan.md`](qt_ui_plan.md) |
 | `vms/` | 화면용 래퍼(`EditablePole` 등, 선택 전달용) |
 | `event/` | 이벤트 이름·발행기 |
 | `tools/` | 헤드리스 실행·기하 검증·회귀 비교·GUI 스모크·미리보기 오브젝트 생성 |
