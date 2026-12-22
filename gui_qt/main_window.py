@@ -1,6 +1,6 @@
 """새 메인 창 (Qt): 가운데 뷰포트, 오른쪽 속성창, 아래 전주 테이블·로그 (떼거나 접을 수 있음)
 
-전주를 보고 고칠 수 있다. 실행 설정·구간·전선·정거장 편집과 CSV 저장은 아직 기존 화면(main.py)에서 하고
+전주·전선·구간·정거장을 보고 고칠 수 있다. 실행 설정·데이터셋과 CSV·도면·물량표 저장은 아직 기존 화면(main.py)에서 하고
 .dat 로 주고받는다. 계획: docs/qt_ui_plan.md
 """
 import os
@@ -15,8 +15,12 @@ from gui_qt import commands, theme
 from gui_qt.dialogs import AddPoleDialog
 from gui_qt.document import Document
 from gui_qt.panels import PoleTable, PropertyPanel
+from gui_qt.pole_dialogs import BulkEditDialog, RenumberDialog, RespanDialog
+from gui_qt.sections import SectionPanel
+from gui_qt.stations import StationPanel
 from gui_qt.view3d import SpaceViewport
 from gui_qt.viewports import PlanViewport, ProfileViewport, SectionViewport, ViewportArea
+from gui_qt.wires import WirePanel
 
 Qt = QtCore.Qt
 APP_NAME = 'DeCATSBVE'
@@ -39,11 +43,18 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.properties = PropertyPanel(self.document)
         self.table = PoleTable(self.document)
+        self.wires = WirePanel(self.document)
+        self.sections = SectionPanel(self.document)
+        self.stations = StationPanel(self.document)
         self.log = QtWidgets.QPlainTextEdit(readOnly=True, maximumBlockCount=5000)
         self.properties_dock = self._dock('속성', self.properties, Qt.DockWidgetArea.RightDockWidgetArea)
         self.table_dock = self._dock('전주 테이블', self.table, Qt.DockWidgetArea.BottomDockWidgetArea)
+        self.wire_dock = self._dock('전선', self.wires, Qt.DockWidgetArea.BottomDockWidgetArea)
+        self.section_dock = self._dock('구간', self.sections, Qt.DockWidgetArea.BottomDockWidgetArea)
+        self.station_dock = self._dock('정거장', self.stations, Qt.DockWidgetArea.BottomDockWidgetArea)
         self.log_dock = self._dock('로그', self.log, Qt.DockWidgetArea.BottomDockWidgetArea)
-        self.tabifyDockWidget(self.table_dock, self.log_dock)
+        for dock in (self.wire_dock, self.section_dock, self.station_dock, self.log_dock):
+            self.tabifyDockWidget(self.table_dock, dock)
         self.table_dock.raise_()
         self.setCorner(Qt.Corner.BottomRightCorner, Qt.DockWidgetArea.RightDockWidgetArea)
         self.resizeDocks([self.properties_dock], [330], Qt.Orientation.Horizontal)
@@ -89,6 +100,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.act_delete = action(edit_menu, '전주 삭제', self.delete_pole)
         self.act_back = action(edit_menu, '전주 −1m', lambda: self.nudge(-1), 'Ctrl+Left')
         self.act_forward = action(edit_menu, '전주 +1m', lambda: self.nudge(1), 'Ctrl+Right')
+        edit_menu.addSeparator()
+        self.act_bulk = action(edit_menu, '고른 전주 일괄 편집…', self.open_bulk)
+        self.act_respan = action(edit_menu, '경간 재배치…', self.open_respan)
+        self.act_renumber = action(edit_menu, '전주번호 정리…', self.open_renumber)
+        self.act_load_table = action(edit_menu, '전주 배치표(엑셀) 불러오기…', self.ask_pole_table)
+        edit_menu.addSeparator()
+        self.act_section = action(edit_menu, '구간 추가…', self.sections.open_add)
+        self.act_station = action(edit_menu, '정거장 추가…', self.stations.open_add)
+        self.table_menu = QtWidgets.QMenu(self)
+        self.table_menu.addActions([self.act_bulk, self.act_respan, self.act_section])
+        self.table_menu.addSeparator()
+        self.table_menu.addActions([self.act_add, self.act_delete])
+        self.table.menu_requested.connect(self.table_menu.popup)
         toolbar = self.addToolBar('도구')
         toolbar.setObjectName('도구')
         toolbar.addActions([self.act_open, self.act_save])
@@ -106,7 +130,8 @@ class MainWindow(QtWidgets.QMainWindow):
             action.setShortcut(QtGui.QKeySequence(key))
             action.triggered.connect(lambda _checked=False, d=delta: self.document.step(d))
         view_menu.addSeparator()
-        for dock in (self.properties_dock, self.table_dock, self.log_dock):
+        for dock in (self.properties_dock, self.table_dock, self.wire_dock, self.section_dock, self.station_dock,
+                     self.log_dock):
             view_menu.addAction(dock.toggleViewAction())
 
     # ── 노선 ─────────────────────────────────────────
@@ -190,14 +215,16 @@ class MainWindow(QtWidgets.QMainWindow):
             act.setToolTip(f'{name}: {label}' if label else name)
         self.act_save.setEnabled(doc.dirty)
         self.act_save_as.setEnabled(doc.runner is not None)
-        self.act_add.setEnabled(doc.runner is not None)
+        for act in (self.act_add, self.act_bulk, self.act_respan, self.act_renumber, self.act_load_table,
+                    self.act_section, self.act_station):
+            act.setEnabled(doc.runner is not None)
         for act in (self.act_delete, self.act_back, self.act_forward):
             act.setEnabled(doc.unit is not None)
 
     def ask_add_pole(self):
         """고른 전주 뒤에 (없으면 지금 표의 트랙 끝에) 추가"""
         doc = self.document
-        track = doc.track if doc.unit is not None else list(self.table.tables)[self.table.currentIndex()]
+        track = doc.track if doc.unit is not None else self.table.current_track
         poles = doc.runner.poledata[track]
         after = doc.unit.pole if doc.unit is not None else (poles[-1] if poles else None)
         try:
@@ -211,6 +238,41 @@ class MainWindow(QtWidgets.QMainWindow):
     def delete_pole(self):
         if self.document.unit is not None:
             commands.delete_pole(self.document, self.document.track, self.document.key)
+
+    def open_bulk(self):
+        """표에서 고른 전주들 (Shift·Ctrl 클릭으로 여러 개)"""
+        poles = self.table.selected_poles()
+        if not poles:
+            self.statusBar().showMessage('전주 테이블에서 편집할 전주를 고르세요 (Shift·Ctrl 클릭으로 여러 개)')
+            return
+        self.dialog = BulkEditDialog(self.document, poles, self)
+        self.dialog.show()
+
+    def open_respan(self):
+        """전주를 둘 이상 고르면 그 첫·끝 사이, 하나면 그 전주를 둘러싼 고정 전주 사이가 처음 범위"""
+        runner, track = self.document.runner, self.table.current_track
+        poles, chosen = runner.poledata[track], self.table.selected_poles()
+        if len(poles) < 2:
+            self.statusBar().showMessage('전주가 두 개 이상 있어야 합니다')
+            return
+        if len(chosen) >= 2:
+            start, end = chosen[0], chosen[-1]
+        else:
+            start, end = pole_edit.respan_range(runner, chosen[0] if chosen else poles[0])
+            if start is end:
+                start = poles[-2]                       # 트랙 마지막 전주
+        self.dialog = RespanDialog(self.document, track, start, end, self)
+        self.dialog.show()
+
+    def open_renumber(self):
+        self.dialog = RenumberDialog(self.document, self)
+        self.dialog.show()
+
+    def ask_pole_table(self):
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, '전주 배치표 불러오기 (시트 main/sub 의 전주를 통째로 바꿈)', '', '엑셀 (*.xlsx *.xls);;모든 파일 (*)')
+        if path:
+            commands.load_pole_table(self.document, path)
 
     def nudge(self, delta):
         unit = self.document.unit

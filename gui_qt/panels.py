@@ -6,15 +6,11 @@ from core.tracks import track_keys, track_label
 from gui_qt import commands
 from gui_qt.dialogs import AddComponentDialog, library_line
 from gui_qt.document import Signal
+from gui_qt.widgets import later
 
 Qt = QtCore.Qt
 TARGET = Qt.ItemDataRole.UserRole           # 고칠 값의 자리 / 구성품 키
 CHOICES = TARGET + 1                        # 고를 수 있는 값 목록
-
-
-def later(action):
-    """입력 칸이 닫힌 뒤 실행 (편집하면 표·속성을 다시 만들므로 그 칸 안에서 바로 하지 않는다)"""
-    QtCore.QTimer.singleShot(0, action)
 
 
 def _text(value):
@@ -127,7 +123,8 @@ class ValueDelegate(QtWidgets.QStyledItemDelegate):
 
 
 class PoleTable(QtWidgets.QTabWidget):
-    """트랙마다 탭 하나"""
+    """트랙마다 탭 하나. Shift·Ctrl 클릭으로 여러 전주를 고른다 (일괄 편집용 — 다른 화면의 선택은 마지막에 누른 전주)"""
+    menu_requested = Signal(object)         # 오른쪽 클릭한 화면 위치
 
     def __init__(self, document):
         super().__init__()
@@ -144,12 +141,44 @@ class PoleTable(QtWidgets.QTabWidget):
         if not self.document.opening and list(self.tables) == tracks:       # 편집 뒤: 보던 자리 유지
             for i, (track, table) in enumerate(self.tables.items()):
                 scroll = table.verticalScrollBar().value()
+                keys = self._selected_keys(table)
                 table.model().reset(runner.poledata[track])
+                if len(keys) > 1:
+                    self._select_keys(table, keys)
                 table.verticalScrollBar().setValue(scroll)
                 self.setTabText(i, self._title(track))
         else:
             self._rebuild(runner, tracks)
         self._syncing = False
+
+    @staticmethod
+    def _selected_keys(table):
+        units = table.model().units
+        return [units[i.row()].key for i in table.selectionModel().selectedRows()]
+
+    @staticmethod
+    def _select_keys(table, keys):
+        model, flags = table.model(), QtCore.QItemSelectionModel.SelectionFlag
+        chosen = QtCore.QItemSelection()
+        for key in keys:
+            if key in model.rows:
+                at = model.index(model.rows[key], 0)
+                chosen.select(at, at)
+        table.selectionModel().select(chosen, flags.ClearAndSelect | flags.Rows)
+
+    @property
+    def current_track(self):
+        tracks = list(self.tables)
+        return tracks[self.currentIndex()] if tracks else None
+
+    def selected_poles(self):
+        """지금 탭에서 고른 전주들 (복주는 한 번, 측점 순)"""
+        table = self.tables.get(self.current_track)
+        if table is None:
+            return []
+        rows = sorted(i.row() for i in table.selectionModel().selectedRows())
+        poles = {id(p): p for p in (table.model().units[r].pole for r in rows)}
+        return list(poles.values())
 
     def _title(self, track):
         return f'{track_label(track)} ({len(self.document.runner.poledata[track])})'
@@ -171,7 +200,10 @@ class PoleTable(QtWidgets.QTabWidget):
             table.setModel(model)
             table.setItemDelegate(ValueDelegate(self.document, table))
             table.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectionBehavior.SelectRows)
-            table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.SingleSelection)
+            table.setSelectionMode(QtWidgets.QAbstractItemView.SelectionMode.ExtendedSelection)
+            table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            table.customContextMenuRequested.connect(
+                lambda at, view=table: self.menu_requested.emit(view.viewport().mapToGlobal(at)))
             table.setAlternatingRowColors(True)
             table.verticalHeader().setVisible(False)
             table.verticalHeader().setDefaultSectionSize(22)
@@ -196,8 +228,12 @@ class PoleTable(QtWidgets.QTabWidget):
                     table.setCurrentIndex(QtCore.QModelIndex())
                     continue
                 self.setCurrentWidget(table)
-                if table.currentIndex().row() != row:
-                    table.setCurrentIndex(table.model().index(row, 0))
+                at, model = table.model().index(row, 0), table.selectionModel()
+                if source is self.document and model.isRowSelected(row, QtCore.QModelIndex()):
+                    model.setCurrentIndex(at, QtCore.QItemSelectionModel.SelectionFlag.NoUpdate)   # 여러 개 선택 유지
+                elif table.currentIndex().row() != row or (source is not self and not model.isRowSelected(
+                        row, QtCore.QModelIndex())):
+                    table.setCurrentIndex(at)
                     table.scrollTo(table.model().index(row, 0),
                                    QtWidgets.QAbstractItemView.ScrollHint.PositionAtCenter)
         finally:

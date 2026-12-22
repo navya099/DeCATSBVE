@@ -1,4 +1,4 @@
-"""입력창: 전주 추가, 구성품 추가 (값만 모으고 편집은 commands 가 한다)"""
+"""입력창: 전주 추가, 구성품 추가와 공통 틀 FormDialog (값만 모으고 편집은 commands 가 한다)"""
 from pyqtgraph.Qt import QtCore, QtWidgets
 
 from core.pole import pole_edit
