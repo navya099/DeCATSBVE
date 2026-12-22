@@ -110,6 +110,7 @@ class SpaceViewport(ViewportFrame):
         self.view = None
         self.origin = np.zeros(3)         # 그릴 때 빼는 값 (평면 좌표가 커서 그대로 쓰면 OpenGL 32비트 정밀도가 모자람)
         self.detail_range = None          # 메시를 만들어 둔 측점 범위
+        self._fit_next = False            # 새 노선: 다음에 그릴 때 전체 보기 (숨어 있었으면 보일 때)
         self._meshes = []
         self._marks = []
         self.missing = MissingLabel()
@@ -123,13 +124,14 @@ class SpaceViewport(ViewportFrame):
         self.view.setBackgroundColor(theme.BACKGROUND)
         self.view.setToolTip('왼쪽 끌기: 회전 · 휠 끌기 또는 Ctrl+왼쪽 끌기: 이동 · 휠: 확대 · 클릭: 전주 고르기')
         self.layout().addWidget(self.view, 1)
-        document.model_changed.connect(self.reload)
+        document.model_changed.connect(lambda: self.reload(fit=document.opening))
         document.selection_changed.connect(self.show_selection)
 
     # ── 그리기 ───────────────────────────────────────
-    def reload(self):
+    def reload(self, fit=True):
         if self.view is None:
             return
+        self._fit_next = self._fit_next or fit
         if not self.isVisible():
             self._stale = True
             return
@@ -141,17 +143,20 @@ class SpaceViewport(ViewportFrame):
         self.scene = Scene() if runner is None else space_scene(runner)
         if not len(self.scene.coords):
             return
-        self.origin = np.array(self.scene.coords[0])
+        if self._fit_next:
+            self.origin = np.array(self.scene.coords[0])
         for layer, points in self.scene.segments.items():
             self.view.addItem(gl.GLLinePlotItem(pos=(points - self.origin).astype(np.float32), mode='lines',
                                                 color=tuple(_rgba(theme.LAYER_COLORS[layer])), width=1,
                                                 antialias=True, glOptions='opaque'))
-        self.fit()
+        if self._fit_next:
+            self.fit()
+            self._fit_next = False
 
     def showEvent(self, event):
         super().showEvent(event)
         if self._stale:
-            self.reload()
+            self.reload(fit=False)
             self.show_selection()
 
     def fit(self):
@@ -209,7 +214,7 @@ class SpaceViewport(ViewportFrame):
         self._marks = [mark]
         self.view.addItem(mark)
         self.view.set_label(line[1], unit.label)
-        if source is not self:
+        if source is not self and source is not doc:
             center = np.array(al.point(unit.station)) - self.origin
             center[2] = foot[2] + 4
             self.view.setCameraPosition(pos=pg.Vector(*center), distance=35, elevation=18,

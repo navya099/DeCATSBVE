@@ -50,7 +50,7 @@ ruff check --select F,E9 .                                # 미사용 import·�
 | 에어조인트·에어섹션 브래킷 / 전선 | `core/bracket/section_bracket_builder.py`, `core/wire/section_wire_base.py` |
 | BVE CSV | `bve/bvecsv.py` |
 | 도면 / 물량표 / 미리보기 | `core/drawing/`, `core/quantities.py`, `xref_module/preview/` |
-| 새 화면 (Qt, 보기 전용) | `gui_qt/` (`document.py` 선택·신호, `viewports.py`, `view3d.py`, `panels.py`), 좌표 `core/drawing/scene.py`, 메시 `xref_module/preview/mesh_scene.py` |
+| 새 화면 (Qt, 전주 편집까지) | `gui_qt/` (`document.py` 선택·편집·신호, `commands.py` 편집 요청, `viewports.py`, `view3d.py`, `panels.py`), 좌표 `core/drawing/scene.py`, 메시 `xref_module/preview/mesh_scene.py` |
 | GUI | `gui/maingui.py`(메인), `maineditor.py`(테이블), `pole_plotter.py`(배치도), `*editor*.py`, `pole_assembler.py` |
 
 ## 작업 방식
