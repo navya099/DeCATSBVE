@@ -9,9 +9,9 @@
 
 - [x] 1. 창·평면·종단·전주 테이블·속성(보기 전용), `.dat` 열기, 선택 연동, 한 칸 크게 보기
 - [x] 2. 단면·3D 뷰포트 → 4분할, 앞/다음 전주(Alt+←/→)
-- [ ] 3. 속성창 편집, 되돌리기, 뷰포트에서 전주 끌어 옮기기
+- [x] 3. 속성창·표 편집, 전주 추가·삭제·±1m, 평면·종단에서 끌어 옮기기, 되돌리기, `.dat` 저장 (5단계에서 당김)
 - [ ] 4. 구간·전선·정거장·일괄 편집 등 나머지 창
-- [ ] 5. 실행 설정·저장·도면·물량표를 옮기고 기본 화면 교체
+- [ ] 5. 실행 설정·CSV 저장·도면·물량표를 옮기고 기본 화면 교체
 
 ## 구조
 
@@ -19,7 +19,9 @@
 |---|---|
 | `core/drawing/scene.py` | runner → 평면·종단·3D 좌표 배열 (GUI 없음). 도면(DXF)과 같은 좌표인지 테스트로 확인 |
 | `xref_module/preview/mesh_scene.py` | 전주·브래킷·설비·정거장 빔 메시를 단면·3D 좌표로 (GUI 없음). 미리보기 창과 같은 목록(`PreviewService.collect`)·같은 배치, 오브젝트 파일은 한 번만 읽음 |
-| `gui_qt/document.py` | 열린 runner 와 선택(트랙 + `PoleUnit.key`), 신호 `model_changed`·`selection_changed` |
+| `gui_qt/document.py` | 열린 runner, 선택(트랙 + `PoleUnit.key`), 편집(`edit`)·되돌리기·저장, 신호 |
+| `gui_qt/commands.py` | 화면의 편집 요청 → 코어 편집 함수 (입력 글자 해석, 전주는 키로 다시 찾음) |
+| `gui_qt/dialogs.py` | 전주 추가·구성품 추가 입력창 |
 | `gui_qt/viewports.py` | 뷰포트 공통(그리기·고르기·전주번호)과 평면·종단·단면, 배치 `ViewportArea` |
 | `gui_qt/view3d.py` | 3D (OpenGL): 노선 전체는 선, 보고 있는 측점 앞뒤 250m 는 실제 메시 |
 | `gui_qt/panels.py` | 전주 테이블, 속성창 |
@@ -35,4 +37,7 @@
 
 - 화면끼리 직접 부르지 않는다. 선택은 `Document.select(track, key, source)`, 갱신은 신호로만.
 - 전주 객체를 붙잡아 두지 않는다. 키로 다시 찾는다 (되돌리기를 하면 전주가 새 객체가 된다).
-- 편집은 기존과 같이 코어 함수 → `rebuild(runner)` → `model_changed`.
+- 편집은 `commands` → `Document.edit(작업 이름, action)` 하나로: action 이 코어 함수를 부르고, edit 가 `rebuild` → 기록 →
+  `model_changed` 를 한다. 코어가 `ValueError` 로 거부하면 바뀐 것 없이 이유를 보이고, 예상 못 한 오류면 편집 전으로 되돌린다.
+- 입력 칸·마우스 처리 안에서 바로 편집하지 않는다 (`QTimer.singleShot(0, …)`) — 편집하면 표·그래프가 새로 만들어진다.
+- 편집 뒤 갱신(`selection_changed(document)`)은 보던 화면 위치를 옮기지 않는다. 전체 보기는 새 노선을 열 때(`opening`)만.

@@ -78,6 +78,16 @@ class EditHistory:
         return True
 
     @property
+    def current(self):
+        """지금 상태의 표시 (같은 상태로 돌아오면 같은 객체 — 저장한 뒤 바뀌었는지 비교용). 기록이 없으면 None"""
+        return self._states[self._index][0] if self._index >= 0 else None
+
+    def rollback(self, runner):
+        """편집 도중 예상하지 못한 오류가 났을 때 마지막 기록 상태로 (기록은 그대로)"""
+        if self._index >= 0:
+            restore(runner, self._states[self._index][0])
+
+    @property
     def can_undo(self):
         return self._index > 0
 

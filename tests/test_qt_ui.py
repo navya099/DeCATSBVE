@@ -1,4 +1,4 @@
-"""새 화면(Qt, 보기 전용): 열기, 화면 사이 선택 연동, 크게 보기 — 화면 없이(offscreen) 실행"""
+"""새 화면(Qt) 보기: 열기, 화면 사이 선택 연동, 크게 보기 — 화면 없이(offscreen) 실행"""
 import contextlib
 import io
 import os
@@ -35,6 +35,7 @@ def window(dat):
     assert w.open(dat)
     app.processEvents()
     yield w
+    w.document._saved = w.document.history.current      # 닫을 때 저장을 묻지 않게
     w.close()
     w.deleteLater()
     app.processEvents()
@@ -74,9 +75,9 @@ def test_pick_in_plan_updates_table_profile_properties(window):
     assert marker_xy(window.profile)[0][0] == pytest.approx(unit.station)
     (x0, x1), _ = window.profile.plot.vb.viewRange()
     assert x0 < unit.station < x1
-    basic = window.properties.topLevelItem(0)
+    basic = window.properties.tree.topLevelItem(0)
     assert {basic.child(k).text(0): basic.child(k).text(1) for k in range(basic.childCount())}['전주번호'] == unit.label
-    assert window.properties.topLevelItem(1).childCount() > 0
+    assert window.properties.tree.topLevelItem(1).childCount() > 0
 
 
 def test_mouse_click_selects_pole(window):
@@ -205,7 +206,10 @@ def test_properties_with_components_without_height(window):
     pole = window.document.runner.poledata['main'][7]
     pole.mast.accessories[0].offset = (-3.0, None)
     window.document.select('main', f'{pole.uid}|')
-    parts = window.properties.topLevelItem(1)
+    parts = window.properties.tree.topLevelItem(1)
     from core.pole.pole_edit import components
     assert parts.childCount() == len(components(pole))
-    assert '-3, -' in [parts.child(i).child(1).text(1) for i in range(parts.childCount())]
+    band = next(parts.child(i) for i in range(parts.childCount()) if parts.child(i).data(0, 256) == 'acc:0')
+    values = {band.child(k).text(0): band.child(k) for k in range(band.childCount())}
+    assert (values['x'].text(1), values['y'].text(1)) == ('-3', '-')
+    assert not values['y'].flags() & QtCore.Qt.ItemFlag.ItemIsEditable

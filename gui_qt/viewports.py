@@ -1,11 +1,14 @@
 """평면·종단·단면 뷰포트 (pyqtgraph) 와 뷰포트 배치(4분할 ↔ 한 칸 크게). 3D 는 view3d.py"""
 import numpy as np
 import pyqtgraph as pg
-from pyqtgraph.Qt import QtCore, QtWidgets
+from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
+from core.alignment.alignment import as_alignment
 from core.drawing.scene import Scene, plan_scene, profile_scene
+from core.model_rebuilder import alignment_for
+from core.pole import pole_edit
 from core.tracks import track_keys, track_label
-from gui_qt import theme
+from gui_qt import commands, theme
 from gui_qt.document import Signal
 from xref_module.preview.mesh_scene import section_scene
 
@@ -65,13 +68,119 @@ class MissingLabel(QtWidgets.QLabel):
         self.setToolTip('찾지 못한 오브젝트 파일\n' + '\n'.join(missing[:20]) + extra if missing else '')
 
 
+class DragBox(pg.ViewBox):
+    """고른 전주에서 시작한 왼쪽 끌기는 전주 옮기기로, 그 밖은 화면 이동으로"""
+    drag = None                     # PoleDrag
+
+    def mouseDragEvent(self, ev, axis=None):
+        if self.drag is None or axis is not None or ev.button() != QtCore.Qt.MouseButton.LeftButton:
+            return super().mouseDragEvent(ev, axis)
+        if ev.isStart():
+            start = self.mapSceneToView(ev.buttonDownScenePos())
+            self.drag.begin(start.x(), start.y())
+        if not self.drag.active:
+            if self.drag.cancelled:                 # Esc 로 그만둔 끌기의 나머지는 버린다
+                ev.accept()
+                self.drag.cancelled = not ev.isFinish()
+                return None
+            return super().mouseDragEvent(ev, axis)
+        ev.accept()
+        now = self.mapSceneToView(ev.scenePos())
+        self.drag.move(now.x(), now.y())
+        if ev.isFinish():
+            self.drag.finish()
+        return None
+
+
+class PoleDrag:
+    """평면·종단에서 고른 전주를 끌어 측점 옮기기 (1m 단위). 놓을 때까지는 자리만 보이고 데이터는 그대로"""
+
+    def __init__(self, viewport):
+        self.viewport = viewport
+        self.active = self.cancelled = False
+        self.pos = self.problem = None
+        self.ghost = pg.ScatterPlotItem(size=16, pen=pg.mkPen(theme.TEXT, width=2), brush=None)
+        self.text = pg.TextItem(anchor=(0.5, 1.6), fill=pg.mkBrush(theme.PANEL))
+        for item in (self.ghost, self.text):
+            item.setZValue(30)
+
+    def begin(self, x, y):
+        """고른 전주 위에서 누른 것이면 시작"""
+        view, doc = self.viewport, self.viewport.document
+        self.active = self.cancelled = False
+        i = None if doc.key is None else view.scene.index_of(doc.track, doc.key)
+        if i is None:
+            return False
+        px, py = view.plot.vb.viewPixelSize()
+        cx, cy = view.scene.coords[i]
+        if np.hypot((cx - x) / px, (cy - y) / py) > PICK_PX:
+            return False
+        self.unit = view.scene.units[i][1]
+        self.track, self.key, self.coord = doc.track, doc.key, (cx, cy)
+        self.alignment = as_alignment(alignment_for(doc.runner, doc.track))
+        poles = doc.runner.poledata[doc.track]
+        k = next(n for n, p in enumerate(poles) if p is self.unit.pole)
+        self.before = poles[k - 1].pos if k else None
+        self.after = poles[k + 1].pos if k + 1 < len(poles) else None
+        self.pos, self.problem = self.unit.pole.pos, None
+        self.active = True
+        view.plot.addItem(self.ghost, ignoreBounds=True)
+        view.plot.addItem(self.text, ignoreBounds=True)
+        return True
+
+    def range(self):
+        """끌 수 있는 측점 범위: 앞뒤 전주 사이 (노선 끝 전주는 200m 까지)"""
+        pos = self.unit.pole.pos
+        low = self.before if self.before is not None else pos - 200
+        high = self.after if self.after is not None else pos + 200
+        return max(low, self.alignment.start), min(high, self.alignment.end)
+
+    def move(self, x, y):
+        pole, offset = self.unit.pole, self.unit.station - self.unit.pole.pos
+        low, high = self.range()
+        station = self.viewport.station_at(self.alignment, x, y, low, high)
+        self.pos = int(round(station - offset))
+        self.problem = None
+        if self.pos != pole.pos:
+            try:
+                pole_edit.check_moves(self.viewport.document.runner, [(pole, self.pos)], self.alignment)
+            except ValueError as e:
+                self.problem = str(e)
+        at = min(max(self.pos + offset, self.alignment.start), self.alignment.end)
+        spot = self.viewport.place_at(self.alignment, self.unit, at, self.coord)
+        color = theme.SELECTED if self.problem else theme.TEXT
+        self.ghost.setData([spot[0]], [spot[1]], pen=pg.mkPen(color, width=2))
+        spans = [f'{name} {abs(self.pos - p):g}m' for name, p in (('앞', self.before), ('뒤', self.after))
+                 if p is not None]
+        self.text.setText('\n'.join([f'{self.unit.label}  {pole.pos} → {self.pos}m   {"  ".join(spans)}']
+                                    + ([self.problem] if self.problem else [])), color=color)
+        self.text.setPos(*spot)
+
+    def finish(self):
+        doc, track, key, pos = self.viewport.document, self.track, self.key, self.pos
+        moved = pos != self.unit.pole.pos
+        self._clear()
+        if moved:                   # 마우스 처리가 끝난 뒤에 (편집하면 그래프를 다시 그림)
+            QtCore.QTimer.singleShot(0, lambda: commands.move_pole(doc, track, key, pos))
+
+    def cancel(self):
+        if self.active:
+            self._clear()
+            self.cancelled = True
+
+    def _clear(self):
+        self.active = False
+        for item in (self.ghost, self.text):
+            self.viewport.plot.removeItem(item)
+
+
 class Viewport(ViewportFrame):
     """2D 그래프 뷰포트. 하위 클래스가 build_scene 으로 좌표를 만든다"""
 
     def __init__(self, document):
         super().__init__(document)
         self._labels = []
-        self.view = pg.PlotWidget(background=theme.BACKGROUND)
+        self.view = pg.PlotWidget(background=theme.BACKGROUND, viewBox=DragBox())
         self.plot = self.view.getPlotItem()
         self.plot.hideButtons()
         self.plot.showGrid(x=True, y=True, alpha=0.15)
@@ -81,8 +190,23 @@ class Viewport(ViewportFrame):
         self.plot.scene().sigMouseClicked.connect(self._clicked)
         self.plot.scene().sigMouseMoved.connect(self._moved)
         self.plot.vb.sigRangeChanged.connect(self._update_labels)
-        document.model_changed.connect(self.reload)
+        document.model_changed.connect(lambda: self.reload(fit=document.opening))
         document.selection_changed.connect(self.show_selection)
+
+    def enable_drag(self):
+        """고른 전주 끌어 옮기기 (하위 클래스가 station_at·place_at 을 정의)"""
+        self.drag = PoleDrag(self)
+        self.plot.vb.drag = self.drag
+        self.header.setToolTip('두 번 클릭: 크게 / 원래대로\n고른 전주를 끌면 측점 이동 (Esc 취소)')
+        escape = QtWidgets.QShortcut if hasattr(QtWidgets, 'QShortcut') else QtGui.QShortcut
+        self._escape = escape(QtGui.QKeySequence('Esc'), self, self.drag.cancel,
+                              context=QtCore.Qt.ShortcutContext.WidgetWithChildrenShortcut)
+
+    def station_at(self, alignment, x, y, low, high):
+        raise NotImplementedError
+
+    def place_at(self, alignment, unit, station, coord):
+        raise NotImplementedError
 
     # ── 그리기 ───────────────────────────────────────
     def build_scene(self, runner):
@@ -150,7 +274,7 @@ class Viewport(ViewportFrame):
             return
         x, y = self.scene.coords[i]
         self.marker.setData([x], [y])
-        if source is not self:
+        if source is not self and source is not doc:          # doc: 편집 뒤 다시 알림 — 보던 자리 유지
             self.focus(x, y)
 
     def focus(self, x, y):
@@ -188,9 +312,16 @@ class PlanViewport(Viewport):
     def __init__(self, document):
         super().__init__(document)
         self.plot.setAspectLocked(True)
+        self.enable_drag()
 
     def build_scene(self, runner):
         return plan_scene(runner)
+
+    def station_at(self, alignment, x, y, low, high):
+        return alignment.nearest_station(x, y, low, high)
+
+    def place_at(self, alignment, unit, station, coord):
+        return alignment.offset_point(station, unit.pole.gauge)
 
     def focus(self, x, y):
         (x0, x1), (y0, y1) = self.plot.vb.viewRange()
@@ -209,7 +340,7 @@ class ProfileViewport(Viewport):
     def __init__(self, document):
         self.track = None
         super().__init__(document)
-        self.plot.vb.setMouseEnabled(x=True, y=True)
+        self.enable_drag()
         self.track_combo = QtWidgets.QComboBox()
         self.track_combo.setToolTip('종단에 보일 트랙')
         self.track_combo.activated.connect(lambda i: self.set_track(self.track_combo.itemData(i)))
@@ -224,6 +355,12 @@ class ProfileViewport(Viewport):
             self.track_combo.addItem(track_label(t), t)
         self.track_combo.setCurrentIndex(self.track_combo.findData(self.track))
         return profile_scene(runner, self.track)
+
+    def station_at(self, alignment, x, y, low, high):
+        return min(max(x, low), high)
+
+    def place_at(self, alignment, unit, station, coord):
+        return station, coord[1] + alignment.elevation(station) - alignment.elevation(unit.station)
 
     def set_track(self, track):
         """종단 트랙 바꾸기 (보고 있던 측점 범위는 유지)"""

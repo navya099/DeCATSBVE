@@ -201,6 +201,25 @@ class Alignment(list):
         point, _, bearing = self.locate(station)
         return calculate_offset_point(bearing, point, offset)
 
+    def nearest_station(self, x, y, start=None, end=None):
+        """평면 좌표 (x, y) 에서 가장 가까운 선형 위 측점. start·end 로 찾을 범위를 좁힌다 (화면에서 전주 끌기)"""
+        lo = self.start if start is None else max(self.start, start)
+        hi = self.end if end is None else min(self.end, end)
+        best = None
+        for (s1, x1, y1, _), (s2, x2, y2, _) in zip(self, self[1:]):
+            if s2 < lo or s1 > hi or s2 <= s1:
+                continue
+            dx, dy = x2 - x1, y2 - y1
+            t = ((x - x1) * dx + (y - y1) * dy) / ((dx * dx + dy * dy) or 1.0)
+            station = min(max(s1 + t * (s2 - s1), s1, lo), s2, hi)
+            t = (station - s1) / (s2 - s1)
+            distance = (x1 + t * dx - x) ** 2 + (y1 + t * dy - y) ** 2
+            if best is None or distance < best[0]:
+                best = (distance, station)
+        if best is None:
+            raise ValueError(f'측점 범위 {lo:g}~{hi:g}m 가 선형 안에 없습니다.')
+        return best[1]
+
     def wire_angle(self, pos, next_pos, offset1, offset2, start=True):
         """pos 의 offset1 지점 → next_pos 의 offset2 지점으로 가는 전선의 평면 각도 (도).
         start 면 pos 블록 방위 기준(BVE freeobj yaw), 아니면 next_pos 블록 방위 기준"""

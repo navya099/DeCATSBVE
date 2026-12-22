@@ -52,7 +52,7 @@
 | `xref_module/` | 미리보기(BVE CSV 오브젝트 파서·배치·Qt 뷰어), DXF, 인덱스 라이브러리, 오브젝트 경로 |
 | `file_io/` | 파일 읽기·저장, 사용자 설정(`user_settings`) |
 | `gui/` | Tk 화면 (아래) |
-| `gui_qt/` | 새 Qt 화면 (보기 전용, `main_qt.py`) — [`qt_ui_plan.md`](qt_ui_plan.md) |
+| `gui_qt/` | 새 Qt 화면 (보기·전주 편집, `main_qt.py`) — [`qt_ui_plan.md`](qt_ui_plan.md) |
 | `vms/` | 화면용 래퍼(`EditablePole` 등, 선택 전달용) |
 | `event/` | 이벤트 이름·발행기 |
 | `tools/` | 헤드리스 실행·기하 검증·회귀 비교·GUI 스모크·미리보기 오브젝트 생성 |
