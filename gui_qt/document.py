@@ -2,6 +2,8 @@
 from pyqtgraph.Qt import QtCore
 
 from core.pole import pole_units
+from core.tracks import track_keys
+from xref_module.preview.mesh_scene import CachedPreviewService
 
 Signal = QtCore.pyqtSignal if hasattr(QtCore, 'pyqtSignal') else QtCore.Signal
 
@@ -27,6 +29,7 @@ class Document(QtCore.QObject):
     def __init__(self):
         super().__init__()
         self.runner = None
+        self.previews = None                  # 단면·3D 가 같이 쓰는 오브젝트 캐시 (CachedPreviewService)
         self.path = None
         self.track = None
         self.key = None
@@ -45,6 +48,7 @@ class Document(QtCore.QObject):
     def set_runner(self, runner, path=None):
         runner.log_widget = LogSink(self.logged.emit)
         self.runner, self.path = runner, path
+        self.previews = CachedPreviewService(runner)
         self.track = self.key = None
         self.model_changed.emit()
         self.selection_changed.emit(None)
@@ -54,6 +58,17 @@ class Document(QtCore.QObject):
             return
         self.track, self.key = track, key
         self.selection_changed.emit(source)
+
+    def step(self, delta):
+        """같은 트랙의 앞(-1)/다음(+1) 전주 고르기 (끝이면 그대로). 고른 게 없으면 첫 트랙 첫 전주"""
+        if self.runner is None:
+            return
+        track = self.track if self.key is not None else track_keys(self.runner)[0]
+        units = pole_units.track_units(self.runner.poledata[track])
+        keys = [u.key for u in units]
+        i = keys.index(self.key) + delta if self.key in keys else 0
+        if 0 <= i < len(keys):
+            self.select(track, keys[i])
 
     @property
     def unit(self):

@@ -1,4 +1,4 @@
-"""평면·종단 뷰포트 (pyqtgraph) 와 뷰포트 배치(나란히 보기 ↔ 한 칸 크게)"""
+"""평면·종단·단면 뷰포트 (pyqtgraph) 와 뷰포트 배치(4분할 ↔ 한 칸 크게). 3D 는 view3d.py"""
 import numpy as np
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtWidgets
@@ -7,13 +7,14 @@ from core.drawing.scene import Scene, plan_scene, profile_scene
 from core.tracks import track_keys, track_label
 from gui_qt import theme
 from gui_qt.document import Signal
+from xref_module.preview.mesh_scene import section_scene
 
 PICK_PX = 14            # 클릭에서 이 픽셀 안의 전주를 고른다
 MAX_LABELS = 60         # 화면에 이보다 많은 전주가 보이면 전주번호를 숨긴다
 
 
-class Viewport(QtWidgets.QFrame):
-    """제목줄 + 그래프. 하위 클래스가 build_scene 으로 좌표를 만든다"""
+class ViewportFrame(QtWidgets.QFrame):
+    """뷰포트 공통 틀: 제목줄(전체 보기·크게)과 보일 때만 그리기"""
     maximize_requested = Signal(object)
     hovered = Signal(str)
     title = ''
@@ -22,7 +23,7 @@ class Viewport(QtWidgets.QFrame):
         super().__init__()
         self.document = document
         self.scene = Scene()
-        self._labels = []
+        self._stale = False              # 숨어 있는 동안 바뀜 → 보일 때 다시 그림
         self.setFrameShape(QtWidgets.QFrame.Shape.StyledPanel)
         layout = QtWidgets.QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -36,7 +37,7 @@ class Viewport(QtWidgets.QFrame):
         self.bar.addStretch(1)
         fit = QtWidgets.QToolButton()
         fit.setText('전체 보기')
-        fit.clicked.connect(self.fit)
+        fit.clicked.connect(lambda: self.fit())
         self.bar.addWidget(fit)
         self.btn_max = QtWidgets.QToolButton()
         self.btn_max.setText('크게')
@@ -45,11 +46,36 @@ class Viewport(QtWidgets.QFrame):
         layout.addWidget(self.header)
         self.header.installEventFilter(self)
 
+    def fit(self):
+        raise NotImplementedError
+
+    def eventFilter(self, watched, event):
+        if watched is self.header and event.type() == QtCore.QEvent.Type.MouseButtonDblClick:
+            self.maximize_requested.emit(self)
+            return True
+        return super().eventFilter(watched, event)
+
+
+class MissingLabel(QtWidgets.QLabel):
+    """찾지 못한 오브젝트 수 (마우스를 올리면 목록)"""
+
+    def show_missing(self, missing):
+        self.setText(f'<span style="color:#facc15">누락 {len(missing)}</span>' if missing else '')
+        extra = f'\n… 외 {len(missing) - 20}건' if len(missing) > 20 else ''
+        self.setToolTip('찾지 못한 오브젝트 파일\n' + '\n'.join(missing[:20]) + extra if missing else '')
+
+
+class Viewport(ViewportFrame):
+    """2D 그래프 뷰포트. 하위 클래스가 build_scene 으로 좌표를 만든다"""
+
+    def __init__(self, document):
+        super().__init__(document)
+        self._labels = []
         self.view = pg.PlotWidget(background=theme.BACKGROUND)
         self.plot = self.view.getPlotItem()
         self.plot.hideButtons()
         self.plot.showGrid(x=True, y=True, alpha=0.15)
-        layout.addWidget(self.view, 1)
+        self.layout().addWidget(self.view, 1)
         self.marker = pg.ScatterPlotItem(size=16, pen=pg.mkPen(theme.SELECTED, width=2), brush=None)
         self.marker.setZValue(20)
         self.plot.scene().sigMouseClicked.connect(self._clicked)
@@ -73,6 +99,9 @@ class Viewport(QtWidgets.QFrame):
             self.plot.plot(points[:, 0], points[:, 1], pen=pg.mkPen(theme.track_color(tracks, track), width=1.5))
         for layer, points in self.scene.segments.items():
             self.plot.plot(points[:, 0], points[:, 1], connect='pairs', pen=pg.mkPen(theme.LAYER_COLORS[layer]))
+        for layer, points in self.scene.points.items():
+            self.plot.addItem(pg.ScatterPlotItem(points[:, 0], points[:, 1], size=7, pen=None,
+                                                 brush=theme.LAYER_COLORS[layer]))
         self._draw_poles(tracks)
         if fit:
             self.fit()
@@ -151,12 +180,6 @@ class Viewport(QtWidgets.QFrame):
             p = self.plot.vb.mapSceneToView(pos)
             self.hovered.emit(self.hover_text(p.x(), p.y()))
 
-    def eventFilter(self, watched, event):
-        if watched is self.header and event.type() == QtCore.QEvent.Type.MouseButtonDblClick:
-            self.maximize_requested.emit(self)
-            return True
-        return super().eventFilter(watched, event)
-
 
 class PlanViewport(Viewport):
     title = '평면'
@@ -226,20 +249,96 @@ class ProfileViewport(Viewport):
         return f'종단({track_label(self.track) if self.track else "-"})  측점 {x:,.1f}m  높이 {y:,.2f}m'
 
 
-class ViewportArea(QtWidgets.QSplitter):
-    """뷰포트들을 나눠 보이고, 한 칸을 크게/원래대로"""
+class SectionViewport(Viewport):
+    """선택한 전주 측점의 단면 (본선 기준 x, 레일면 위 높이): 전주·브래킷·설비, 레일·건축한계·노반, 전선 자리"""
+    title = '단면'
 
-    def __init__(self, viewports):
+    def __init__(self, document):
+        self._shown = None                       # 지금 그린 측점
+        super().__init__(document)
+        self.plot.setAspectLocked(True)
+        self.caption = QtWidgets.QLabel()
+        self.missing = MissingLabel()
+        self.bar.insertWidget(1, self.caption)
+        self.bar.insertWidget(2, self.missing)
+        for k, (text, tip, delta) in enumerate((('◀', '앞 전주 (Alt+←)', -1), ('▶', '다음 전주 (Alt+→)', 1))):
+            button = QtWidgets.QToolButton()
+            button.setText(text)
+            button.setToolTip(tip)
+            button.clicked.connect(lambda _checked=False, d=delta: document.step(d))
+            self.bar.insertWidget(4 + k, button)
+
+    def build_scene(self, runner):
+        unit = self.document.unit
+        if unit is None:
+            self._shown = None
+            self.caption.setText('전주를 고르세요')
+            self.missing.show_missing([])
+            return Scene()
+        scene, missing = section_scene(runner, self.document.previews, unit.pole)
+        self._shown = unit.pole.pos
+        self.caption.setText(f'측점 {unit.pole.pos}  {unit.pole.structure}')
+        self.missing.show_missing(missing)
+        return scene
+
+    def reload(self, fit=True):
+        if not self.isVisible():
+            self._stale = True
+            return
+        self._stale = False
+        super().reload(fit)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if self._stale:
+            self.reload()
+            self.show_selection()
+
+    def show_selection(self, source=None):
+        unit = self.document.unit
+        pos = None if unit is None else unit.pole.pos
+        if pos != self._shown:
+            self.reload(fit=self._shown is None)         # 측점을 옮겨도 확대 상태 유지 (전주끼리 비교)
+        super().show_selection(source)
+
+    def fit(self):
+        """전주·선로가 보이는 범위 (노반 단면은 넓어서 기준으로 삼지 않음)"""
+        xs = list(self.scene.coords[:, 0]) + [p for v in self.scene.points.values() for p in v[:, 0]] + [0.0]
+        self.plot.vb.setRange(xRange=(min(xs) - 3, max(xs) + 3), yRange=(-1.5, 10.5))
+
+    def focus(self, x, y):
+        pass
+
+    def hover_text(self, x, y):
+        return f'단면  본선에서 {x:+.3f}m  레일면 위 {y:.3f}m'
+
+
+class ViewportArea(QtWidgets.QSplitter):
+    """뷰포트 4분할 (rows: 줄마다 뷰포트 목록), 한 칸을 크게/원래대로"""
+
+    def __init__(self, rows):
         super().__init__(QtCore.Qt.Orientation.Vertical)
-        self.viewports = list(viewports)
         self.maximized = None
-        for v in self.viewports:
-            self.addWidget(v)
-            v.maximize_requested.connect(self.toggle)
+        self.rows = []
+        self.viewports = []
+        for row in rows:
+            splitter = QtWidgets.QSplitter(QtCore.Qt.Orientation.Horizontal)
+            splitter.setChildrenCollapsible(False)
+            for v in row:
+                splitter.addWidget(v)
+                v.setMinimumSize(200, 120)
+                v.maximize_requested.connect(self.toggle)
+                self.viewports.append(v)
+            splitter.setSizes([1000] * len(row))
+            self.addWidget(splitter)
+            self.rows.append((splitter, list(row)))
+        self.setSizes([1000] * len(self.rows))
         self.setChildrenCollapsible(False)
 
     def toggle(self, viewport):
         self.maximized = None if self.maximized is viewport else viewport
-        for v in self.viewports:
-            v.setVisible(self.maximized in (None, v))
-            v.btn_max.setText('원래대로' if v is self.maximized else '크게')
+        for splitter, row in self.rows:
+            for v in row:
+                v.setVisible(self.maximized in (None, v))
+                v.btn_max.setText('원래대로' if v is self.maximized else '크게')
+            splitter.setVisible(self.maximized is None or self.maximized in row)

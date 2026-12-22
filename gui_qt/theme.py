@@ -8,10 +8,9 @@ SELECTED = '#ff5252'
 LAYER_COLORS = {
     'rail': '#4b5563', 'bracket': '#c084fc', 'pole': '#22d3ee', 'contact': '#4ade80', 'messenger': '#2f9e5b',
     'inactive': '#f87171', 'feeder': '#facc15', 'protect': '#fb923c', 'flowstop': '#f472b6', 'other_wire': '#9ca3af',
-}
-LAYER_NAMES = {
-    'rail': '그 밖의 레일', 'bracket': '브래킷', 'pole': '전주', 'contact': '전차선', 'messenger': '조가선',
-    'inactive': '무효선', 'feeder': '급전선', 'protect': '보호선', 'flowstop': '흐름방지선', 'other_wire': '기타 전선',
+    # 단면·3D 메시 종류 (PreviewCategory)
+    'BEAM': '#7dd3fc', 'POLE': '#7dd3fc', 'BRACKET': '#c084fc', 'FEEDER': '#d6b25e', 'TRACK': '#6b7280',
+    'STRUCTURE': '#475569', 'CENTERLINE': '#b45353',
 }
 TRACK_COLORS = ['#60a5fa', '#34d399', '#a78bfa', '#fbbf24', '#f472b6', '#2dd4bf']
 

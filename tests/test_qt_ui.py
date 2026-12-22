@@ -138,3 +138,74 @@ def test_reopen_clears_selection(window, dat):
     window.document.select(*[(t, u.key) for t, u in window.plan.scene.units][3])
     assert window.open(dat)
     assert window.document.unit is None and not marker_xy(window.plan)
+
+
+def test_four_viewports_and_maximize_hides_other_row(window):
+    assert window.area.viewports == [window.plan, window.space, window.profile, window.section]
+    window.area.toggle(window.section)
+    assert window.section.isVisible() and not any(
+        v.isVisible() for v in (window.plan, window.space, window.profile))
+    window.area.toggle(window.section)
+    assert all(v.isVisible() for v in window.area.viewports)
+
+
+def test_section_follows_selection_and_picks(window):
+    main = window.document.runner.poledata['main']
+    window.document.select('main', f'{main[6].uid}|')
+    assert window.section._shown == main[6].pos and str(main[6].pos) in window.section.caption.text()
+    assert window.section.scene.segments['TRACK'].size
+    i = next(k for k, (t, _) in enumerate(window.section.scene.units) if t == 'sub')
+    assert window.section.pick(*window.section.scene.coords[i])          # 단면에서 상선 전주 고르기
+    assert window.document.track == 'sub' and window.profile.track == 'sub'
+
+
+def test_step_moves_along_track(window):
+    main = window.document.runner.poledata['main']
+    window.document.step(1)
+    assert window.document.unit.pole is main[0]
+    window.document.step(-1)
+    assert window.document.unit.pole is main[0]
+    window.document.step(1)
+    assert window.document.unit.pole is main[1] and window.section._shown == main[1].pos
+
+
+def test_hidden_section_updates_when_shown(window):
+    main = window.document.runner.poledata['main']
+    window.area.toggle(window.plan)
+    window.document.select('main', f'{main[8].uid}|')
+    assert window.section._shown != main[8].pos
+    window.area.toggle(window.plan)
+    assert window.section._shown == main[8].pos
+    assert window.space.detail_range is None or window.space.detail_range[0] < main[8].pos < window.space.detail_range[1]
+
+
+def test_space_view_centres_and_picks(window):
+    pytest.importorskip('pyqtgraph.opengl', exc_type=ImportError)
+    main = window.document.runner.poledata['main']
+    window.document.select('main', f'{main[10].uid}|')
+    space = window.space
+    assert space.detail_range[0] < main[10].pos < space.detail_range[1]
+    i = space.scene.index_of('main', window.document.key)
+    px, py = space.view.project(space.scene.coords[[i]] - space.origin)[0]
+    assert 0 < px < space.view.width() and 0 < py < space.view.height()
+    label = space.view.label
+    assert not label.isHidden() and label.text() == window.document.unit.label
+    window.document.select('main', f'{main[30].uid}|')
+    window.document.select('main', f'{main[10].uid}|')
+    camera = dict(space.view.opts)
+    j = space.scene.index_of('main', f'{main[11].uid}|')
+    assert space.pick(*space.view.project(space.scene.coords[[j]] - space.origin)[0])
+    assert window.document.unit.pole is main[11]
+    assert space.view.opts['distance'] == camera['distance']              # 3D 에서 고르면 카메라는 그대로
+    assert not space.pick(-5000, -5000)
+
+
+def test_properties_with_components_without_height(window):
+    """높이를 정하지 않은 구성품(350급 밴드)이 있어도 속성이 끝까지 나온다"""
+    pole = window.document.runner.poledata['main'][7]
+    pole.mast.accessories[0].offset = (-3.0, None)
+    window.document.select('main', f'{pole.uid}|')
+    parts = window.properties.topLevelItem(1)
+    from core.pole.pole_edit import components
+    assert parts.childCount() == len(components(pole))
+    assert '-3, -' in [parts.child(i).child(1).text(1) for i in range(parts.childCount())]

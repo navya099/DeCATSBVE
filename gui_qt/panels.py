@@ -141,8 +141,8 @@ class PropertyPanel(QtWidgets.QTreeWidget):
             QtWidgets.QTreeWidgetItem(basic, [name, _text(read(unit))])
         parts = self._group('구성품')
         for row in pole_edit.components(unit.pole):
-            item = QtWidgets.QTreeWidgetItem(parts, [row.role_text, _text(row.name)])
-            x, y = row.offset
-            for name, value in (('인덱스', row.index), ('위치', f'{_text(float(x))}, {_text(float(y))}'),
+            item = QtWidgets.QTreeWidgetItem(parts, [row.role_text, row.name or f'(인덱스 {_text(row.index) or "없음"})'])
+            x, y = ('-' if v is None else _text(float(v)) for v in row.offset)      # 높이를 정하지 않은 밴드 등
+            for name, value in (('인덱스', row.index), ('위치', f'{x}, {y}'),
                                 ('회전', row.rotation)):
                 QtWidgets.QTreeWidgetItem(item, [name, _text(value)])
