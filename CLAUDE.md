@@ -8,6 +8,7 @@ BVE(openBVE) 전용 전차선로(전주·브래킷·전선) 자동 배치·편�
 
 ```bash
 python main.py                                            # GUI (Tk)
+python main_qt.py [노선.dat]                              # 새 화면 (Qt, 진행 중 — docs/qt_ui_plan.md)
 python -m pytest tests                                    # 테스트 (합성 노선 회귀 포함)
 python -m tools.headless --config tests/regression_cases/synthetic_single_250/case.json --out out/run
 python -m tools.regression check tests/regression_cases/synthetic_single_250
@@ -49,6 +50,7 @@ ruff check --select F,E9 .                                # 미사용 import·�
 | 에어조인트·에어섹션 브래킷 / 전선 | `core/bracket/section_bracket_builder.py`, `core/wire/section_wire_base.py` |
 | BVE CSV | `bve/bvecsv.py` |
 | 도면 / 물량표 / 미리보기 | `core/drawing/`, `core/quantities.py`, `xref_module/preview/` |
+| 새 화면 (Qt, 보기 전용) | `gui_qt/` (`document.py` 선택·신호, `viewports.py`, `panels.py`), 좌표 `core/drawing/scene.py` |
 | GUI | `gui/maingui.py`(메인), `maineditor.py`(테이블), `pole_plotter.py`(배치도), `*editor*.py`, `pole_assembler.py` |
 
 ## 작업 방식
