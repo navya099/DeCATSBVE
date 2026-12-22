@@ -1,6 +1,6 @@
 """새 메인 창 (Qt): 가운데 뷰포트, 오른쪽 속성창, 아래 전주 테이블·로그 (떼거나 접을 수 있음)
 
-1단계는 보기 전용이다. 실행·편집·저장은 기존 화면(main.py)에서 하고 .dat 로 주고받는다. 계획: docs/qt_ui_plan.md
+지금은 보기 전용이다. 실행·편집·저장은 기존 화면(main.py)에서 하고 .dat 로 주고받는다. 계획: docs/qt_ui_plan.md
 """
 import os
 import sys
@@ -12,7 +12,8 @@ from core.tracks import track_keys, track_label
 from gui_qt import theme
 from gui_qt.document import Document
 from gui_qt.panels import PoleTable, PropertyPanel
-from gui_qt.viewports import PlanViewport, ProfileViewport, ViewportArea
+from gui_qt.view3d import SpaceViewport
+from gui_qt.viewports import PlanViewport, ProfileViewport, SectionViewport, ViewportArea
 
 Qt = QtCore.Qt
 APP_NAME = 'DeCATSBVE'
@@ -25,7 +26,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.resize(1500, 920)
         self.plan = PlanViewport(self.document)
         self.profile = ProfileViewport(self.document)
-        self.area = ViewportArea([self.plan, self.profile])
+        self.section = SectionViewport(self.document)
+        self.space = SpaceViewport(self.document)
+        self.area = ViewportArea([[self.plan, self.space], [self.profile, self.section]])
         self.setCentralWidget(self.area)
         for viewport in self.area.viewports:
             viewport.hovered.connect(self._show_hover)
@@ -67,6 +70,11 @@ class MainWindow(QtWidgets.QMainWindow):
         for viewport in self.area.viewports:
             view_menu.addAction(f'{viewport.title} 크게 / 원래대로').triggered.connect(
                 lambda _checked=False, v=viewport: self.area.toggle(v))
+        view_menu.addSeparator()
+        for text, key, delta in (('앞 전주', 'Alt+Left', -1), ('다음 전주', 'Alt+Right', 1)):
+            action = view_menu.addAction(text)
+            action.setShortcut(QtGui.QKeySequence(key))
+            action.triggered.connect(lambda _checked=False, d=delta: self.document.step(d))
         view_menu.addSeparator()
         for dock in (self.properties_dock, self.table_dock, self.log_dock):
             view_menu.addAction(dock.toggleViewAction())

@@ -3,12 +3,12 @@
 뷰포트를 화면 가운데에 두고, 테이블·속성은 옆에 붙이는 새 메인 창. 결정(2026-12): Tk 를 늘리지 않고 Qt 로 새로 만든다.
 미리보기가 이미 Qt(pyqtgraph)이고, 노선 전체를 다시 그리는 속도와 3D 가 Tk+matplotlib 로는 부족하기 때문이다.
 
-실행: `python main_qt.py [노선.dat]` (필요: `pyqtgraph`, `PyQt5`). 5단계 전까지 기본 화면은 `main.py`(Tk)이다.
+실행: `python main_qt.py [노선.dat]` (필요: `pyqtgraph`, `PyQt5`, 3D 는 `PyOpenGL` — 없으면 3D 칸에 안내만). 5단계 전까지 기본 화면은 `main.py`(Tk)이다.
 
 ## 단계
 
 - [x] 1. 창·평면·종단·전주 테이블·속성(보기 전용), `.dat` 열기, 선택 연동, 한 칸 크게 보기
-- [ ] 2. 단면·3D 뷰포트 → 4분할
+- [x] 2. 단면·3D 뷰포트 → 4분할, 앞/다음 전주(Alt+←/→)
 - [ ] 3. 속성창 편집, 되돌리기, 뷰포트에서 전주 끌어 옮기기
 - [ ] 4. 구간·전선·정거장·일괄 편집 등 나머지 창
 - [ ] 5. 실행 설정·저장·도면·물량표를 옮기고 기본 화면 교체
@@ -17,11 +17,19 @@
 
 | 파일 | 역할 |
 |---|---|
-| `core/drawing/scene.py` | runner → 평면·종단 좌표 배열 (GUI 없음). 도면(DXF)과 같은 좌표인지 테스트로 확인 |
+| `core/drawing/scene.py` | runner → 평면·종단·3D 좌표 배열 (GUI 없음). 도면(DXF)과 같은 좌표인지 테스트로 확인 |
+| `xref_module/preview/mesh_scene.py` | 전주·브래킷·설비·정거장 빔 메시를 단면·3D 좌표로 (GUI 없음). 미리보기 창과 같은 목록(`PreviewService.collect`)·같은 배치, 오브젝트 파일은 한 번만 읽음 |
 | `gui_qt/document.py` | 열린 runner 와 선택(트랙 + `PoleUnit.key`), 신호 `model_changed`·`selection_changed` |
-| `gui_qt/viewports.py` | 뷰포트 공통(그리기·고르기·전주번호)과 평면·종단, 배치 `ViewportArea` |
+| `gui_qt/viewports.py` | 뷰포트 공통(그리기·고르기·전주번호)과 평면·종단·단면, 배치 `ViewportArea` |
+| `gui_qt/view3d.py` | 3D (OpenGL): 노선 전체는 선, 보고 있는 측점 앞뒤 250m 는 실제 메시 |
 | `gui_qt/panels.py` | 전주 테이블, 속성창 |
 | `gui_qt/main_window.py` | 메인 창·메뉴·도킹 |
+
+## 단면·3D 표시
+
+- 단면은 선택 전주와 같은 측점의 모든 트랙(+정거장 기둥·빔)을 본선 기준 x 에 그린다. 점은 그 측점에서 시작하는 전선.
+- 3D 의 레일·전선은 선으로만 그린다 (궤도·노반·전선 오브젝트 메시는 넣지 않음). 캔트 기울임은 단면 배경에만 있다.
+- 찾지 못한 오브젝트는 제목줄 '누락 N' 에 (마우스를 올리면 목록). 오브젝트 파일을 바꾼 뒤에는 노선을 다시 연다.
 
 ## 규칙
 

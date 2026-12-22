@@ -128,15 +128,23 @@ class PreviewService:
                 self._component(items, missing, acc, acc.name, PreviewCategory.POLE, pivot, dy)
 
     def build(self, pole, trackidx, distnace=4.3, direction=1, mode='single', idxlib=None, offset_x=None):
+        """collect 한 목록을 오브젝트로 조립"""
+        items, missing = self.collect(pole, trackidx, distnace, direction, mode, idxlib, offset_x)
+        objects = PreviewAssembler.load_items(items, failed=missing)
+        return PreviewBuildResult(objects=objects, missing=missing)
+
+    def collect(self, pole, trackidx, distnace=4.3, direction=1, mode='single', idxlib=None, offset_x=None,
+                background=True):
         """전주 하나의 미리보기 오브젝트 (기둥·기초·밴드, 브래킷·피팅, 레일·건축한계·중심선, 설비, 노반).
         복주 에어조인트는 앞 전주(측점 − 간격/2)와 뒤 전주(측점 + 간격/2)를 진행 방향으로 떼어 놓는다.
-        offset_x: 이 트랙의 본선 기준 x (우측 +). 주면 그 위치에, 없으면 본선 0 / 그 밖 선로중심간격 × 방향"""
+        offset_x: 이 트랙의 본선 기준 x (우측 +). 주면 그 위치에, 없으면 본선 0 / 그 밖 선로중심간격 × 방향
+        background: 레일·건축한계·중심선·노반도 넣는지. 반환: (배치할 오브젝트 목록, 누락 목록)"""
         if idxlib is not None:
             self.idxlib = idxlib
         items = []
         missing = []
         if not pole:
-            return PreviewBuildResult(objects=[], missing=["pole이 None입니다"])
+            return [], ["pole이 None입니다"]
         if offset_x is not None:
             pivot = Vector3(offset_x, 0, 0)
         else:
@@ -170,14 +178,7 @@ class PreviewService:
                 print(f"[Bracket 처리 오류] {e}")
                 missing.append("브래킷 처리 실패")
 
-        # 3. 레일 · 건축한계 · 궤도중심선 (캔트만큼 기울임)
-        roll = math.degrees(math.atan(pole.cant / 1.5))
-        for relative, category in ((TRACK_OBJECT, PreviewCategory.TRACK), (CLEARANCE_OBJECT, PreviewCategory.TRACK),
-                                   (CENTERLINE_OBJECT, PreviewCategory.CENTERLINE)):
-            self._background(items, missing, relative, Transform(x=0, z=0, rotation=0, pivot=pivot, roll=roll),
-                             category)
-
-        # 4. 설비 (복주면 뒤 전주 설비도)
+        # 3. 설비 (복주면 뒤 전주 설비도)
         equipment_groups = [(pole.equipments, front_dy)] + ([(twin.equipments, rear_dy)] if twin is not None else [])
         for equipments, dy in equipment_groups:
             for equip in equipments or []:
@@ -190,18 +191,31 @@ class PreviewService:
                     print(f"[Equipment 처리 오류] {e}")
                     missing.append("설비 처리 실패")
 
-        # 5. 구조물 (복선은 본선에만 복선 단면)
+        # 4. 레일·건축한계·중심선·노반
+        if background:
+            self.collect_background(items, missing, pole, trackidx, mode, pivot)
+        return items, missing
+
+    def collect_background(self, items, missing, pole, trackidx, mode, pivot):
+        """레일·건축한계·궤도중심선(캔트만큼 기울임)과 노반 (복선은 본선에만 복선 단면)"""
+        roll = math.degrees(math.atan(pole.cant / 1.5))
+        for relative, category in ((TRACK_OBJECT, PreviewCategory.TRACK), (CLEARANCE_OBJECT, PreviewCategory.TRACK),
+                                   (CENTERLINE_OBJECT, PreviewCategory.CENTERLINE)):
+            self._background(items, missing, relative, Transform(x=0, z=0, rotation=0, pivot=pivot, roll=roll),
+                             category)
         structure = pole.structure if pole.structure in ('교량', '터널') else '토공'
         layout = 'single' if mode == 'single' else 'double'
         if layout == 'single' or trackidx == 0:
             self._background(items, missing, STRUCTURE_OBJECTS[(structure, layout)],
                              Transform(x=0, z=0, rotation=0, pivot=pivot), PreviewCategory.STRUCTURE)
 
-        # 최종 조립
+    def build_portal(self, portal, idxlib=None, settings=None):
+        """collect_portal 한 목록을 오브젝트로 조립"""
+        items, missing = self.collect_portal(portal, idxlib, settings)
         objects = PreviewAssembler.load_items(items, failed=missing)
         return PreviewBuildResult(objects=objects, missing=missing)
 
-    def build_portal(self, portal, idxlib=None, settings=None):
+    def collect_portal(self, portal, idxlib=None, settings=None):
         """정거장 단면 기둥·빔 (x 는 본선 기준). 라이브러리 오브젝트가 있으면 그것, 없으면 메시 생성기
         (core/station/mesh.py)로 만든 오브젝트, 그것도 안 되면(템플릿 없는 H형강주 등) 빔은 임시 상자·기둥은 누락"""
         from bve.station_csv import beam_name, column_name
@@ -226,8 +240,7 @@ class PreviewService:
                 continue
             items.append(PreviewItem(path=f'<{name}>', transform=transform, category=PreviewCategory.POLE,
                                      lines=lines))
-        objects = PreviewAssembler.load_items(items, failed=missing)
-        return PreviewBuildResult(objects=objects, missing=missing)
+        return items, missing
 
     def _library_index(self, name):
         try:
