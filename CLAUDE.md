@@ -7,8 +7,8 @@ BVE(openBVE) 전용 전차선로(전주·브래킷·전선) 자동 배치·편�
 ## 명령 (저장소 루트에서)
 
 ```bash
-python main.py                                            # GUI (Tk)
-python main_qt.py [노선.dat]                              # 새 화면 (Qt, 진행 중 — docs/qt_ui_plan.md)
+python main.py [노선.dat]                                 # GUI (Qt — docs/qt_ui_plan.md)
+python main_tk.py                                         # 이전 화면 (Tk)
 python -m pytest tests                                    # 테스트 (합성 노선 회귀 포함)
 python -m tools.headless --config tests/regression_cases/synthetic_single_250/case.json --out out/run
 python -m tools.regression check tests/regression_cases/synthetic_single_250
@@ -41,6 +41,7 @@ ruff check --select F,E9 .                                # 미사용 import·�
 
 | 무엇 | 어디 |
 |---|---|
+| 실행 설정 → runner (화면·헤드리스 공용) | `core/run_settings.py` (`prepare`, `build_runner`, `apply_options`) |
 | 자동 배치 실행 | `core/runner.py` (`AutoRunner.run`), 전주 생성 `core/pole/pole_processor.py` |
 | 재계산 단일 진입점 | `core/model_rebuilder.py` (`rebuild`, `normalize`) |
 | 트랙 키·이름·BVE 레일 인덱스 | `core/tracks.py` (`main`/`sub`/`railN`) |
@@ -48,10 +49,10 @@ ruff check --select F,E9 .                                # 미사용 import·�
 | 경간 길이 규칙 | `utils/comom_util.py` (`get_max_span_at`, `get_span_from`) |
 | 구간 종류 등록표 | `core/section_edit.py` (`SECTION_KINDS`, `register_kind`) |
 | 에어조인트·에어섹션 브래킷 / 전선 | `core/bracket/section_bracket_builder.py`, `core/wire/section_wire_base.py` |
-| BVE CSV | `bve/bvecsv.py` |
+| BVE CSV | `bve/bvecsv.py`, 한 폴더에 모두 저장 `bve/export.py` (`export_csv`) |
 | 도면 / 물량표 / 미리보기 | `core/drawing/`, `core/quantities.py`, `xref_module/preview/` |
-| 새 화면 (Qt, 편집까지 — 실행·CSV 저장은 아직 Tk) | `gui_qt/` (`document.py` 선택·편집·신호, `commands.py` 편집 요청, `viewports.py`, `view3d.py`, `panels.py`, `wires.py`·`sections.py`·`stations.py`·`pole_dialogs.py`), 좌표 `core/drawing/scene.py`, 메시 `xref_module/preview/mesh_scene.py` |
-| GUI | `gui/maingui.py`(메인), `maineditor.py`(테이블), `pole_plotter.py`(배치도), `*editor*.py`, `pole_assembler.py` |
+| 화면 (Qt, 기본) | `gui_qt/` (`main_window.py`, `run_dialog.py`·`dataset_editor.py`·`section_layout.py` 실행 설정, `busy.py` 오래 걸리는 일, `document.py` 선택·편집·신호, `commands.py` 편집 요청, `viewports.py`, `view3d.py`, `panels.py`, `wires.py`·`sections.py`·`stations.py`·`pole_dialogs.py`), 좌표 `core/drawing/scene.py`, 메시 `xref_module/preview/mesh_scene.py` |
+| 이전 화면 (Tk) | `gui/maingui.py`(메인), `maineditor.py`(테이블), `pole_plotter.py`(배치도), `*editor*.py`, `pole_assembler.py` |
 
 ## 작업 방식
 

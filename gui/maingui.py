@@ -8,27 +8,22 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from tkinter.filedialog import asksaveasfilename, askdirectory, askopenfilename
 
-import pandas as pd
-
 # ──────────────────────────────────────────────
 #  아래 import들은 원본 프로젝트 구조에 맞게 유지
 # ──────────────────────────────────────────────
-from bve.bvecsv import BVECSV
 from core.history import EditHistory, take_label
 from core.manual_pole_runner import ManualRunner
 from core.runner import AutoRunner
-from core.tracks import csv_file_names, rail_index, track_keys, track_label
 from dataset.dataset_getter import DatasetGetter
 from dataset.dataset_manager import load_dataset
 from event.event_controller import EventController
 from event.events import MODEL_CHANGED
 from core.model_rebuilder import normalize
-from file_io.filemanager import write_to_file, save_runner, load_runner
+from file_io.filemanager import save_runner, load_runner
 from core.dataset_edit import DatasetDocument
 from gui.dataset_gui import DatasetEditor
 from gui.maineditor import AutoPoleEditor
 from gui.pole_plotter import PlotPoleMap
-from xref_module.index_libmgr import IndexLibrary
 
 
 # ══════════════════════════════════════════════
@@ -629,11 +624,10 @@ class AutoPoleApp(tk.Tk):
         self.status_lbl.config(fg=c)
 
     def refresh_library(self):
-        SHEET_ID   = "1z0aUcuZCxOQp2St3icbQMbOkrSPfJK_8iZ2JKFDbW8c"
-        SHEET_NAME = "freeobj"
-        URL = (f"https://docs.google.com/spreadsheets/d/{SHEET_ID}"
-               f"/gviz/tq?tqx=out:csv&sheet={SHEET_NAME}")
-        self.idxlib = IndexLibrary(pd.read_csv(URL))
+        from xref_module.index_source import latest_library
+        self.idxlib, warning = latest_library()
+        if warning:
+            self.log_append(f"⚠️ {warning}", "WARN")
         if self.runner:
              self.runner.idxlib = self.idxlib
         self._set_status("라이브러리 갱신 완료")
@@ -940,54 +934,8 @@ class AutoPoleApp(tk.Tk):
         try:
             main_path = askdirectory(title='저장 경로 선택')
             if main_path:
-                # 정거장마다 '정거장명.txt' 하나 (단면 기둥·빔 + 그 정거장 다선 선로 전주·전선 — bve/station_csv)
-                # 메시는 BVE Object 폴더(사용자 설정)가 있으면 그 아래 custom_object_dir 에 바로, 없으면 저장 폴더 아래
-                from bve.station_csv import write_station_bundles
-                from xref_module.path_resolver import PathResolver
-                errors = []
-                # 소수 경간 파라메트릭 전선: 전선 CSV 보다 먼저 (원본 메시가 없으면 반올림 길이 전선으로 바꿈)
-                from bve.wire_parametric_files import prepare_wire_objects, write_wire_parametric_files
-                wire_objects, wire_object_errors = prepare_wire_objects(self.runner)
-                errors += wire_object_errors
-                mesh_dir = None
-                if PathResolver.object_root() and os.path.isdir(PathResolver.object_root()):
-                    folder = self.runner.dataprocessor.get_station_settings()['custom_object_dir']
-                    mesh_dir = PathResolver.object_path(folder)
-                station = write_station_bundles(self.runner, main_path, '정거장오브젝트.txt', mesh_dir)
-                in_stations = station['tracks'] if station else set()
-                if station:
-                    errors += station['problems'] + station['mesh_problems']
-                    self.runner.log(f"정거장·터널 갱구 빔 {len(station['files'])}개 파일 → {', '.join(station['files'])}")
-                    if station['meshes']:
-                        self.runner.log(f"정거장 오브젝트 {station['meshes']}개 → {station['mesh_dir']}")
-                # 나머지 트랙(본선 전주.txt·전차선.txt, 상선 상선전주.txt…)은 트랙마다 전주·전선 CSV
-                for track in track_keys(self.runner):
-                    if track in in_stations:
-                        continue
-                    saver = BVECSV(self.runner.poledata[track], self.runner.wire_data[track],
-                                   track_index=rail_index(self.runner, track))
-                    pole_name, wire_name = csv_file_names(track)
-                    write_to_file(os.path.join(main_path, pole_name), saver.create_pole_csv())
-                    write_to_file(os.path.join(main_path, wire_name), saver.create_wire_csv())
-                    prefix = '' if track == 'main' else f'[{track_label(track)}] '
-                    errors += [f'{prefix}{e}' for e in saver.errors]
-                # 350급 파라메트릭 브래킷 (계산 제원 메시) 목록·메시 — 정거장과 같은 규칙으로 Object 폴더
-                from bve.bracket350_files import write_bracket350_files, write_mast350_files
-                has_object_root = PathResolver.object_root() and os.path.isdir(PathResolver.object_root())
-                dp = self.runner.dataprocessor
-                for write, settings, list_name, what in (
-                        (write_bracket350_files, dp.get_bracket_parametric, '가동브래킷오브젝트.txt', '가동브래킷'),
-                        (write_mast350_files, dp.get_mast_parametric, '전주오브젝트.txt', 'H형강주')):
-                    mesh_dir = PathResolver.object_path(settings()['object_dir']) if has_object_root else None
-                    written = write(self.runner, main_path, list_name, mesh_dir)
-                    if written:
-                        self.runner.log(f"350급 {what} 오브젝트 {written['objects']}개 → {written['mesh_dir']}")
-                wire_dir = (PathResolver.object_path(dp.get_wire_parametric()['object_dir'])
-                            if has_object_root else None)
-                written = write_wire_parametric_files(self.runner, main_path, wire_objects, '전선오브젝트.txt', wire_dir)
-                if written:
-                    self.runner.log(f"소수 경간 전선 오브젝트 {written['objects']}개 → {written['mesh_dir']}")
-                self.runner.log("txt 저장 성공!")
+                from bve.export import export_csv
+                errors = export_csv(self.runner, main_path)
                 if self.is_create_dxf.get():
                     self.save_drawings(main_path)
                 errors = self.runner.processing_errors() + errors

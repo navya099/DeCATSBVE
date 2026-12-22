@@ -45,8 +45,8 @@
 
 BVE `.freeobj(N)` 인덱스 ↔ 오브젝트 이름·경로 (`xref_module/index_libmgr.IndexLibrary`, 열 `인덱스, 파일명, 경로`).
 
-- GUI: Google 스프레드시트 `freeobj` 시트 ("라이브러리 갱신")
-- 헤드리스: 구글 드라이브에서 내려받은 통합 인덱스 xlsx(`freeobj` 시트), 위 시트를 내보낸 CSV, 또는 노선의 `.freeobj(N) 경로` 목록 txt (`tools/headless.load_index_library`)
+- GUI: Google 스프레드시트 `freeobj` 시트 — 새로 배치할 때마다, 그리고 "인덱스 라이브러리 갱신" 때 받는다 (`xref_module/index_source.py`). 받을 때마다 `~/.decatsbve/index_library.csv` 에 사본을 두고, 인터넷이 안 되면 그 사본으로 배치한다. `.dat` 에는 그 노선의 라이브러리가 들어 있다
+- 헤드리스: 구글 드라이브에서 내려받은 통합 인덱스 xlsx(`freeobj` 시트), 위 시트를 내보낸 CSV, 또는 노선의 `.freeobj(N) 경로` 목록 txt (`xref_module/index_source.load_index_library`)
 - 경로는 BVE Object 폴더 기준 → 미리보기가 같은 이름 오브젝트를 폴더로 구분해 찾는 데 쓴다.
 - 새 오브젝트를 데이터셋에 쓰면 라이브러리(시트·txt)에도 같은 인덱스를 추가해야 이름이 나온다.
 

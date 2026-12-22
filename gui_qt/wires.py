@@ -4,7 +4,7 @@ from pyqtgraph.Qt import QtWidgets
 from core.tracks import track_label
 from core.wire import wire_overrides
 from gui_qt import commands, theme
-from gui_qt.dialogs import FormDialog, library_line
+from gui_qt.dialogs import FormDialog, library_line, run_dialog
 from gui_qt.widgets import Table, button_row, later
 
 STATUS = {'auto': ('자동', None), 'edited': ('편집', '#60a5fa'), 'added': ('추가', '#34d399'), 'removed': ('삭제됨', theme.DIM)}
@@ -112,7 +112,7 @@ class WirePanel(QtWidgets.QWidget):
 
     def ask_add(self):
         dialog = AddWireDialog(self.document.runner, self.current, self)
-        if dialog.exec_() if hasattr(dialog, 'exec_') else dialog.exec():
+        if run_dialog(dialog):
             self.add(dialog.values())
 
 

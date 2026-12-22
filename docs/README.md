@@ -8,6 +8,7 @@ BVE 전용 전차선로 자동 배치·편집 프로그램의 개발 문서입�
 | [data_model.md](data_model.md) | runner·전주(PoleDATA)·구성품·역할·구간·전선·전선 편집·복주, 저장(.dat) 호환 |
 | [inputs_outputs.md](inputs_outputs.md) | 입력 파일(BVEParser·구조물·인덱스 라이브러리), 데이터셋 키, 사용자 설정, 출력 파일 |
 | [extending.md](extending.md) | 기능 확장 방법 (새 구간 종류, 새 부품·설비, 데이터셋 키, 새 출력, 새 편집 기능) |
+| [qt_ui_plan.md](qt_ui_plan.md) | 기본 화면(Qt)의 구조·규칙 |
 | [testing.md](testing.md) | 테스트 구성, 회귀 비교, GUI 스모크, 실제 노선 케이스, Windows 확인 목록 |
 | [decisions.md](decisions.md) | 설계 결정과 근거, 보류 중인 항목 |
 | [station_plan.md](station_plan.md) | 정거장구간 자동처리 계획 (진행 중) |

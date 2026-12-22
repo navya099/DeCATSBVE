@@ -1,4 +1,4 @@
-"""새 화면(Qt) 색·글꼴. 전선 색은 도면 레이어 색(core/drawing/settings.LAYERS)을 어두운 바탕에 맞춘 것"""
+"""Qt 화면 색·글꼴. 전선 색은 도면 레이어 색(core/drawing/settings.LAYERS)을 어두운 바탕에 맞춘 것"""
 from pyqtgraph.Qt import QtGui
 
 BACKGROUND, PANEL, BASE = '#15181d', '#22262d', '#1a1d23'

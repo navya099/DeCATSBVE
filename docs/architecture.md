@@ -36,7 +36,8 @@
 
 | 경로 | 역할 |
 |---|---|
-| `main.py` | GUI 진입점 |
+| `main.py` | GUI 진입점 (Qt, 모듈이 없으면 Tk). `main_tk.py` 는 이전 Tk 화면, `main_qt.py` 는 `main.py` 와 같음 |
+| `core/run_settings.py` | 실행 설정 → runner. 화면 설정 검사(`prepare`), runner 만들기(`build_runner` — 헤드리스와 공용), 실행(`execute`), 다시 배치하지 않고 적용(`apply_options`), 열린 노선의 설정(`from_runner`) |
 | `core/runner.py`, `core/base_runner.py`, `core/manual_pole_runner.py` | 실행 상태(runner): 입력·설정·결과(poledata·wire_data)·오류 |
 | `core/alignment/` | `Alignment`(측점 → 좌표·계획고·방위, 곡선·구배 조회), 상선 레일 좌표(`rail_alignment`) |
 | `core/pole/` | 전주 데이터(`poledata`), 생성(`pole_processor`, 일반·곡선·터널 처리기), 편집(`pole_edit`, 일괄 `bulk_edit`), 선형 값(`pole_geometry`), 연결(`pole_updator`), 화면용 전주 단위(`pole_units`) |
@@ -47,19 +48,19 @@
 | `core/section_edit.py` | 구간(에어조인트·에어섹션·흐름방지) 종류 등록표·조회·추가·삭제 |
 | `core/dataset_edit.py`, `dataset/` | 데이터셋 읽기(`DatasetGetter`), 편집·검사 |
 | `core/drawing/`, `core/quantities.py` | 평면도·종단면도(DXF), 뷰포트 좌표(`scene.py`), 350급 가동브래킷 단면도, 물량표 |
-| `bve/bvecsv.py` | BVE CSV 출력 (`errors` 에 누락 기록) |
+| `bve/bvecsv.py` | BVE CSV 출력 (`errors` 에 누락 기록). 트랙·정거장·파라메트릭 오브젝트를 한 폴더에 모두 저장하는 것은 `bve/export.py` (Tk·Qt 공용) |
 | `enums/` | `SectionType`(구간), `FlowStop`, `ComponentRole`(구성품 역할) |
 | `xref_module/` | 미리보기(BVE CSV 오브젝트 파서·배치·Qt 뷰어), DXF, 인덱스 라이브러리, 오브젝트 경로 |
 | `file_io/` | 파일 읽기·저장, 사용자 설정(`user_settings`) |
-| `gui/` | Tk 화면 (아래) |
-| `gui_qt/` | 새 Qt 화면 (보기·편집, `main_qt.py`) — [`qt_ui_plan.md`](qt_ui_plan.md) |
+| `gui_qt/` | 기본 화면 (Qt) — [`qt_ui_plan.md`](qt_ui_plan.md) |
+| `gui/` | 이전 화면 (Tk, 아래) |
 | `vms/` | 화면용 래퍼(`EditablePole` 등, 선택 전달용) |
 | `event/` | 이벤트 이름·발행기 |
 | `tools/` | 헤드리스 실행·기하 검증·회귀 비교·GUI 스모크·미리보기 오브젝트 생성 |
 | `assets/preview/` | 미리보기·도면용 BVE 오브젝트(배경·전철전력 라이브러리) |
 | `config/` | 표준 데이터셋(설계속도 150/250/350 JSON + 경간표 xlsx) |
 
-## GUI
+## 이전 화면 (Tk)
 
 | 파일 | 화면 |
 |---|---|

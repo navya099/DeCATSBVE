@@ -15,19 +15,12 @@ def load_coordinates(file_path):
     return safe_loader(parse_polyline, file_path, "좌표 데이터 로드 실패")
 
 def write_to_file(filename, lines):
-    """리스트 데이터를 파일에 저장하는 함수"""
-    try:
-        # 디렉토리 자동 생성
-        dirname = os.path.dirname(filename)
-        if dirname:  # 파일명만 주어진 경우 makedirs('') 에러 방지
-            os.makedirs(dirname, exist_ok=True)
-
-        with open(filename, "w", encoding="utf-8") as f:
-            f.writelines(lines)  # 리스트 데이터를 한 번에 파일에 작성
-
-        print(f"✅ 파일 저장 완료: {filename}")
-    except Exception as e:
-        print(f"⚠️ 파일 저장 중 오류 발생: {e}")
+    """리스트 데이터를 파일에 저장. 쓰지 못하면 OSError (화면이 알린다)"""
+    dirname = os.path.dirname(filename)
+    if dirname:  # 파일명만 주어진 경우 makedirs('') 에러 방지
+        os.makedirs(dirname, exist_ok=True)
+    with open(filename, "w", encoding="utf-8") as f:
+        f.writelines(lines)  # 리스트 데이터를 한 번에 파일에 작성
 
 def save_poles(poles, filename="poles.dat"):
     with open(filename, "wb") as f:

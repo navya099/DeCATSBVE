@@ -1,4 +1,4 @@
-"""새 화면(Qt) 4단계: 전선·구간·정거장 패널, 일괄 편집·경간 재배치·전주번호 정리·배치표 (offscreen)"""
+"""Qt 화면 4단계: 전선·구간·정거장 패널, 일괄 편집·경간 재배치·전주번호 정리·배치표 (offscreen)"""
 import pytest
 
 pytest.importorskip('pyqtgraph', exc_type=ImportError)
@@ -246,6 +246,7 @@ def test_station_detect_add_rules_remove(window, tmp_path):  # noqa: F811
     from tests.test_station_edit import _run, _station_route
     doc, panel = window.document, window.stations
     doc.set_runner(_run(_station_route(tmp_path, crossovers=True)))
+    doc._saved = doc.history.current      # 저장한 노선처럼
     count, wired = len(main_poles(window)), set(doc.runner.poledata)
     window.act_station.trigger()
     dialog = panel.add_dialog

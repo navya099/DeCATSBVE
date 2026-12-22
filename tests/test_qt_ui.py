@@ -1,4 +1,4 @@
-"""새 화면(Qt) 보기: 열기, 화면 사이 선택 연동, 크게 보기 — 화면 없이(offscreen) 실행"""
+"""Qt 화면 보기: 열기, 화면 사이 선택 연동, 크게 보기 — 화면 없이(offscreen) 실행"""
 import contextlib
 import io
 import os

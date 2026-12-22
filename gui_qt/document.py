@@ -3,6 +3,7 @@ import os
 
 from pyqtgraph.Qt import QtCore
 
+from core import run_settings
 from core.history import EditHistory, take_label
 from core.model_rebuilder import normalize, rebuild
 from core.pole import pole_units
@@ -54,15 +55,18 @@ class Document(QtCore.QObject):
             raise ValueError('전주 데이터가 없는 파일입니다.')
         runner.log_widget = None
         normalize(runner)
+        note = run_settings.reload_dataset(runner)
         self.set_runner(runner, path)
+        self.logged.emit(note)
 
     def set_runner(self, runner, path=None):
+        """새 노선. path 가 없으면(방금 실행한 노선) 아직 저장하지 않은 상태로 시작한다"""
         runner.log_widget = LogSink(self.logged.emit)
         self.runner, self.path = runner, path
-        self.previews = CachedPreviewService(runner)
+        self._new_previews()
         self.track = self.key = None
         self.history.reset(runner)
-        self._saved = self.history.current
+        self._saved = self.history.current if path else None
         self.opening = True
         try:
             self.model_changed.emit()
@@ -70,6 +74,24 @@ class Document(QtCore.QObject):
             self.opening = False
         self.selection_changed.emit(None)
         self.state_changed.emit()
+
+    def _new_previews(self):
+        self.previews = CachedPreviewService(self.runner)
+        self._preview_source = (self.runner.idxlib, self.runner.dataprocessor)
+
+    def _previews_stale(self):
+        """인덱스 라이브러리나 데이터셋이 바뀌었는지 (되돌리면 내용이 같아도 새 객체라 내용으로 비교)"""
+        (library, data), runner = self._preview_source, self.runner
+        frames = getattr(library, 'df', None), getattr(runner.idxlib, 'df', None)
+        same = frames[0] is frames[1] or (frames[0] is not None and frames[0].equals(frames[1]))
+        return not same or getattr(data, 'dataset', None) != getattr(runner.dataprocessor, 'dataset', None)
+
+    def reload_objects(self):
+        """오브젝트 파일을 다시 읽는다 (BVE Object 폴더를 바꿨거나 파일이 바뀜). 노선 데이터는 그대로"""
+        if self.runner is not None:
+            self._new_previews()
+            self.model_changed.emit()
+            self.selection_changed.emit(self)
 
     def save(self, path):
         """.dat 저장. 다 쓴 뒤에 바꿔치기하므로 도중에 실패해도 원래 파일은 그대로"""
@@ -149,6 +171,8 @@ class Document(QtCore.QObject):
 
     def _refresh(self):
         """데이터가 바뀐 뒤 화면 갱신. 전주가 새 객체일 수 있으므로 선택은 키로 다시 찾는다 (삭제됐으면 선택 없음)"""
+        if self._previews_stale():
+            self._new_previews()
         unit = self.unit
         self.key = None if unit is None else unit.key
         self.model_changed.emit()
