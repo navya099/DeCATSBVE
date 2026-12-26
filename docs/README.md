@@ -14,5 +14,7 @@ BVE 전용 전차선로 자동 배치·편집 프로그램의 개발 문서입�
 | [station_plan.md](station_plan.md) | 정거장구간 자동처리 계획 (진행 중) |
 | [port_assembly.md](port_assembly.md) | 포트 기반 조립 설계안 (검토 중) — 부품 맞물림 점으로 배치 |
 
+모듈 설치: 저장소 루트에서 `python -m pip install -r requirements.txt` (Python 3.10 이상).
+
 도구 사용법(헤드리스 실행·기하 검증·회귀 비교)은 [`tools/README.md`](../tools/README.md),
 AI 작업 규칙 요약은 저장소 루트의 [`CLAUDE.md`](../CLAUDE.md).

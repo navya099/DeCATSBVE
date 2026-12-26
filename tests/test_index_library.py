@@ -42,3 +42,20 @@ def test_search_takes_text_literally():
     """괄호가 있는 이름을 치는 도중에도 오류가 나지 않는다"""
     lib = IndexLibrary(DF)
     assert list(lib.search('b(')['인덱스']) == [5]
+
+
+def test_saved_without_pandas_objects():
+    """.dat 를 pandas 버전이 다른 PC 에서 열 수 있게 일반 목록으로 저장. 다시 만든 표는 같고, 구버전 .dat(df)도 열린다"""
+    import io
+    csv = '인덱스,파일명,경로,비고,빈열\n1,기둥,a\\기둥.csv,,\n2,,,메모,\n3,브래킷,b.csv,,\n'
+    library = IndexLibrary(pd.read_csv(io.StringIO(csv)))
+    data = pickle.dumps(library)
+    assert b'pandas' not in data and b'numpy' not in data
+    again = pickle.loads(data)
+    assert again.df.equals(library.df) and pickle.dumps(again) == data
+    assert again.get_name(1) == '기둥' and again.get_index('브래킷') == 3 and len(again.search('기')) == 1
+    old = IndexLibrary.__new__(IndexLibrary)
+    old.__setstate__({'df': library.df})
+    assert old.get_name(3) == '브래킷'
+    empty = IndexLibrary(pd.DataFrame(columns=['인덱스', '파일명', '경로']))
+    assert list(pickle.loads(pickle.dumps(empty)).df.columns) == ['인덱스', '파일명', '경로']

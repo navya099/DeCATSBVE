@@ -1,0 +1,6 @@
+# 실행 모듈 + 테스트·검사
+#   python -m pip install -r requirements-dev.txt
+-r requirements.txt
+pytest>=8.2
+pytest-xdist>=3.5
+ruff>=0.6

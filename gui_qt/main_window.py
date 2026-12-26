@@ -375,7 +375,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 from core.drawing import export_drawings
                 return export_drawings(runner, folder, DrawingSettings(*scales))
             except ImportError as e:
-                raise ValueError(f'도면 저장에 필요한 모듈이 없습니다 (pip install ezdxf): {e}') from e
+                raise ValueError(f'도면 저장에 필요한 모듈이 없습니다 (python -m pip install -r requirements.txt): {e}') from e
         done, files = self._busy('도면 저장 중…', action, '도면 저장 오류')
         if done:
             for path in files:

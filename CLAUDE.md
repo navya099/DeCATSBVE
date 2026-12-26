@@ -7,6 +7,7 @@ BVE(openBVE) 전용 전차선로(전주·브래킷·전선) 자동 배치·편�
 ## 명령 (저장소 루트에서)
 
 ```bash
+python -m pip install -r requirements-dev.txt              # 모듈 설치 (실행만이면 requirements.txt)
 python main.py [노선.dat]                                 # GUI (Qt — docs/qt_ui_plan.md)
 python main_tk.py                                         # 이전 화면 (Tk)
 python -m pytest tests                                    # 테스트 (합성 노선 회귀 포함)
