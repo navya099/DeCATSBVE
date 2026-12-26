@@ -49,30 +49,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-import pandas as pd  # noqa: E402
-
 from bve.bvecsv import BVECSV  # noqa: E402
-from core.runner import AutoRunner  # noqa: E402
+from core import run_settings  # noqa: E402
+from core.run_settings import DEFAULTS  # noqa: E402
 from bve.station_csv import write_station_bundles, write_station_files  # noqa: E402
 from core.tracks import rail_index, track_keys  # noqa: E402
-from dataset.dataset_getter import DatasetGetter  # noqa: E402
-from dataset.dataset_manager import load_dataset  # noqa: E402
-from xref_module.index_libmgr import IndexLibrary  # noqa: E402
+from xref_module.index_source import load_index_library  # noqa: E402
 
-AIRJOINT_TYPES = ('single', 'double_pole')
-DEFAULTS = {
-    'speed': 150, 'start': 0.0, 'end': None, 'brokenchain': 0.0,
-    'mode': 'single', 'main_direction': 'L', 'tunnel_direction': 'L',
-    'track_distance': 4.3, 'sub_rail': None, 'rail_info': None, 'idxlib': None, 'alignment': None,
-    'coord': None, 'curve': None, 'pitch': None,
-    'custom_json': None, 'custom_spandata': None,
-    'airjoint_type': 'single',   # 'single' 단주 | 'double_pole' 복주
-    'double_pole_spacing': None,  # 복주 쌍 전주 간격(m), None = 데이터셋 값
-    'double_pole_feeder': None,   # 복주 급전선설비 'both' | 'front', None = 데이터셋 값
-    'stations': None,             # 정거장 범위 [[시작, 끝], ...]
-    'tunnel_portal_beam': False,  # 터널 갱구 앞 전주 빔 (정거장 빔과 같은 형식)
-    'sections': None,             # 구간 위치 지정 [{kind, pos(중앙), span, positions}] — 없으면 1600m 자동 (core/section_layout.py)
-}
 PATH_KEYS = ('alignment', 'coord', 'curve', 'pitch', 'structure', 'rail_info', 'idxlib', 'custom_json',
              'custom_spandata')
 ERROR_PATTERN = re.compile(r'에러|오류|Error|error')
@@ -89,105 +72,10 @@ def load_config(path):
     return cfg
 
 
-def load_index_library(path):
-    """인덱스 라이브러리: CSV(인덱스,파일명,경로), 구글 드라이브에서 내려받은 통합 인덱스 xlsx('freeobj' 시트),
-    또는 BVE '.freeobj(N) 경로' 목록"""
-    if not path:
-        return IndexLibrary(pd.DataFrame(columns=['인덱스', '파일명', '경로']))
-    if path.lower().endswith('.csv'):
-        return IndexLibrary(pd.read_csv(path))
-    if path.lower().endswith(('.xlsx', '.xls')):
-        return IndexLibrary(index_sheet_frame(pd.read_excel(path, sheet_name='freeobj')))
-    rows = []
-    with open(path, encoding='utf-8', errors='replace') as f:
-        for line in f:
-            m = re.match(r'\s*\.freeobj\((\d+)\)\s*(.+?)\s*$', line, re.I)
-            if m:
-                obj_path = m.group(2)
-                name = os.path.splitext(os.path.basename(obj_path.replace('\\', '/')))[0]
-                rows.append({'인덱스': int(m.group(1)), '파일명': name, '경로': obj_path})
-    return IndexLibrary(pd.DataFrame(rows, columns=['인덱스', '파일명', '경로']))
-
-
-def index_sheet_frame(df):
-    """통합 인덱스 시트(freeobj: 인덱스, 경로, 파일명, …) → IndexLibrary 형식 (인덱스, 파일명, 경로).
-    경로는 '.freeobj(N) …' 취합 열이 있으면 그 값(파일 확장자 포함), 없으면 경로\\파일명.csv"""
-    rows = []
-    for _, r in df.iterrows():
-        try:
-            index = int(r['인덱스'])
-        except (TypeError, ValueError):
-            continue
-        m = re.match(r'\s*\.freeobj\(\d+\)\s*(.+?)\s*$', str(r.get('취합', '')), re.I)
-        obj_path = m.group(1) if m else f"{r['경로']}\\{r['파일명']}.csv"
-        name = os.path.splitext(os.path.basename(obj_path.replace('\\', '/')))[0]
-        rows.append({'인덱스': index, '파일명': name, '경로': obj_path})
-    return pd.DataFrame(rows, columns=['인덱스', '파일명', '경로'])
-
-
-def last_station(path):
-    """선형 파일(bve_alignment.txt 또는 curve_info.txt)의 마지막 측점 (종점 미지정 시 사용)"""
-    last = None
-    with open(path, encoding='utf-8-sig') as f:
-        for line in f:
-            head = line.split(',')[0].strip()
-            try:
-                last = float(head)
-            except ValueError:
-                continue  # 머리글
-    return last
-
-
 def build_runner(cfg):
-    """설정으로 AutoRunner 구성 (GUI maingui.update_inputs / _apply_track_settings 와 같은 규칙)"""
+    """설정으로 실행 전 runner 구성 (화면의 실행 설정과 같은 코드 — core/run_settings.py)"""
     cfg = {**DEFAULTS, **cfg}
-    r = AutoRunner()
-    r.alignment_file_path = cfg['alignment']
-    r.coord_file_path = cfg['coord']
-    r.curve_file_path = cfg['curve']
-    r.pitch_file_path = cfg['pitch']
-    r.structure_file_path = cfg['structure']
-    r.designspeed = int(cfg['speed'])
-    r.track_mode = cfg['mode']
-    r.start_station = float(cfg['start'])
-    r.end_station = float(cfg['end'] if cfg['end'] is not None else last_station(cfg['alignment'] or cfg['curve']))
-    r.brokenchain = float(cfg['brokenchain'])
-    r.idxlib = load_index_library(cfg['idxlib'])
-    if cfg['airjoint_type'] not in AIRJOINT_TYPES:
-        raise ValueError(f"airjoint_type 은 {'/'.join(AIRJOINT_TYPES)} 중 하나: {cfg['airjoint_type']}")
-    r.airjoint_type = cfg['airjoint_type']
-    from core.section_layout import normalize
-    r.fixed_sections = normalize(cfg['sections'] or [], r.airjoint_type)    # 형식 오류는 실행 전에
-    if cfg['double_pole_spacing'] is not None:
-        r.double_pole_spacing = float(cfg['double_pole_spacing'])
-    if cfg['double_pole_feeder'] is not None:
-        if cfg['double_pole_feeder'] not in DatasetGetter.DOUBLE_POLE_FEEDER:
-            raise ValueError(f"double_pole_feeder 는 {'/'.join(DatasetGetter.DOUBLE_POLE_FEEDER)} 중 하나: "
-                             f"{cfg['double_pole_feeder']}")
-        r.double_pole_feeder = cfg['double_pole_feeder']
-
-    custom = bool(cfg['custom_json'])
-    r.iscustommode = int(custom)
-    r.dataprocessor = DatasetGetter(load_dataset(r.designspeed, custom, cfg['custom_json'], cfg['custom_spandata']))
-
-    main_side = -1 if cfg['main_direction'] == 'L' else 1
-    if r.track_mode == 'single':
-        r.track_direction['main'] = main_side
-        r.track_distance = 0.0
-        r.tunnel_direction['main'] = -1 if cfg['tunnel_direction'] == 'L' else 1
-    elif r.track_mode == 'double':
-        r.track_direction.update(main=main_side, sub=-main_side)
-        r.track_distance = float(cfg['track_distance'])
-        r.tunnel_direction.update(main=-main_side, sub=main_side)  # 복선 터널은 방향 반전
-        if cfg['sub_rail'] is not None:
-            r.sub_rail_key = int(cfg['sub_rail'])
-            info_dir = os.path.dirname(cfg['alignment'] or cfg['coord'])
-            r.rail_info_file_path = cfg['rail_info'] or os.path.join(info_dir, 'rail_info.txt')
-    else:
-        raise ValueError(f"mode 는 single 또는 double: {r.track_mode}")
-    if cfg['rail_info'] and not getattr(r, 'rail_info_file_path', None):
-        r.rail_info_file_path = cfg['rail_info']   # 정거장구간 다선 선로 (상선은 sub_rail 이 있을 때만 rail_info)
-    return r
+    return run_settings.build_runner(cfg, load_index_library(cfg['idxlib']))
 
 
 def apply_stations(runner, ranges):

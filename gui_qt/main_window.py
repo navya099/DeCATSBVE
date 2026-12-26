@@ -1,21 +1,25 @@
-"""새 메인 창 (Qt): 가운데 뷰포트, 오른쪽 속성창, 아래 전주 테이블·로그 (떼거나 접을 수 있음)
+"""메인 창 (Qt): 가운데 뷰포트, 오른쪽 속성창, 아래 전주 테이블·로그 (떼거나 접을 수 있음)
 
-전주·전선·구간·정거장을 보고 고칠 수 있다. 실행 설정·데이터셋과 CSV·도면·물량표 저장은 아직 기존 화면(main.py)에서 하고
-.dat 로 주고받는다. 계획: docs/qt_ui_plan.md
+실행 설정 → 자동 배치 → 편집 → 저장(.dat)·내보내기(BVE CSV·도면·물량표). 설명: docs/qt_ui_plan.md
 """
 import os
 import sys
+import traceback
 
 import pyqtgraph as pg
 from pyqtgraph.Qt import QtCore, QtGui, QtWidgets
 
-from core.tracks import track_keys, track_label
+from core import run_settings
 from core.pole import pole_edit
+from core.tracks import track_keys, track_label
+from file_io import user_settings
 from gui_qt import commands, theme
-from gui_qt.dialogs import AddPoleDialog
-from gui_qt.document import Document
+from gui_qt.busy import run_busy
+from gui_qt.dialogs import AddPoleDialog, DrawingDialog, run_dialog
+from gui_qt.document import Document, LogSink
 from gui_qt.panels import PoleTable, PropertyPanel
 from gui_qt.pole_dialogs import BulkEditDialog, RenumberDialog, RespanDialog
+from gui_qt.run_dialog import RunDialog
 from gui_qt.sections import SectionPanel
 from gui_qt.stations import StationPanel
 from gui_qt.view3d import SpaceViewport
@@ -31,6 +35,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def __init__(self, document=None):
         super().__init__()
         self.document = document or Document()
+        self.run_window = None                  # 열려 있는 실행 설정 창
         self.resize(1500, 920)
         self.plan = PlanViewport(self.document)
         self.profile = ProfileViewport(self.document)
@@ -87,9 +92,14 @@ class MainWindow(QtWidgets.QMainWindow):
             item.triggered.connect(lambda _checked=False: handler())
             return item
         file_menu = self.menuBar().addMenu('파일')
+        self.act_run = action(file_menu, '새로 배치 (실행 설정)…', self.open_run, keys.New)
         self.act_open = action(file_menu, '열기…', self.ask_open, keys.Open)
         self.act_save = action(file_menu, '저장', self.save, keys.Save)
         self.act_save_as = action(file_menu, '다른 이름으로 저장…', self.save_as, 'Ctrl+Shift+S')
+        file_menu.addSeparator()
+        self.act_csv = action(file_menu, 'BVE CSV 저장…', self.ask_csv, 'Ctrl+E')
+        self.act_drawings = action(file_menu, '도면(DXF) 저장…', self.ask_drawings)
+        self.act_bom = action(file_menu, '물량표(CSV) 저장…', self.ask_bom)
         file_menu.addSeparator()
         action(file_menu, '닫기', self.close)
         edit_menu = self.menuBar().addMenu('편집')
@@ -115,11 +125,17 @@ class MainWindow(QtWidgets.QMainWindow):
         self.table.menu_requested.connect(self.table_menu.popup)
         toolbar = self.addToolBar('도구')
         toolbar.setObjectName('도구')
-        toolbar.addActions([self.act_open, self.act_save])
+        toolbar.addActions([self.act_run, self.act_open, self.act_save, self.act_csv])
         toolbar.addSeparator()
         toolbar.addActions([self.act_undo, self.act_redo])
         toolbar.addSeparator()
         toolbar.addActions([self.act_add, self.act_delete, self.act_back, self.act_forward])
+        tool_menu = self.menuBar().addMenu('도구')
+        action(tool_menu, '인덱스 라이브러리 갱신', self.refresh_library)
+        action(tool_menu, 'BVE Object 폴더 지정…', self.ask_object_root)
+        action(tool_menu, '오브젝트 파일 다시 읽기', self.document.reload_objects)
+        tool_menu.addSeparator()
+        action(tool_menu, '로그 지우기', self.log.clear)
         view_menu = self.menuBar().addMenu('보기')
         for viewport in self.area.viewports:
             view_menu.addAction(f'{viewport.title} 크게 / 원래대로').triggered.connect(
@@ -141,7 +157,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return True
         buttons = QtWidgets.QMessageBox.StandardButton
         answer = QtWidgets.QMessageBox.question(
-            self, '저장하지 않은 편집', '편집한 내용을 저장할까요?', buttons.Save | buttons.Discard | buttons.Cancel,
+            self, '저장하지 않은 노선', '저장하지 않은 내용이 있습니다. 노선을 저장할까요?', buttons.Save | buttons.Discard | buttons.Cancel,
             buttons.Save)
         if answer == buttons.Save:
             return self.save()
@@ -198,13 +214,193 @@ class MainWindow(QtWidgets.QMainWindow):
             QtWidgets.QMessageBox.critical(self, '열기 오류', f'노선을 열 수 없습니다.\n{path}\n\n{error}')
             return False
         self.log.appendPlainText(f'열기 완료: {path}')
-        errors = self.document.runner.processing_errors()
+        self._log_errors(self.document.runner.processing_errors())
+        return True
+
+    def _log_errors(self, errors):
         for text in errors:
             self.log.appendPlainText(f'점검: {text}')
         if errors:
             self.log_dock.raise_()
             self.statusBar().showMessage(f'계산에서 빠졌거나 점검에 걸린 항목 {len(errors)}건 — 로그를 확인하세요')
+
+    def _warn_errors(self, title, header, errors):
+        """오류 목록 경고창 (많으면 앞 15개, 전체는 로그)"""
+        self._log_errors(errors)
+        rest = f'\n… 외 {len(errors) - 15}건 (전체는 로그)' if len(errors) > 15 else ''
+        QtWidgets.QMessageBox.warning(self, title, header + '\n\n' + '\n'.join(errors[:15]) + rest)
+
+    def _busy(self, title, action, failed):
+        """오래 걸리는 일. 반환: (성공 여부, 값) — 오류는 failed 문구와 함께 알린다"""
+        try:
+            return True, run_busy(self, title, action, self.document.logged)
+        except Exception as e:  # noqa: BLE001 - 파일·데이터·네트워크 어떤 오류든 화면은 그대로 두고 알린다
+            self.log.appendPlainText(f'{failed}: {e}')
+            QtWidgets.QMessageBox.critical(self, failed, str(e) or type(e).__name__)
+            return False, None
+
+    def _remember(self, key, value):
+        try:
+            user_settings.set(key, value)
+        except OSError as e:
+            self.log.appendPlainText(f'사용자 설정을 저장하지 못했습니다: {e}')
+
+    # ── 실행 ─────────────────────────────────────────
+    def open_run(self):
+        """열린 노선이 있으면 그 노선의 설정, 없으면 마지막으로 실행한 설정으로 시작"""
+        runner = self.document.runner
+        saved = user_settings.get('run_settings')
+        settings = run_settings.from_runner(runner) if runner is not None else saved if isinstance(saved, dict) else {}
+        self.run_window = RunDialog(settings, runner is not None, self)
+        self.run_window.run_requested.connect(self.run_route)
+        self.run_window.options_requested.connect(self.apply_options)
+        self.run_window.finished.connect(lambda _result: setattr(self, 'run_window', None))
+        self.run_window.show()
+
+    def _close_run_window(self):
+        if self.run_window is not None:
+            self.run_window.close()
+
+    def run_route(self, settings):
+        """설정대로 배치해 새 노선으로. 실패하면 지금 노선과 설정 창을 그대로 둔다. 반환: 배치했으면 True"""
+        try:
+            cfg = run_settings.prepare(settings)
+        except ValueError as e:
+            QtWidgets.QMessageBox.warning(self, '실행 설정', str(e))
+            return False
+        if not self.confirm_discard():
+            return False
+        self._remember('run_settings', settings)
+        from xref_module.index_source import latest_library
+
+        def action():
+            library, warning = latest_library()
+            runner = run_settings.build_runner(cfg, library)
+            runner.log_widget = LogSink(self.document.logged.emit)
+            if warning:
+                runner.log(f'⚠️ {warning}')
+            return run_settings.execute(runner), warning
+        done, value = self._busy('전주·전선 배치 중…', action, '실행 오류')
+        if not done:
+            return False
+        runner, warning = value
+        self._close_run_window()
+        self.document.set_runner(runner)
+        errors = runner.processing_errors()
+        if errors:
+            self._warn_errors('처리 오류', '배치는 끝났지만 다음 전주·전선이 빠졌거나 조립·계산 점검에 걸렸습니다.', errors)
+        elif warning:
+            self.statusBar().showMessage(warning)
         return True
+
+    def apply_options(self, settings):
+        """다시 배치하지 않고 데이터셋·복주 설정만 (되돌리기 가능)"""
+        if self.document.edit('데이터셋·복주 설정 바꾸기', lambda r: run_settings.apply_options(r, settings)):
+            self._close_run_window()
+
+    def refresh_library(self):
+        from xref_module.index_source import fetch_library
+        done, library = self._busy('인덱스 라이브러리 받는 중…', fetch_library, '인덱스 라이브러리 갱신 오류')
+        if not done:
+            return
+        runner, text = self.document.runner, f'인덱스 라이브러리 {len(library.df)}개'
+        old = getattr(getattr(runner, 'idxlib', None), 'df', None)
+        if runner is None:
+            text += ' — 다음 실행부터 씁니다'
+        elif old is not None and old.equals(library.df):
+            text += ' — 이 노선에 이미 최신입니다'
+        else:
+            def action(r):
+                r.idxlib = library
+            if not self.document.edit('인덱스 라이브러리 갱신', action):
+                return
+        self.log.appendPlainText(text)
+        self.statusBar().showMessage(text)
+
+    def ask_object_root(self):
+        now = user_settings.get('bve_object_root') or ''
+        path = QtWidgets.QFileDialog.getExistingDirectory(self, 'BVE Object 폴더 (Railway\\Object)',
+                                                          now if os.path.isdir(now) else '')
+        if path:
+            self._remember('bve_object_root', path)
+            self.log.appendPlainText(f'BVE Object 폴더: {path}')
+            self.document.reload_objects()
+
+    # ── 내보내기 ─────────────────────────────────────
+    def _ask_folder(self, title):
+        path = QtWidgets.QFileDialog.getExistingDirectory(self, title, user_settings.get('export_dir') or '')
+        if path:
+            self._remember('export_dir', path)
+        return path
+
+    def ask_csv(self):
+        folder = self._ask_folder('BVE CSV 저장 폴더')
+        return self.save_csv(folder) if folder else False
+
+    def save_csv(self, folder):
+        from bve.export import export_csv
+        runner = self.document.runner
+        done, errors = self._busy('BVE CSV 저장 중…', lambda: export_csv(runner, folder), 'CSV 저장 오류')
+        if not done:
+            return False
+        errors = runner.processing_errors() + errors
+        self.log.appendPlainText(f'BVE CSV 저장: {folder}')
+        self.statusBar().showMessage(f'BVE CSV 저장: {folder}')
+        if errors:
+            self._warn_errors('CSV 저장', '저장은 했지만 다음 항목이 출력에서 빠졌거나 조립·계산 점검에 걸렸습니다.', errors)
+        return True
+
+    def ask_drawings(self):
+        scales = user_settings.get('drawing_scales') or [1000, 100]
+        dialog = DrawingDialog(scales, self)
+        if not run_dialog(dialog):
+            return False
+        try:
+            scales = [commands.number(dialog.values()[k], '도면 축척') for k in ('plan', 'vertical')]
+            if min(scales) <= 0:
+                raise ValueError('도면 축척은 0보다 커야 합니다.')
+        except ValueError as e:
+            QtWidgets.QMessageBox.warning(self, '도면(DXF) 저장', str(e))
+            return False
+        self._remember('drawing_scales', [f'{v:.10g}' for v in scales])
+        folder = self._ask_folder('도면(DXF) 저장 폴더')
+        return self.save_drawings(folder, scales) if folder else False
+
+    def save_drawings(self, folder, scales):
+        from core.drawing import DrawingSettings
+        runner = self.document.runner
+
+        def action():
+            try:
+                from core.drawing import export_drawings
+                return export_drawings(runner, folder, DrawingSettings(*scales))
+            except ImportError as e:
+                raise ValueError(f'도면 저장에 필요한 모듈이 없습니다 (pip install ezdxf): {e}') from e
+        done, files = self._busy('도면 저장 중…', action, '도면 저장 오류')
+        if done:
+            for path in files:
+                self.log.appendPlainText(f'도면 저장: {path}')
+            self.statusBar().showMessage(f'도면 {len(files)}개 저장: {folder}')
+        return done
+
+    def ask_bom(self):
+        start = os.path.join(user_settings.get('export_dir') or '', '물량표.csv')
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(self, '물량표 저장', start, 'CSV (*.csv)')
+        return self.save_bom(path) if path else False
+
+    def save_bom(self, path):
+        from core.quantities import bill_of_quantities, write_bom_csv
+        runner = self.document.runner
+
+        def action():
+            rows = bill_of_quantities(runner)
+            write_bom_csv(rows, path)
+            return len(rows)
+        done, count = self._busy('물량표 저장 중…', action, '물량표 저장 오류')
+        if done:
+            self.log.appendPlainText(f'물량표 저장: {path} ({count}행)')
+            self.statusBar().showMessage(f'물량표 저장: {path}')
+        return done
 
     # ── 편집 ─────────────────────────────────────────
     def _update_actions(self):
@@ -216,7 +412,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.act_save.setEnabled(doc.dirty)
         self.act_save_as.setEnabled(doc.runner is not None)
         for act in (self.act_add, self.act_bulk, self.act_respan, self.act_renumber, self.act_load_table,
-                    self.act_section, self.act_station):
+                    self.act_section, self.act_station, self.act_csv, self.act_drawings, self.act_bom):
             act.setEnabled(doc.runner is not None)
         for act in (self.act_delete, self.act_back, self.act_forward):
             act.setEnabled(doc.unit is not None)
@@ -232,7 +428,7 @@ class MainWindow(QtWidgets.QMainWindow):
         except Exception:  # noqa: BLE001 - 기본값을 못 정해도 입력창은 연다
             defaults = {}
         dialog = AddPoleDialog(defaults, self)
-        if dialog.exec_() if hasattr(dialog, 'exec_') else dialog.exec():
+        if run_dialog(dialog):
             commands.add_pole(doc, track, dialog.values())
 
     def delete_pole(self):
@@ -298,10 +494,10 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _update_title(self):
         runner, path = self.document.runner, self.document.path
-        name = os.path.basename(path) if path else '노선 없음 — 파일 > 열기'
-        self.setWindowTitle(f'{"● " if self.document.dirty else ""}{name} - {APP_NAME} (새 화면)')
+        name = os.path.basename(path) if path else '노선 없음' if runner is None else '저장 안 한 노선'
+        self.setWindowTitle(f'{"● " if self.document.dirty else ""}{name} - {APP_NAME}')
         if runner is None:
-            self.statusBar().showMessage('파일 > 열기 로 기존 화면에서 저장한 .dat 를 여세요')
+            self.statusBar().showMessage('파일 > 새로 배치로 노선을 만들거나, 열기로 저장한 .dat 를 여세요')
             return
         counts = ', '.join(f'{track_label(t)} {len(runner.poledata[t])}본' for t in track_keys(runner))
         self.statusBar().showMessage(f'전주 {counts}')
@@ -310,10 +506,23 @@ class MainWindow(QtWidgets.QMainWindow):
         self.hover.setText(text)
 
 
+def _report_crash(kind, error, trace):
+    """처리하지 못한 오류: PyQt5 는 그대로 두면 프로그램이 꺼진다 → 알리고 계속 (저장할 기회를 준다)"""
+    text = ''.join(traceback.format_exception(kind, error, trace))
+    if sys.stderr is not None:
+        sys.stderr.write(text)
+    window = next((w for w in QtWidgets.QApplication.topLevelWidgets() if isinstance(w, MainWindow)), None)
+    if window is not None:
+        window.log.appendPlainText(text)
+    QtWidgets.QMessageBox.critical(window, '예상하지 못한 오류', f'{kind.__name__}: {error}\n\n자세한 내용은 로그에 있습니다. '
+                                   '노선을 다른 이름으로 저장한 뒤 다시 여는 것이 안전합니다.')
+
+
 def run(argv=None):
     argv = sys.argv if argv is None else argv
     app = pg.mkQApp(APP_NAME)
     theme.apply(app)
+    sys.excepthook = _report_crash
     window = MainWindow()
     window.show()
     if len(argv) > 1:

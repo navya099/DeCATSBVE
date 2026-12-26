@@ -30,7 +30,7 @@ class FormDialog(QtWidgets.QDialog):
         self.form.addRow(label, widget)
         return widget
 
-    def finish(self, note=''):
+    def finish(self, note='', accept='추가'):
         if note:
             text = QtWidgets.QLabel(note)
             text.setWordWrap(True)
@@ -38,7 +38,7 @@ class FormDialog(QtWidgets.QDialog):
             self.form.addRow(text)
         kinds = QtWidgets.QDialogButtonBox.StandardButton
         buttons = QtWidgets.QDialogButtonBox()
-        buttons.addButton('추가', QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.addButton(accept, QtWidgets.QDialogButtonBox.ButtonRole.AcceptRole)
         buttons.addButton(kinds.Cancel).setText('취소')
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -75,3 +75,18 @@ class AddComponentDialog(FormDialog):
     @property
     def kind_key(self):
         return ADD_KINDS[self.kind.currentIndex()][1]
+
+
+class DrawingDialog(FormDialog):
+    """도면 축척"""
+
+    def __init__(self, scales, parent=None):
+        super().__init__('도면(DXF) 저장', parent)
+        self.add('plan', '평면 축척 1:', QtWidgets.QLineEdit(str(scales[0])))
+        self.add('vertical', '종단 수직 축척 1:', QtWidgets.QLineEdit(str(scales[1])))
+        self.finish('평면도 하나와 트랙마다 종단면도를 고른 폴더에 저장합니다 (350급은 가동브래킷 단면도도).', '폴더 고르기…')
+
+
+def run_dialog(dialog):
+    """모달 창을 띄우고 확인했으면 True (Qt5/6 이름 차이)"""
+    return bool(dialog.exec_() if hasattr(dialog, 'exec_') else dialog.exec())

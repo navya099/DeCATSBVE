@@ -1,4 +1,4 @@
-"""새 화면(Qt) 편집: 속성·표·끌기 → 코어 함수, 되돌리기, 저장 (offscreen)"""
+"""Qt 화면 편집: 속성·표·끌기 → 코어 함수, 되돌리기, 저장 (offscreen)"""
 import contextlib
 import io
 import os

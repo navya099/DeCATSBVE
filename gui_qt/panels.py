@@ -4,7 +4,7 @@ from pyqtgraph.Qt import QtCore, QtWidgets
 from core.pole import pole_edit, pole_units
 from core.tracks import track_keys, track_label
 from gui_qt import commands
-from gui_qt.dialogs import AddComponentDialog, library_line
+from gui_qt.dialogs import AddComponentDialog, library_line, run_dialog
 from gui_qt.document import Signal
 from gui_qt.widgets import later
 
@@ -390,7 +390,7 @@ class PropertyPanel(QtWidgets.QWidget):
 
     def ask_add(self):
         dialog = AddComponentDialog(self.document.runner, self)
-        if dialog.exec_() if hasattr(dialog, 'exec_') else dialog.exec():
+        if run_dialog(dialog):
             self.add_part(dialog.kind_key, dialog.values())
 
     def add_part(self, kind, values):

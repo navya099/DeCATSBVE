@@ -10,7 +10,7 @@
 | 출력 회귀 | `tests/test_regression.py` + `tests/regression_cases/` | 합성 노선 4개의 BVE CSV 가 기준 출력과 같은지 (숫자 허용오차), 전선 기하 오차 한도 (횡방향·종단, `tools/verify.py`) |
 | 실제 노선 회귀 | 저장소 밖 케이스 폴더 (`DECATSBVE_REGRESSION_CASES`) | 충남선·도시철도 복선 등 실제 노선 출력 |
 | 재계산 불변 | `tests/test_rebuild.py` | 자동 배치 직후 rebuild 해도 출력 동일, 여러 번 해도 동일 |
-| GUI 스모크 | `tools/gui_smoke.py <case.json>` | 실제 Tk 앱에서 편집 동작 후 테이블·배치도·전선·흐름방지가 서로 일치, 도면·물량표 저장 |
+| GUI 스모크 | `tools/gui_smoke.py <case.json>` | 실제 이전 화면(Tk)에서 편집 동작 후 테이블·배치도·전선·흐름방지가 서로 일치, 도면·물량표 저장 |
 
 합성 노선(`tests/regression_cases/synthetic_route`, 생성 `tests/regression_cases/make_synthetic_route.py`): 직선·R600·R250 급곡선·구배·교량·터널, 단선/복선(오프셋·rail_info).
 
@@ -18,7 +18,7 @@
 
 - `ezdxf`: 도면·DXF 변환 테스트 (없으면 skip)
 - `pyqtgraph`(+PyQt5): 미리보기 창 — 자동 테스트는 오브젝트 구성·경로까지, 창은 수동 확인
-- 새 화면(Qt): `tests/test_qt_ui.py`·`tests/test_qt_edit.py`(편집·끌기·저장)·`tests/test_qt_windows.py`(전선·구간·정거장·일괄 편집) (offscreen, pyqtgraph 가 없으면 skip), 좌표는 `tests/test_scene.py` 가 DXF 와, 단면·3D 메시는 `tests/test_mesh_scene.py` 가 미리보기와 비교. 3D 그림 자체는 수동 확인
+- 기본 화면(Qt): `tests/test_qt_run.py`(실행 설정·데이터셋 편집·내보내기)·`tests/test_qt_ui.py`·`tests/test_qt_edit.py`(편집·끌기·저장)·`tests/test_qt_windows.py`(전선·구간·정거장·일괄 편집) (offscreen, pyqtgraph 가 없으면 skip), 좌표는 `tests/test_scene.py` 가 DXF 와, 단면·3D 메시는 `tests/test_mesh_scene.py` 가 미리보기와 비교. 3D 그림 자체는 수동 확인
 - Linux GUI: `xvfb-run -a`, `MPLBACKEND=TkAgg`, 미리보기 `QT_QPA_PLATFORM=offscreen`
 
 ## 출력이 바뀌는 변경
@@ -37,3 +37,4 @@
 - CAD: 도면 레이어·글자(맑은 고딕)·종단 과장
 - 엑셀: 물량표
 - 구버전 `.dat` 불러오기 후 편집·저장
+- Qt 화면 (`python main.py`): 실제 노선으로 새로 배치 → CSV 저장이 이전 화면(`python main_tk.py`) 결과와 같은지, 3D·끌기 동작, 화면 배율 125%·150%
