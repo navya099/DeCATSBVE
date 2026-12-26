@@ -9,7 +9,7 @@ def main(argv=None):
     try:
         from pyqtgraph.Qt import QtWidgets  # noqa: F401
     except ImportError as e:
-        print(f'Qt 화면을 열 수 없어 이전 화면으로 엽니다: {e}\n설치: pip install pyqtgraph PyQt5 PyOpenGL')
+        print(f'Qt 화면을 열 수 없어 이전 화면으로 엽니다: {e}\n설치: python -m pip install -r requirements.txt')
         from main_tk import main as tk_main
         return tk_main()
     from gui_qt.main_window import run

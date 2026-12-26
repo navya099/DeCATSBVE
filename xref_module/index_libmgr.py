@@ -1,3 +1,6 @@
+import pandas as pd
+
+
 class IndexLibrary:
     """인덱스 라이브러리 (인덱스 ↔ 파일명 ↔ 경로). 같은 값이 여러 번 나오면 첫 행을 쓴다"""
 
@@ -5,7 +8,15 @@ class IndexLibrary:
         self.df = df
 
     def __getstate__(self):
-        return {'df': self.df}              # 조회표는 저장하지 않음 (.dat·되돌리기 기록)
+        """.dat·되돌리기 기록에는 표를 일반 목록으로 (pandas 3 표는 pandas 2 에서 열리지 않음). 조회표는 저장하지 않음"""
+        return {'columns': [str(c) for c in self.df.columns],
+                'values': [self.df.iloc[:, i].tolist() for i in range(self.df.shape[1])]}
+
+    def __setstate__(self, state):
+        if 'df' in state:                   # 구버전 .dat
+            self.df = state['df']
+        else:
+            self.df = pd.DataFrame(dict(zip(state['columns'], state['values'])), columns=state['columns'])
 
     def _value(self, column, value, wanted):
         """column 이 value 인 첫 행의 wanted 값 (없으면 None). 재계산 한 번에 수만 번 찾으므로 표를 한 번만 훑어 기억한다"""

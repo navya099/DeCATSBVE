@@ -3,7 +3,7 @@
 뷰포트를 화면 가운데에 두고, 테이블·속성은 옆에 붙이는 새 메인 창. 결정(2026-12): Tk 를 늘리지 않고 Qt 로 새로 만든다.
 미리보기가 이미 Qt(pyqtgraph)이고, 노선 전체를 다시 그리는 속도와 3D 가 Tk+matplotlib 로는 부족하기 때문이다.
 
-실행: `python main.py [노선.dat]` (필요: `pyqtgraph`, `PyQt5`, 3D 는 `PyOpenGL` — 없으면 3D 칸에 안내만).
+실행: `python main.py [노선.dat]` (모듈: `python -m pip install -r requirements.txt`. `PyOpenGL` 이 없으면 3D 칸에 안내만).
 이전 Tk 화면은 `python main_tk.py` 로 열고, `pyqtgraph`·`PyQt5` 가 없으면 `main.py` 도 Tk 로 연다. `.dat` 는 두 화면이 같이 쓴다.
 
 ## 단계

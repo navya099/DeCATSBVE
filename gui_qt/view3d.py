@@ -16,7 +16,7 @@ try:
     import pyqtgraph.opengl as gl
     from OpenGL.GL import GL_BLEND, GL_CULL_FACE, GL_DEPTH_TEST
     ON_TOP = {GL_DEPTH_TEST: False, GL_BLEND: False, GL_CULL_FACE: False}
-except ImportError:                 # PyOpenGL 이 없으면 3D 칸에 안내만 (다른 뷰포트는 그대로)
+except Exception:  # noqa: BLE001 - PyOpenGL 이 없거나 이 PC 의 OpenGL 을 못 찾음: 3D 칸에 안내만 (다른 뷰포트는 그대로)
     gl = None
 
 DETAIL = 250.0                      # 메시를 만드는 범위: 보고 있는 측점 앞뒤 (m)
@@ -116,7 +116,7 @@ class SpaceViewport(ViewportFrame):
         self.missing = MissingLabel()
         self.bar.insertWidget(1, self.missing)
         if gl is None:
-            label = QtWidgets.QLabel('3D 를 보려면 PyOpenGL 이 필요합니다\n(pip install PyOpenGL)')
+            label = QtWidgets.QLabel('3D 를 보려면 PyOpenGL 이 필요합니다\n(python -m pip install -r requirements.txt)')
             label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
             self.layout().addWidget(label, 1)
             return

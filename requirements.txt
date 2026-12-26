@@ -1,0 +1,18 @@
+# DeCATSBVE 실행에 필요한 모듈 (Python 3.10 이상)
+#   python -m pip install -r requirements.txt
+
+# 노선·데이터셋 읽기. .dat 에는 numpy 값이 들어 있어 numpy 1 이 깔린 PC 에서는 다른 PC 의 .dat 를 열지 못한다 → 2 이상
+numpy>=2.0,<3
+pandas>=2.2.2,<4
+openpyxl>=3.1.2,<4
+
+# 기본 화면 (Qt), 3D 뷰포트. PyQt5 5.15.12 는 창을 만들 때 프로그램이 꺼져서 막아 둠 (Linux 에서 확인, 2026-12)
+PyQt5>=5.15.9,<5.15.12
+pyqtgraph>=0.13.7,<0.15
+PyOpenGL>=3.1.10,<5
+
+# 도면(DXF) 저장
+ezdxf>=1.3,<2
+
+# 이전 화면 (python main_tk.py) 배치도. Linux 는 tkinter 도 필요 (예: sudo apt install python3-tk)
+matplotlib>=3.9,<4
