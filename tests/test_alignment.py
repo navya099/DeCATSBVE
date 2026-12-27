@@ -1,6 +1,7 @@
 """선형(core.alignment.alignment.Alignment) 테스트: python -m pytest tests"""
 import contextlib
 import io
+import math
 import os
 import shutil
 import sys
@@ -137,3 +138,41 @@ def test_normalize_converts_legacy_list_alignments(tmp_path):
     headless.write_outputs(r, str(tmp_path / 'b'), '')
     for f, text in expected.items():
         assert (tmp_path / 'b' / f).read_text(encoding='utf-8') == text
+
+
+def test_normalize_rebuilds_legacy_sub_without_elevation(tmp_path):
+    """아주 오래된 .dat: 상선 선형이 (측점, x, y) 뿐이고 직선부 점이 빠져 측점이 밀려 있다 → 본선에서 다시 만든다.
+    전선에 애자 목록이 없어도 열자마자 저장한 CSV 에서 전선이 빠지지 않는다"""
+    from core.model_rebuilder import normalize, rebuild
+    case = os.path.join(ROOT, 'tests', 'regression_cases', 'synthetic_double_offset_150', 'case.json')
+    r = headless.build_runner(headless.load_config(case))
+    with contextlib.redirect_stdout(io.StringIO()):
+        r.run()
+    files = ('main_pole.txt', 'main_wire.txt', 'sub_pole.txt', 'sub_wire.txt')
+    headless.write_outputs(r, str(tmp_path / 'a'), '')
+    expected = {f: (tmp_path / 'a' / f).read_text(encoding='utf-8') for f in files}
+    points, coords = list(r.offset_line_with_25), [p.coord for p in r.poledata['sub']]
+    kept = [p for i, p in enumerate(points) if i == 0 or i % 3]             # 점을 빼고
+    legacy = [(i * 25, x, y) for i, (_, x, y, _z) in enumerate(kept)]       # 측점을 새로 매김
+    main = list(r.polyline_with_sta)
+    r.polyline_with_sta, r.offset_line_with_25, r.alignment = main, legacy, None
+    r.alignment_by_track = {'main': main, 'sub': legacy}
+    for pole in r.poledata['sub']:
+        pole.coord = (0.0, 0.0)
+    for wires in r.wire_data.values():
+        for wire in wires:
+            del wire.insulators
+    with contextlib.redirect_stdout(io.StringIO()) as log:
+        normalize(r)
+        normalize(r)
+    assert log.getvalue().count('구버전 노선 파일') == 1
+    sub = r.offset_line_with_25
+    assert isinstance(sub, Alignment) and sub is r.alignment_by_track['sub'] and len(sub) == len(points)
+    assert max(abs(a - b) for p, q in zip(points, sub) for a, b in zip(p, q)) < 1e-6
+    assert max(math.dist(p.coord, c) for p, c in zip(r.poledata['sub'], coords)) < 1e-6
+    assert all(w.insulators == [] for wires in r.wire_data.values() for w in wires)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rebuild(r)
+    headless.write_outputs(r, str(tmp_path / 'b'), '')
+    for f in files:
+        assert (tmp_path / 'b' / f).read_text(encoding='utf-8') == expected[f], f
