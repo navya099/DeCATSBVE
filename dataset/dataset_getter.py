@@ -769,7 +769,7 @@ class DatasetGetter:
     # core/parts/cantilever350_mesh.py). 지름 (De-CAT350 교육 교재·자재사양서, 사용자 확인 2026-12): 경사·상부·하부(= 보조)
     # 파이프 Φ49, 수평·곡선당김금구용 수직파이프 Φ38 (A04D16 Φ38-4), 사각파이프 □28 (정사각 단면 한 변).
     # round = 같은 메시로 묶는 치수 단위, sides = 원통 다각형 수
-    PARAMETRIC_DEFAULTS = {'index_start': 4000, 'object_dir': 'DeCATSBVE\\브래킷', 'round': 0.01, 'sides': 8,
+    PARAMETRIC_DEFAULTS = {'index_start': 12000, 'object_dir': 'DeCATSBVE\\브래킷', 'round': 0.01, 'sides': 8,
                            'color': [200, 200, 200],
                            'diameter': {'slope': 0.049, 'top': 0.049, 'arm': 0.038, 'rigid': 0.049, 'strut': 0.028,
                                         'drop': 0.038},
@@ -789,8 +789,8 @@ class DatasetGetter:
 
     # 350급 파라메트릭 H형강주 (core/parts/mast350_mesh.py, KRS PW 1802): 단면은 카탈로그 기둥 이름별 [H, B, t1, t2]
     # (부도 1 200X200 = 208×202×10×16, 부도 9 250×255×14×14), 베이스판은 좌판식(교량) 부도 9 — 620(선로 방향)×670×30,
-    # 선로 쪽 면에서 135 나감. 인덱스 3800~ (가동브래킷 4000 앞)
-    MAST_PARAMETRIC_DEFAULTS = {'index_start': 3800, 'object_dir': 'DeCATSBVE\\전주', 'color': [170, 170, 170],
+    # 선로 쪽 면에서 135 나감. 인덱스 11900~ (가동브래킷 12000 앞, 소수 경간 전선 5000~11005 뒤)
+    MAST_PARAMETRIC_DEFAULTS = {'index_start': 11900, 'object_dir': 'DeCATSBVE\\전주', 'color': [170, 170, 170],
                                 'sections': {'H형주-208X202': [0.208, 0.202, 0.010, 0.016],
                                              'H형주-250X255': [0.25, 0.255, 0.014, 0.014],
                                              'H형주-300X305': [0.3, 0.305, 0.015, 0.015],

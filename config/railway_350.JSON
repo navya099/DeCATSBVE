@@ -5,7 +5,7 @@
   },
   "mast": {
     "parametric": {
-      "index_start": 3800,
+      "index_start": 11900,
       "object_dir": "DeCATSBVE\\전주",
       "color": [170, 170, 170],
       "sections": {"H형주-208X202": [0.208, 0.202, 0.010, 0.016], "H형주-250X255": [0.25, 0.255, 0.014, 0.014],
@@ -101,7 +101,7 @@
   },
   "bracket": {
     "parametric": {
-      "index_start": 4000,
+      "index_start": 12000,
       "object_dir": "DeCATSBVE\\브래킷",
       "round": 0.01,
       "sides": 8,

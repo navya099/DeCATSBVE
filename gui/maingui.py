@@ -942,7 +942,7 @@ class AutoPoleApp(tk.Tk):
                 if errors:
                     self._set_status(f"CSV 저장 — 누락 {len(errors)}건", "warning")
                     self.log_append(f"⚠️ CSV 저장 완료 → {main_path} (누락 {len(errors)}건)", "WARN")
-                    show_errors('CSV 저장', '저장은 했지만 다음 항목이 출력에서 빠졌거나 조립·계산 점검에 걸렸습니다.', errors)
+                    show_errors('CSV 저장', '저장은 했지만 다음 항목이 출력에서 빠졌거나 확인이 필요합니다 (조립·계산 점검, 번호 겹침).', errors)
                 else:
                     self._set_status("CSV 저장 완료", "success")
                     self.log_append(f"✅ CSV 저장 완료 → {main_path}", "SUCCESS")
