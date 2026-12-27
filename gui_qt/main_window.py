@@ -343,11 +343,11 @@ class MainWindow(QtWidgets.QMainWindow):
         done, errors = self._busy('BVE CSV 저장 중…', lambda: export_csv(runner, folder), 'CSV 저장 오류')
         if not done:
             return False
-        errors = runner.processing_errors() + errors
+        errors = errors + runner.processing_errors()      # 저장·노선 확인이 먼저 (경고창은 앞부분만 보인다)
         self.log.appendPlainText(f'BVE CSV 저장: {folder}')
         self.statusBar().showMessage(f'BVE CSV 저장: {folder}')
         if errors:
-            self._warn_errors('CSV 저장', '저장은 했지만 다음 항목이 출력에서 빠졌거나 확인이 필요합니다 (조립·계산 점검, 번호 겹침).', errors)
+            self._warn_errors('CSV 저장', '저장은 했지만 다음 항목이 출력에서 빠졌거나 확인이 필요합니다 (조립·계산 점검, 번호 겹침, 노선에 없는 오브젝트).', errors)
         return True
 
     def ask_drawings(self):
