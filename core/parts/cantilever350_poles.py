@@ -441,10 +441,14 @@ def assemble_cantilevers(runner):
     runner.cantilever_warnings 에. 반환 경고 목록"""
     from core.parts import mast350_mesh
     from core.parts.cantilever350_mesh import apply
+    from core.parts.legacy350 import upgrade_legacy_sections
     dataset = getattr(runner, 'dataprocessor', None)
     if dataset is None or not applies(dataset):
         runner.cantilever_warnings = []
         return runner.cantilever_warnings
+    filled = upgrade_legacy_sections(runner)
+    if filled:
+        runner.log(f'구버전 노선 파일: 에어조인트·에어섹션 전주 {filled}곳의 F형 브래킷을 지금 방식으로 바꿨습니다')
     results = pole_cantilevers(runner)
     mast_settings = dataset.get_mast_parametric()
     registry, mast_warnings = mast350_mesh.apply(results, mast_settings, dataset, getattr(runner, 'idxlib', None))
