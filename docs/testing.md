@@ -18,7 +18,7 @@
 
 - 실행: `python -m pip install -r requirements.txt` (Python 3.10 이상), 테스트까지: `requirements-dev.txt`
 - 버전 범위를 바꾸면 가장 낮은 버전과 최신 버전에서 모두 테스트하고, 서로 저장한 `.dat` 가 열리는지 본다 (`.dat` 에 numpy 값이 들어 있음. pandas 표는 버전끼리 호환되지 않아 넣지 않는다 — `IndexLibrary.__getstate__`)
-- PyQt5 5.15.12 는 창을 만드는 순간 프로그램이 꺼진다 (Linux, `QApplication` 만으로 재현) — 5.15.11 이하로 막아 둠
+- PyQt5 5.15.12 는 창을 만드는 순간 프로그램이 꺼진다 (Windows·Linux, `QApplication` 만으로 재현) — 5.15.11 이하로 막아 둠
 
 ## 선택 의존성
 
