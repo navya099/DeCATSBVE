@@ -419,6 +419,22 @@ def unsolved(runner, results):
 BRACKET_ROLES = {ComponentRole.BRACKET, ComponentRole.BRACKET_F, ComponentRole.BRACKET_AJ}
 
 
+def flange_width(dataset, result):
+    """브래킷 지지금구가 붙는 면의 폭 (선로 방향, m): H형강 플랜지 폭 B, 정거장 하수강은 사각파이프 한 변. 단면을 모르면 None"""
+    pole = result.pole
+    mast = pole.twin.mast if result.on_twin else pole.mast
+    geom = getattr(mast, 'mesh', None)
+    if geom:
+        return float(geom[1])                 # H형강 (H, B, …) / 하수강 (표시, size, …)
+    if getattr(pole, 'support', 'mast') != 'beam':
+        return None
+    portal = dataset.get_station_settings()['portal_beam']      # 짝 전주 하수강·포탈빔 기둥에 다는 브래킷
+    if getattr(pole, 'beam_mount', 'hanger') == 'column':
+        sections = portal['column']['sections']
+        return max((float(dims[1]) for dims in sections.values()), default=None)
+    return float(portal['hanger']['size'])
+
+
 def assemble_cantilevers(runner):
     """실행·재계산 때: 전주마다 계산해 브래킷을 파라메트릭 메시로 바꾸고(cantilever350_mesh.apply), 기둥을 고른 길이의
     H형강 메시로 바꾸고(mast350_mesh.apply), 상·하부 평행틀을 고리에 놓고(place_frames), 경고를
@@ -430,10 +446,10 @@ def assemble_cantilevers(runner):
         runner.cantilever_warnings = []
         return runner.cantilever_warnings
     results = pole_cantilevers(runner)
-    apply(results, dataset.get_bracket_parametric())
     mast_settings = dataset.get_mast_parametric()
     registry, mast_warnings = mast350_mesh.apply(results, mast_settings, dataset, getattr(runner, 'idxlib', None))
     mast350_mesh.apply_hangers(runner, registry, mast_settings)     # 정거장 하수강 (포탈빔)
+    apply(results, dataset.get_bracket_parametric(), lambda r: flange_width(dataset, r))    # 기둥 단면이 정해진 뒤 (지지금구 폭)
     place_frames(results, getattr(runner, 'idxlib', None))
     runner.cantilever_warnings = describe_warnings(results) + unsolved(runner, results) + mast_warnings
     return runner.cantilever_warnings
