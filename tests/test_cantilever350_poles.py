@@ -164,12 +164,12 @@ def test_spreader_parts_dataset():
 
 
 def test_parametric_brackets_replace_library():
-    """350급 가동브래킷은 모두 계산 제원 파라메트릭 메시 (인덱스 4000~, 위치 = 하부 고리) — 같은 제원(1cm)은 같은 오브젝트"""
+    """350급 가동브래킷은 모두 계산 제원 파라메트릭 메시 (인덱스 12000~, 위치 = 하부 고리) — 같은 제원(1cm)은 같은 오브젝트"""
     from core.parts.cantilever350_mesh import clamps, collect, mesh_lines, pipes
     from core.parts.cantilever350_poles import pole_cantilevers
     runner = run_350()
     brackets = [b for p in runner.poledata['main'] for b in p.brackets]
-    assert brackets and all(b.index >= 4000 and b.mesh and b.bracket_name.startswith('가동브래킷350-') for b in brackets)
+    assert brackets and all(b.index >= 12000 and b.mesh and b.bracket_name.startswith('가동브래킷350-') for b in brackets)
     assert runner.cantilever_warnings == []
     for r in pole_cantilevers(runner):
         for item in r.items:
@@ -177,10 +177,10 @@ def test_parametric_brackets_replace_library():
             assert b.offset == (pytest.approx(item.cantilever.hinge_lower[0]), pytest.approx(item.cantilever.hinge_lower[1]))
             assert b.mesh == pipes(item.cantilever, 0.01)
     objects = collect(runner)
-    assert list(objects) == list(range(4000, 4000 + len(objects)))
+    assert list(objects) == list(range(12000, 12000 + len(objects)))
     assert len({b.bracket_name for b in brackets}) == len(objects) < len(brackets)    # 묶임
     settings = runner.dataprocessor.get_bracket_parametric()
-    name, segments = objects[4000]
+    name, segments = objects[12000]
     lines = mesh_lines(segments, settings, name)
     pipe_lines = [line for line in lines if line.startswith('CreateMeshBuilder') and '클램프' not in line
                   and '클레비스' not in line and '장간애자' not in line]
@@ -208,11 +208,11 @@ def test_parametric_bracket_files(tmp_path):
     runner = run_350()
     result = write_bracket350_files(runner, str(tmp_path))
     listing = (tmp_path / 'bracket350_objects.txt').read_text(encoding='utf-8').splitlines()
-    assert listing[1].startswith('.freeobj(4000) DeCATSBVE\\브래킷\\가동브래킷350-')
+    assert listing[1].startswith('.freeobj(12000) DeCATSBVE\\브래킷\\가동브래킷350-')
     assert len(listing) - 1 == result['objects'] == len(list((tmp_path / 'DeCATSBVE' / '브래킷').glob('*.csv')))
     result = write_mast350_files(runner, str(tmp_path))
     listing = (tmp_path / 'mast350_objects.txt').read_text(encoding='utf-8').splitlines()
-    assert listing[1] == '.freeobj(3800) DeCATSBVE\\전주\\H형강주350-208X202-D-10.60m-기초-FPW7.05.csv'
+    assert listing[1] == '.freeobj(11900) DeCATSBVE\\전주\\H형강주350-208X202-D-10.60m-기초-FPW7.05.csv'
     assert len(listing) - 1 == result['objects'] == len(list((tmp_path / 'DeCATSBVE' / '전주').glob('*.csv')))
     runner250 = headless.build_runner(headless.load_config(
         os.path.join(ROOT, 'tests', 'regression_cases', 'synthetic_single_250', 'case.json')))
@@ -226,7 +226,7 @@ def test_parametric_bracket_files(tmp_path):
 def test_parametric_dataset_validation():
     from core.dataset_edit import DatasetDocument
     from dataset.dataset_getter import DatasetGetter
-    assert DatasetGetter({}).get_bracket_parametric()['index_start'] == 4000      # 구버전 데이터셋: 기본값
+    assert DatasetGetter({}).get_bracket_parametric()['index_start'] == 12000      # 구버전 데이터셋: 기본값
     doc = DatasetDocument.from_standard(350)
     doc.data['bracket']['parametric']['diameter']['slope'] = 0
     doc.data['bracket']['parametric']['sides'] = 2
@@ -330,7 +330,7 @@ def test_insulator_settings_validated():
 
 
 def test_parametric_masts_follow_selected_length():
-    """350급 H형강주는 계산이 고른 길이로 만든 파라메트릭 메시 (인덱스 3800~, 원점 = 밑동, 교량은 베이스판).
+    """350급 H형강주는 계산이 고른 길이로 만든 파라메트릭 메시 (인덱스 11900~, 원점 = 밑동, 교량은 베이스판).
     터널 하수강은 그대로, 재계산해도 같은 결과 (원래 라이브러리 인덱스로 전주면을 계속 찾음)"""
     from core.model_rebuilder import rebuild
     from core.parts.cantilever350_poles import pole_cantilevers
@@ -346,7 +346,7 @@ def test_parametric_masts_follow_selected_length():
         r = results[id(pole)]
         mark, length, top = r.mast
         m = pole.mast
-        assert m.index >= 3800 and f'-{mark}-{length:.2f}m' + ('-좌판' if pole.structure == '교량' else '-기초') + '-FPW' in m.name
+        assert m.index >= 11900 and f'-{mark}-{length:.2f}m' + ('-좌판' if pole.structure == '교량' else '-기초') + '-FPW' in m.name
         assert m.offset[1] == pytest.approx(dp.get_mast_lengths(pole.structure)['foot'])
         assert m.offset[1] + m.mesh[4] == pytest.approx(top)          # 밑동 + 길이 = 상단
         assert (m.mesh[5] is not None) == (pole.structure == '교량')            # 베이스판
@@ -354,7 +354,7 @@ def test_parametric_masts_follow_selected_length():
         seen.add(pole.structure)
     assert seen == {'토공', '교량'}
     objects = collect(runner)
-    assert list(objects) == list(range(3800, 3800 + len(objects)))
+    assert list(objects) == list(range(11900, 11900 + len(objects)))
     before = [(p.mast.index, p.mast.offset, p.mast.name) for p in runner.poledata['main']]
     with contextlib.redirect_stdout(io.StringIO()):
         rebuild(runner)

@@ -50,7 +50,7 @@ ruff check --select F,E9 .                                # 미사용 import·�
 | 경간 길이 규칙 | `utils/comom_util.py` (`get_max_span_at`, `get_span_from`) |
 | 구간 종류 등록표 | `core/section_edit.py` (`SECTION_KINDS`, `register_kind`) |
 | 에어조인트·에어섹션 브래킷 / 전선 | `core/bracket/section_bracket_builder.py`, `core/wire/section_wire_base.py` |
-| BVE CSV | `bve/bvecsv.py`, 한 폴더에 모두 저장 `bve/export.py` (`export_csv`) |
+| BVE CSV | `bve/bvecsv.py`, 한 폴더에 모두 저장 `bve/export.py` (`export_csv`), 노선과 번호 겹침 확인 `bve/index_conflicts.py` |
 | 도면 / 물량표 / 미리보기 | `core/drawing/`, `core/quantities.py`, `xref_module/preview/` |
 | 화면 (Qt, 기본) | `gui_qt/` (`main_window.py`, `run_dialog.py`·`dataset_editor.py`·`section_layout.py` 실행 설정, `busy.py` 오래 걸리는 일, `document.py` 선택·편집·신호, `commands.py` 편집 요청, `viewports.py`, `view3d.py`, `panels.py`, `wires.py`·`sections.py`·`stations.py`·`pole_dialogs.py`), 좌표 `core/drawing/scene.py`, 메시 `xref_module/preview/mesh_scene.py` |
 | 이전 화면 (Tk) | `gui/maingui.py`(메인), `maineditor.py`(테이블), `pole_plotter.py`(배치도), `*editor*.py`, `pole_assembler.py` |

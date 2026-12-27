@@ -347,7 +347,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.log.appendPlainText(f'BVE CSV 저장: {folder}')
         self.statusBar().showMessage(f'BVE CSV 저장: {folder}')
         if errors:
-            self._warn_errors('CSV 저장', '저장은 했지만 다음 항목이 출력에서 빠졌거나 조립·계산 점검에 걸렸습니다.', errors)
+            self._warn_errors('CSV 저장', '저장은 했지만 다음 항목이 출력에서 빠졌거나 확인이 필요합니다 (조립·계산 점검, 번호 겹침).', errors)
         return True
 
     def ask_drawings(self):

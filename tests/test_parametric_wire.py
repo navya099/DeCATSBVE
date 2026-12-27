@@ -80,7 +80,7 @@ def test_index_rules():
 def test_block_must_not_cover_other_starts():
     assert _check_parametric_blocks(DatasetGetter({'span_data': SPANS})) == (5000, 7002)
     with pytest.raises(ValueError, match='bracket.parametric'):
-        _check_parametric_blocks(DatasetGetter({'span_data': SPANS, 'wire': {'parametric': {'index_start': 3900}}}))
+        _check_parametric_blocks(DatasetGetter({'span_data': SPANS, 'wire': {'parametric': {'index_start': 11000}}}))
 
 
 def test_integer_route_has_no_parametric_wires():
