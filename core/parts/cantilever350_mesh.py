@@ -13,6 +13,9 @@ bracket.parametric.insulator): 아이형 단말(고리 핀이 구멍 중심, 폭
 (대 Φ155 7장·소 Φ125 6장 번갈아) + 폐쇄형 캡(Φ49 파이프가 86 꽂힘). 취부 길이 625 = 아이 구멍 중심 ~ 캡 시작.
 파이프는 캡 안(캡 끝 − 꽂힘)에서 시작한다 — 계산 제원(segments)은 그대로 고리에서 시작 (클램프·이름은 안 바뀜).
 
+전주면 ~ 고리 사이의 지지금구·가동고리는 core/parts/mount350.py 가 만든다 — 기둥에 바로 다는 브래킷만 (평행틀에 다는 것은
+평행틀 귀가, 터널은 고리가 하수강 면에 붙어 없음).
+
 좌표 (메시): 원점 = 하부 고리(hinge_lower), x = 궤도 쪽 +, 전주 쪽 − (Cantilever 와 같은 방향), y = 위, z = 선로 방향.
     BVE 배치: (고리 x, 고리 y) — 전주가 오른쪽이라 브래킷을 180° 돌린 경우 x 부호를 바꾼다 (place).
 같은 메시로 묶기: 파이프 끝점(고리 기준)을 데이터셋 bracket.parametric.round(기본 1cm)로 반올림해 같으면 같은 이름.
@@ -21,6 +24,7 @@ bracket.parametric.insulator): 아이형 단말(고리 핀이 구멍 중심, 폭
 import hashlib
 import math
 
+from core.parts import mount350
 from core.parts.cantilever350_poles import PIPE_NAMES
 
 PIPES = tuple(PIPE_NAMES)          # slope, top, arm, rigid, strut, drop
@@ -202,7 +206,11 @@ def _clamp(host, foot, axis, toward, distance, settings):
 def mesh_lines(segments, settings, title=None):
     """BVE CSV 오브젝트 줄 — segments = pipes(...), settings = DatasetGetter.get_bracket_parametric()"""
     lines = [f';{title or "350급 가동브래킷"} — DeCATSBVE 파라메트릭 (원점 = 하부 고리)']
-    for name, x0, y0, x1, y1 in segments:
+    for segment in segments:
+        name, x0, y0, x1, y1 = segment
+        if mount350.is_mount(name):
+            lines += mount350.mesh_lines(segment, settings)
+            continue
         if name in INSULATED:
             lines += _insulator(x0, y0, x1, y1, settings)
             length = math.hypot(x1 - x0, y1 - y0)
@@ -214,16 +222,29 @@ def mesh_lines(segments, settings, title=None):
     return lines
 
 
-def apply(results, settings):
+def mounts(result, item, flange, settings):
+    """기둥에 바로 다는 브래킷의 지지금구 제원 (상부·하부). 평행틀이 있는 전주는 ()
+    (구버전 .dat 은 짝을 못 찾아 평행틀 브래킷 하나만 z 0 으로 계산될 수 있어 z 만으로는 모른다)"""
+    from core.parts.frames import frames
+    if flange is None or frames(result.pole) or abs(item.z) > 1e-9 or abs(getattr(item.bracket, 'dpos', 0) or 0) > 1e-9:
+        return ()
+    (lx, ly), (_, uy) = item.cantilever.hinge_lower, item.cantilever.hinge_upper
+    return mount350.segments(_snap(lx + result.face_gauge, settings['round']), _snap(uy - ly, settings['round']),
+                             flange, settings)
+
+
+def apply(results, settings, flange_width=None):
     """계산 결과의 브래킷을 파라메트릭 메시로 바꾼다: BracketDATA.index·bracket_name·mesh, 위치(사용자가 고정하지
-    않았으면 offset = 하부 고리). 인덱스는 index_start 부터 처음 나온 순서. 반환 {이름: 인덱스}"""
+    않았으면 offset = 하부 고리). 인덱스는 index_start 부터 처음 나온 순서. 반환 {이름: 인덱스}
+    flange_width(result): 브래킷이 붙는 기둥 면의 폭 (지지금구 — 없으면 None)"""
     registry = {}
     for r in results:
+        flange = flange_width(r) if flange_width is not None else None
         for item in r.items:
             bracket = getattr(item, 'bracket', None)
             if bracket is None:
                 continue
-            segments = pipes(item.cantilever, settings['round'])
+            segments = pipes(item.cantilever, settings['round']) + mounts(r, item, flange, settings)
             name = mesh_name(item.bracket_type, segments)
             if name not in registry:
                 registry[name] = settings['index_start'] + len(registry)

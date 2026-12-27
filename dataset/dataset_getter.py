@@ -785,7 +785,16 @@ class DatasetGetter:
                                          'core': 0.052, 'shed_large': 0.155, 'shed_small': 0.125, 'sheds': 13,
                                          'shed_thickness': 0.006, 'shed_from': 0.14, 'shed_to': 0.58,
                                          'cap_length': 0.1, 'cap_diameter': 0.065, 'insertion': 0.086,
-                                         'sides': 12, 'color': [150, 150, 150]}}
+                                         'sides': 12, 'color': [150, 150, 150]},
+                           # 지지금구·가동고리 단순 메시 (core/parts/mount350.py — 3D 모델 TF-3·HT-3·BST-180/260·HS-3):
+                           # 설치면 ~ 수직핀 138, 수직핀 ~ 고리 핀 60(상부)·62(하부), 하부 수직핀 = 판 가운데 + 110,
+                           # 하부 고리 핀 = 수직핀 가운데 + 33. lower_widths = [[플랜지 폭 상한, 판 폭], …]
+                           # (긴 구멍 바깥 끝 122·162 에서 볼트가 플랜지에 닿지 않는 폭)
+                           'mount': {'plate_thickness': 0.015, 'plate_height': 0.08, 'pin': 0.138,
+                                     'upper_eye': 0.06, 'upper_width': 0.12, 'lower_eye': 0.062,
+                                     'lower_rise': 0.11, 'lower_eye_rise': 0.033,
+                                     'lower_widths': [[0.228, 0.285], [0.308, 0.365]],
+                                     'color': [185, 185, 185]}}
 
     # 350급 파라메트릭 H형강주 (core/parts/mast350_mesh.py, KRS PW 1802): 단면은 카탈로그 기둥 이름별 [H, B, t1, t2]
     # (부도 1 200X200 = 208×202×10×16, 부도 9 250×255×14×14), 베이스판은 좌판식(교량) 부도 9 — 620(선로 방향)×670×30,
@@ -886,6 +895,7 @@ class DatasetGetter:
         value['diameter'] = {**base['diameter'], **(data.get('diameter') or {})}
         value['clamp'] = {**base['clamp'], **(data.get('clamp') or {})}
         value['insulator'] = {**base['insulator'], **(data.get('insulator') or {})}
+        value['mount'] = {**base['mount'], **(data.get('mount') or {})}
 
         def number(v, what, minimum=0.0):
             if isinstance(v, bool) or not isinstance(v, (int, float)) or v <= minimum:
@@ -908,6 +918,20 @@ class DatasetGetter:
             number(value['diameter'][name], f'diameter.{name}')
         for name in base['clamp']:
             number(value['clamp'][name], f'clamp.{name}')
+        mount = value['mount']
+        for name in base['mount']:
+            if name == 'color':
+                rgb(mount[name], 'mount.color')
+            elif name == 'lower_widths':
+                sizes = mount[name]
+                if not isinstance(sizes, list) or not sizes or any(
+                        not isinstance(s, list) or len(s) != 2 for s in sizes):
+                    raise ValueError(f'bracket.parametric.mount.{name} 는 [[플랜지 폭 상한, 판 폭], …] 이어야 합니다 ({sizes!r})')
+                for size in sizes:
+                    for v in size:
+                        number(v, f'mount.{name}')
+            else:
+                number(mount[name], f'mount.{name}')
         ins = value['insulator']
         for name in base['insulator']:
             if name == 'color':
@@ -925,7 +949,9 @@ class DatasetGetter:
                 'diameter': {k: float(value['diameter'][k]) for k in base['diameter']},
                 'clamp': {k: float(value['clamp'][k]) for k in base['clamp']},
                 'insulator': {k: v if k in ('sheds', 'sides', 'color') else float(v) for k, v in ins.items()
-                              if k in base['insulator']}}
+                              if k in base['insulator']},
+                'mount': {k: list(v) if k == 'color' else [[float(a), float(b)] for a, b in v] if k == 'lower_widths'
+                          else float(v) for k, v in mount.items() if k in base['mount']}}
 
     def get_mast_band_index(self, band_type, size):
         """전주 밴드 인덱스"""

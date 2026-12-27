@@ -167,6 +167,7 @@ def test_parametric_brackets_replace_library():
     """350급 가동브래킷은 모두 계산 제원 파라메트릭 메시 (인덱스 12000~, 위치 = 하부 고리) — 같은 제원(1cm)은 같은 오브젝트"""
     from core.parts.cantilever350_mesh import clamps, collect, mesh_lines, pipes
     from core.parts.cantilever350_poles import pole_cantilevers
+    from core.parts.mount350 import is_mount
     runner = run_350()
     brackets = [b for p in runner.poledata['main'] for b in p.brackets]
     assert brackets and all(b.index >= 12000 and b.mesh and b.bracket_name.startswith('가동브래킷350-') for b in brackets)
@@ -175,7 +176,7 @@ def test_parametric_brackets_replace_library():
         for item in r.items:
             b = item.bracket
             assert b.offset == (pytest.approx(item.cantilever.hinge_lower[0]), pytest.approx(item.cantilever.hinge_lower[1]))
-            assert b.mesh == pipes(item.cantilever, 0.01)
+            assert tuple(s for s in b.mesh if not is_mount(s[0])) == pipes(item.cantilever, 0.01)
     objects = collect(runner)
     assert list(objects) == list(range(12000, 12000 + len(objects)))
     assert len({b.bracket_name for b in brackets}) == len(objects) < len(brackets)    # 묶임
@@ -183,8 +184,8 @@ def test_parametric_brackets_replace_library():
     name, segments = objects[12000]
     lines = mesh_lines(segments, settings, name)
     pipe_lines = [line for line in lines if line.startswith('CreateMeshBuilder') and '클램프' not in line
-                  and '클레비스' not in line and '장간애자' not in line]
-    assert len(pipe_lines) == len(segments)
+                  and '클레비스' not in line and '장간애자' not in line and '지지금구' not in line and '가동고리' not in line]
+    assert len(pipe_lines) == len([s for s in segments if not is_mount(s[0])])
     assert sum(line.startswith('CreateMeshBuilder, ;클램프') for line in lines) == len(
         clamps(segments, settings['diameter']))
     assert {s[0] for s in segments} >= {'slope', 'top', 'strut'}
