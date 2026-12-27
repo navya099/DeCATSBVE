@@ -91,7 +91,7 @@ BVE `.freeobj(N)` 인덱스 ↔ 오브젝트 이름·경로 (`xref_module/index_
 
 | 출력 | 파일 | 코드 |
 |---|---|---|
-| BVE CSV | `전주.txt`, `전차선.txt` (복선: `상선전주.txt`, `상선전차선.txt`; 정거장 다선 선로는 아래 `정거장명.txt` 에) — `측점,.freeobj 레일;인덱스;x;y;yaw…`. 레일은 `core/tracks.rail_index` | `bve/bvecsv.py`, 저장 뒤 번호 겹침 확인 `bve/index_conflicts.py` |
+| BVE CSV | `전주.txt`, `전차선.txt` (복선: `상선전주.txt`, `상선전차선.txt`; 정거장 다선 선로는 아래 `정거장명.txt` 에) — `측점,.freeobj 레일;인덱스;x;y;yaw…`. 레일은 `core/tracks.rail_index` | `bve/bvecsv.py`, 저장 뒤 번호 겹침 확인 `bve/index_conflicts.py`, 노선에 등록되지 않았거나 파일이 없는 오브젝트 확인 `bve/missing_objects.py` (노선 폴더 `Railway\Route\<노선>` 을 알 때) |
 | 도면 | `평면도.dxf`, `종단면도_본선.dxf` (복선 `종단면도_상선.dxf`), 350급 `가동브래킷단면도_<트랙>.dxf`, 정거장마다 `정거장단면도_<정거장명>.dxf`, 터널 갱구 빔이 있으면 `터널갱구빔단면도.dxf` (단면마다 기둥·빔·선로·하수강·브래킷(350급은 계산 기하, 그 밖은 전차선 위치)·기둥·선로 간격, 이름은 정거장 CSV 와 같음) — 'CSV 저장' + '도면 작성 (DXF)' | `core/drawing/` |
 | 정거장 | 정거장마다 `정거장명.txt` 하나 — 단면(기둥·빔, 레일 0 기준) + 그 정거장 다선 선로(railN)의 전주·전선 (같은 레일 번호를 여러 정거장이 쓰면 측점으로 나눔), `정거장오브젝트.txt`(새 인덱스 길이별 기둥·빔 목록 — 노선 Structure 에 추가) — 'CSV 저장'. 헤드리스는 `station.txt`·`railN_*.txt` 와 함께 `stations/정거장명.txt`. 터널 갱구 빔(정거장 편집기 '갱구 빔 설치', 헤드리스 `tunnel_portal_beam`)은 정거장과 따로 `터널갱구.txt` (`core/station/tunnel_portal.py`) | `bve/station_csv.py` |
 | 소수 경간 전선 | `전선오브젝트.txt`(생성 인덱스 목록 — 노선 Structure 에 추가) + 메시 `DeCATSBVE\전선\*.csv` (같은 종류의 가까운 정수 길이 라이브러리 메시 끝에 `ScaleAll, 1, 1, 비율`, 텍스처는 상대 경로로). 헤드리스도 같은 이름 — 'CSV 저장' | `bve/wire_parametric_files.py` |

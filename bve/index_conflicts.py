@@ -16,10 +16,11 @@ _PLACE = re.compile(r'freeobj\s*\(?\s*-?\d*\s*;\s*(\d+)', re.IGNORECASE)
 _COMMENT = re.compile(r',\s*;')
 
 
-def _lines(path):
+def _lines(path, word=b'freeobj'):
+    """word 가 들어 있는 구문 파일의 줄들 (없으면 빈 목록)"""
     with open(path, 'rb') as f:
         data = f.read()
-    if b'freeobj' not in data.lower():
+    if word not in data.lower():
         return []
     try:
         return data.decode('utf-8-sig').splitlines()
