@@ -1,5 +1,20 @@
-*.pyc
+# Python
 __pycache__/
-.idea/
+*.py[cod]
 .pytest_cache/
+.ruff_cache/
+
+# 가상 환경
+venv/
+.venv/
+venv*/
+.venv*/
+env/
+
+# PyCharm
+.idea/
+*.iml
+*.iws
+
+# 실행 출력 (tools.headless --out out/…)
 out/
