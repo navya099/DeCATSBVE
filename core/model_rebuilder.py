@@ -46,6 +46,10 @@ def normalize(runner):
             _mark_legacy_frames(pole)
     if not hasattr(runner, 'wire_overrides') or runner.wire_overrides is None:
         runner.wire_overrides = {}
+    for wires in (getattr(runner, 'wire_data', None) or {}).values():
+        for wire in wires or []:
+            if getattr(wire, 'insulators', None) is None:   # 없으면 CSV 저장에서 그 측점 전선이 빠짐
+                wire.insulators = []
     _normalize_alignments(runner)
     # 다음 전주 연결은 저장되지 않으므로(.dat) 불러온 뒤 다시 잇는다
     for track, poles in (runner.poledata or {}).items():
@@ -58,13 +62,16 @@ def _normalize_alignments(runner):
     main = getattr(runner, 'polyline_with_sta', None)
     if main is None:
         return
-    converted = {}
+    converted, repaired = {}, []
 
     def convert(points):
         if points is None or isinstance(points, Alignment):
             return points
         if id(points) not in converted:
-            if isinstance(main, Alignment) and points is not main:
+            if isinstance(main, Alignment) and len(points) and len(points[0]) == 3:
+                converted[id(points)] = _offset_from_legacy(main, points)
+                repaired.append(points)
+            elif isinstance(main, Alignment) and points is not main:
                 converted[id(points)] = main.derived(points)   # 상선: 본선 곡선·구배 공유
             else:
                 converted[id(points)] = Alignment.from_points(points, getattr(runner, 'curvelist', None),
@@ -79,6 +86,13 @@ def _normalize_alignments(runner):
             by_track[track] = convert(points)
     if getattr(runner, 'alignment', None) is None:
         runner.alignment = main
+    if repaired:
+        from core.pole.pole_geometry import place_track
+        for track in runner.poledata or {}:      # 그때 상선 전주 좌표는 본선 기준으로 저장됨
+            al = alignment_for(runner, track)
+            if al is not main:
+                place_track(runner, track, al)
+        runner.log('구버전 노선 파일: 상선 선형에 계획고가 없고 측점이 밀려 있어 본선에서 다시 만들었습니다')
     # 구버전 .dat: 상선 실제 레일 선형에 본선 구배가 저장됨 → 상선 구배로 (전선 상하각이 상선 기울기 기준이 되도록)
     from core.alignment.rail_alignment import RailAlignment
     for al in {id(a): a for a in [runner.offset_line_with_25, *(by_track or {}).values()]
@@ -87,6 +101,17 @@ def _normalize_alignments(runner):
             al.clear_cache()
             if getattr(runner, 'pitchlist_by_track', None) and al is runner.offset_line_with_25:
                 runner.pitchlist_by_track['sub'] = al.pitchlist
+
+
+def _offset_from_legacy(main, points):
+    """아주 오래된 .dat 의 상선 [(측점, x, y)] → 본선을 같은 거리만큼 옮긴 선형.
+    그때는 직선부 점을 빼고 저장한 뒤 측점을 25m 간격으로 새로 매겨 측점이 뒤로 갈수록 밀려 있다 (좌표만 맞음) → 점을 그대로 쓰지 않는다.
+    첫 점은 늘 본선 첫 점의 옆이므로 거기서 거리·방향(우측 +)을 구한다"""
+    import math
+    _, x, y = points[0]
+    (_, x0, y0, _), (_, x1, y1, _) = main[0], main[1]
+    theta = math.atan2(y1 - y0, x1 - x0)
+    return main.offset(round((x - x0) * math.sin(theta) - (y - y0) * math.cos(theta), 3))
 
 
 def _mark_legacy_bands(runner, pole):

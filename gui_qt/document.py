@@ -53,7 +53,7 @@ class Document(QtCore.QObject):
         runner = load_runner(path)
         if not getattr(runner, 'poledata', None):
             raise ValueError('전주 데이터가 없는 파일입니다.')
-        runner.log_widget = None
+        runner.log_widget = LogSink(self.logged.emit)      # 보정하면서 알리는 내용도 로그에
         normalize(runner)
         note = run_settings.reload_dataset(runner)
         self.set_runner(runner, path)
